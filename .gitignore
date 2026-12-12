@@ -1,0 +1,63 @@
+# Dependencias y artefactos
+node_modules/
+.next/
+.amplify/
+out/
+dist/
+coverage/
+playwright-report/
+test-results/
+blob-report/
+next-env.d.ts
+*.tsbuildinfo
+.cache/
+
+# Secretos y configuración privada
+.env
+.env.*
+!.env.example
+.secrets/
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+amplify.local.json
+.aws/
+credentials*.json
+token*.json
+
+# Datos financieros, dumps y respaldos. Los fixtures versionados son siempre sintéticos.
+backups/
+private/
+data/
+*.dump
+*.sql.gz
+*.bak
+*.backup
+*.age
+*.gpg
+*.sqlite
+*.db
+*.pdf
+*.xls
+*.xlsx
+*.ofx
+*.qfx
+*.csv
+*.eml
+*.mbox
+*.har
+
+# Evidencia de la Fase 0: solo en local (los informes completos están en docs/private/)
+/poc/
+
+# Herramientas y estado local
+.tools/
+.claude/
+.codex/
+.worktrees/
+.idea/
+.vscode/
+.DS_Store
+*.log

@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest'
+import {
+  IdempotencyKeySchema,
+  JournalDraftSchema,
+  LEDGER_RPC,
+  MeasuredMoneySchema,
+  money,
+  OpenAccountSchema,
+} from '@/contracts'
+import { INVALID_DRAFTS, VALID_DRAFTS } from '../../cases/journal'
+
+const bookTotal = (draft: (typeof VALID_DRAFTS)[string]) =>
+  draft.postings.reduce((sum, posting) => sum + BigInt(posting.bookAmount.minor), 0n)
+
+describe('casos dorados', () => {
+  it.each(Object.entries(VALID_DRAFTS))('%s: forma válida y suma cero', (_, draft) => {
+    expect(JournalDraftSchema.parse(JSON.parse(JSON.stringify(draft)))).toEqual(draft)
+    expect(bookTotal(draft)).toBe(0n)
+  })
+
+  // La forma es correcta a propósito: rechazarlos es tarea del dominio y de la base.
+  it.each(Object.entries(INVALID_DRAFTS))('%s: solo lo detectan las invariantes', (_, { draft, code }) => {
+    expect(JournalDraftSchema.safeParse(draft).success).toBe(true)
+    expect(bookTotal(draft) !== 0n).toBe(code === 'unbalanced')
+  })
+})
+
+describe('frontera de comandos', () => {
+  const key = { source: 'manual', connectionId: null, reference: 'r-1' }
+  const draft = VALID_DRAFTS['compra con débito']
+
+  it('no acepta propietario, identificadores ni saldos del cliente', () => {
+    const { request } = LEDGER_RPC.post_journal_entry
+    expect(request.safeParse({ idempotency: key, draft }).success).toBe(true)
+    expect(request.safeParse({ idempotency: key, draft, ownerId: 'x' }).success).toBe(false)
+    expect(request.safeParse({ idempotency: key, draft: { ...draft, id: 'x' } }).success).toBe(false)
+    expect(request.safeParse({ idempotency: key, draft: { ...draft, kind: 'reversal' } }).success).toBe(false)
+  })
+
+  it('clasifica aparte del asiento', () => {
+    const { request } = LEDGER_RPC.classify_entry
+    const split = (n: number, unit: 'CLP' | 'USD' = 'CLP') => ({
+      categoryId: `00000000-0000-4000-8000-00000000010${n}`,
+      amount: money(unit, 5_000n),
+    })
+    const body = { idempotency: key, entryId: '00000000-0000-4000-8000-000000000099' }
+    expect(JournalDraftSchema.safeParse({ ...draft, categoryId: split(1).categoryId }).success).toBe(false)
+    expect(request.safeParse({ ...body, splits: [] }).success).toBe(true)
+    expect(request.safeParse({ ...body, splits: [split(1), split(2)] }).success).toBe(true)
+    expect(request.safeParse({ ...body, splits: [split(1), split(1)] }).success).toBe(false)
+    expect(request.safeParse({ ...body, splits: [split(1), split(2, 'USD')] }).success).toBe(false)
+    expect(request.safeParse({ ...body, splits: [split(1)], postings: draft?.postings }).success).toBe(false)
+  })
+
+  it('exige la conexión en toda fuente que no sea manual', () => {
+    expect(IdempotencyKeySchema.safeParse(key).success).toBe(true)
+    expect(IdempotencyKeySchema.safeParse({ ...key, source: 'email' }).success).toBe(false)
+  })
+
+  it('distingue un saldo inicial desconocido de cero y exige la moneda de la cuenta', () => {
+    const open = {
+      idempotency: key,
+      name: 'Cuenta sintética',
+      institution: null,
+      productKind: 'checking',
+      unit: 'CLP',
+      openedOn: '2026-01-01',
+      openingBalance: null,
+      fxQuotes: [],
+    }
+    expect(OpenAccountSchema.safeParse(open).success).toBe(true)
+    const usd = { unit: 'USD', scale: 2, minor: '0' }
+    expect(OpenAccountSchema.safeParse({ ...open, openingBalance: usd }).success).toBe(false)
+  })
+
+  it('un importe sin cobertura no lleva valor', () => {
+    const value = { unit: 'CLP', scale: 0, minor: '0' }
+    expect(MeasuredMoneySchema.safeParse({ state: 'unknown', reasons: ['fx_missing'] }).success).toBe(true)
+    expect(MeasuredMoneySchema.safeParse({ state: 'unknown', reasons: ['fx_missing'], value }).success).toBe(false)
+    expect(MeasuredMoneySchema.safeParse({ state: 'estimated', reasons: [], value }).success).toBe(false)
+  })
+})

@@ -1,0 +1,116 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**", "!pnpm-lock.yaml", "!.github", "!**/*.md"] },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "javascript": { "formatter": { "quoteStyle": "single", "semicolons": "asNeeded" } },
+  "css": { "parser": { "tailwindDirectives": true } },
+  "linter": {
+    "domains": { "react": "recommended", "next": "recommended" },
+    "rules": { "preset": "recommended", "suspicious": { "noConsole": "error" } }
+  },
+  "overrides": [
+    { "includes": ["scripts/**"], "linter": { "rules": { "suspicious": { "noConsole": "off" } } } },
+    {
+      "includes": ["src/contracts/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@/**", "react", "react-dom", "next", "next/**", "@aws-*/**"],
+                    "message": "Los contratos solo dependen de zod y de sí mismos."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/domain/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@/**",
+                      "!@/contracts",
+                      "!@/contracts/**",
+                      "!@/domain/**",
+                      "react",
+                      "react-dom",
+                      "next",
+                      "next/**",
+                      "@aws-*/**",
+                      "pg"
+                    ],
+                    "message": "El dominio es TypeScript puro: solo importa contratos y dominio."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/application/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@/app/**",
+                      "@/components/**",
+                      "@/infrastructure/**",
+                      "react",
+                      "react-dom",
+                      "next",
+                      "next/**",
+                      "@aws-*/**",
+                      "pg"
+                    ],
+                    "message": "La aplicación depende de puertos, no de infraestructura ni de la interfaz."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/components/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@/infrastructure/**", "@aws-*/**", "pg"],
+                    "message": "Los componentes reciben datos tipados; no acceden a infraestructura."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

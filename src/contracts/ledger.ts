@@ -1,0 +1,101 @@
+import { z } from 'zod'
+import { FxQuoteSchema, MoneySchema } from './money'
+import { AccountIdSchema, CalendarDateSchema, EntryIdSchema, InstantSchema, LabelSchema } from './primitives'
+import { UNIT_CODES } from './units'
+
+export const ACCOUNT_CLASSES = ['asset', 'liability', 'equity', 'income', 'expense'] as const
+export type AccountClass = (typeof ACCOUNT_CLASSES)[number]
+
+/** Productos del usuario (decisión 1.1) y la clase contable que les corresponde. */
+export const PRODUCT_CLASS = {
+  checking: 'asset',
+  demand: 'asset',
+  cash: 'asset',
+  savings: 'asset',
+  investment: 'asset',
+  physical_asset: 'asset',
+  loan_granted: 'asset',
+  credit_card: 'liability',
+  personal_loan: 'liability',
+  consumer_loan: 'liability',
+  mortgage: 'liability',
+} as const satisfies Record<string, AccountClass>
+export type ProductKind = keyof typeof PRODUCT_CLASS
+export const PRODUCT_KINDS = Object.keys(PRODUCT_CLASS) as [ProductKind, ...ProductKind[]]
+
+/** Cuentas nominales que la persistencia crea una vez por propietario. Las categorías no son cuentas. */
+export const SYSTEM_ACCOUNTS = {
+  opening_balance: 'equity',
+  income: 'income',
+  expense: 'expense',
+  fees: 'expense',
+  interest: 'expense',
+  /** Diferencias de cambio realizadas: nunca se suman a los ingresos y gastos ordinarios. */
+  fx_gain: 'income',
+  fx_loss: 'expense',
+} as const satisfies Record<string, AccountClass>
+export type SystemAccountRole = keyof typeof SYSTEM_ACCOUNTS
+export const SYSTEM_ACCOUNT_ROLES = Object.keys(SYSTEM_ACCOUNTS) as [SystemAccountRole, ...SystemAccountRole[]]
+
+/** `opening` apunta a la cuenta que se crea en la misma operación y solo vale en `OpenAccountRequest`. */
+export const AccountRefSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('account'), id: AccountIdSchema }),
+  z.strictObject({ kind: z.literal('system'), role: z.enum(SYSTEM_ACCOUNT_ROLES) }),
+  z.strictObject({ kind: z.literal('opening') }),
+])
+export type AccountRef = z.infer<typeof AccountRefSchema>
+
+/**
+ * Débito positivo, crédito negativo. `amount` conserva la cantidad original y `bookAmount` la expresa en la
+ * unidad de contabilización. Si ambas unidades coinciden, son iguales y `fx` es null; si difieren, `fx` es
+ * obligatorio y `bookAmount` es `amount × rate` redondeado a la unidad menor, con la mitad lejos de cero.
+ *
+ * Única excepción: el ajuste de costo. Al salir un saldo en otra unidad, una partida con `amount` cero y `fx` null
+ * lleva su costo contable al promedio ponderado, y `fx_gain` o `fx_loss` recibe la contrapartida exacta en el mismo
+ * asiento. Así la cantidad original no cambia y la diferencia realizada queda separada. La no realizada no es una
+ * partida: solo existe en las vistas.
+ */
+export const PostingSchema = z.strictObject({
+  account: AccountRefSchema,
+  amount: MoneySchema,
+  bookAmount: MoneySchema,
+  fx: FxQuoteSchema.nullable(),
+})
+export type Posting = z.infer<typeof PostingSchema>
+
+export const ENTRY_KINDS = [
+  'opening',
+  'expense',
+  'income',
+  'own_transfer',
+  'debt_payment',
+  'refund',
+  'reversal',
+] as const
+
+/**
+ * Asiento propuesto por el dominio. El esquema valida la forma; el dominio y la base validan, cada uno por su
+ * cuenta, que `bookAmount` sume cero, que todo esté en `bookUnit` y que cada cuenta reciba su propia unidad.
+ * No incluye propietario, identificadores ni hora: los asigna la base.
+ */
+export const JournalDraftSchema = z.strictObject({
+  kind: z.enum(ENTRY_KINDS).exclude(['reversal']),
+  occurredOn: CalendarDateSchema,
+  postedOn: CalendarDateSchema,
+  description: LabelSchema,
+  bookUnit: z.enum(UNIT_CODES),
+  postings: z.array(PostingSchema).min(2).max(100),
+  /** Asiento al que se refiere una devolución. */
+  relatedEntryId: EntryIdSchema.nullable(),
+})
+export type JournalDraft = z.infer<typeof JournalDraftSchema>
+
+/** Asiento confirmado. Es inmutable: se corrige con otro asiento que lo revierte. */
+export const JournalEntrySchema = JournalDraftSchema.extend({
+  id: EntryIdSchema,
+  kind: z.enum(ENTRY_KINDS),
+  reverses: EntryIdSchema.nullable(),
+  reversedBy: EntryIdSchema.nullable(),
+  recordedAt: InstantSchema,
+})
+export type JournalEntry = z.infer<typeof JournalEntrySchema>
