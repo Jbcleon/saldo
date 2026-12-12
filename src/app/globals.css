@@ -1,1 +1,94 @@
 @import "tailwindcss";
+
+/*
+ * Fintech editorial. Cada token declara su valor claro y oscuro; `color-scheme` decide cuál se usa,
+ * así "Automático" no necesita JavaScript y la elección manual es un solo atributo.
+ */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f6f7f3, #101612);
+  --surface: light-dark(#ffffff, #171f1a);
+  --ink: light-dark(#141b17, #eef1ea);
+  --ink-soft: light-dark(#4d5a52, #a9b6ad);
+  --rule: light-dark(#dde1d8, #2b362f);
+  --rule-strong: light-dark(#7d887f, #66746a);
+  --brand: light-dark(#15392b, #b9e7c5);
+  --on-brand: light-dark(#ffffff, #10261c);
+  /* Terracota de marca oscurecido o aclarado para cumplir AA como texto. */
+  --negative: light-dark(#a33f3f, #ef9d9d);
+  --notice: light-dark(#fbefe9, #33221f);
+  --tint: light-dark(#e6f4e9, #1d3428);
+  /* El panel principal es verde bosque en ambos temas. */
+  --hero: light-dark(#15392b, #173b2d);
+  --hero-ink: #f6f7f3;
+  --hero-soft: #bcd3c4;
+  --hero-rule: #3b5c4d;
+  --mint: #b9e7c5;
+  --clay: #e58f86;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
+  --color-negative: var(--negative);
+  --color-notice: var(--notice);
+  --color-tint: var(--tint);
+  --color-hero: var(--hero);
+  --color-hero-ink: var(--hero-ink);
+  --color-hero-soft: var(--hero-soft);
+  --color-hero-rule: var(--hero-rule);
+  --color-mint: var(--mint);
+  --color-clay: var(--clay);
+}
+
+@layer base {
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  a,
+  button,
+  input,
+  select {
+    touch-action: manipulation;
+  }
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+  /* El foco nunca queda bajo la barra inferior. */
+  html {
+    scroll-padding-bottom: 6rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore-start lint/complexity/noImportantStyles: la preferencia del sistema gana a cualquier utilidad. */
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+    /* biome-ignore-end lint/complexity/noImportantStyles: fin del bloque. */
+  }
+}
