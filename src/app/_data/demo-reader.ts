@@ -67,6 +67,8 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
   return {
     accounts: () => answer(accounts.map(summary)),
     entry: async () => fail('not_found'),
+    // La demostración es de solo lectura: no hay saldos base sobre los que construir operaciones.
+    operationBasis: async () => fail('unavailable'),
     movements: (query) => {
       const search = query.search ? fold(query.search) : null
       const matches = movements.filter(
