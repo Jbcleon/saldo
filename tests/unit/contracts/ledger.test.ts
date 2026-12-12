@@ -7,7 +7,7 @@ import {
   money,
   OpenAccountSchema,
 } from '@/contracts'
-import { INVALID_DRAFTS, VALID_DRAFTS } from '../../cases/journal'
+import { ACCOUNTS, INVALID_DRAFTS, VALID_DRAFTS } from '../../cases/journal'
 
 const bookTotal = (draft: (typeof VALID_DRAFTS)[string]) =>
   draft.postings.reduce((sum, posting) => sum + BigInt(posting.bookAmount.minor), 0n)
@@ -31,10 +31,27 @@ describe('frontera de comandos', () => {
 
   it('no acepta propietario, identificadores ni saldos del cliente', () => {
     const { request } = LEDGER_RPC.post_journal_entry
-    expect(request.safeParse({ idempotency: key, draft }).success).toBe(true)
-    expect(request.safeParse({ idempotency: key, draft, ownerId: 'x' }).success).toBe(false)
-    expect(request.safeParse({ idempotency: key, draft: { ...draft, id: 'x' } }).success).toBe(false)
-    expect(request.safeParse({ idempotency: key, draft: { ...draft, kind: 'reversal' } }).success).toBe(false)
+    const body = { idempotency: key, draft, basis: { positions: [], refunded: null } }
+    expect(request.safeParse(body).success).toBe(true)
+    expect(request.safeParse({ ...body, ownerId: 'x' }).success).toBe(false)
+    expect(request.safeParse({ ...body, draft: { ...draft, id: 'x' } }).success).toBe(false)
+    expect(request.safeParse({ ...body, draft: { ...draft, kind: 'reversal' } }).success).toBe(false)
+  })
+
+  it('exige declarar los saldos usados y, solo en devoluciones, lo ya devuelto', () => {
+    const { request } = LEDGER_RPC.post_journal_entry
+    const position = { accountId: ACCOUNTS.dollars.id, version: 3 }
+    const zero = money('CLP', 0n)
+    const refunded = { amount: zero, book: zero, otherBook: zero }
+    const accepts = (kind: string, basis?: unknown) =>
+      request.safeParse({ idempotency: key, draft: { ...draft, kind }, basis }).success
+    expect(accepts('expense')).toBe(false)
+    expect(accepts('expense', { positions: [position], refunded: null })).toBe(true)
+    expect(accepts('expense', { positions: [position, position], refunded: null })).toBe(false)
+    expect(accepts('expense', { positions: [{ ...position, version: -1 }], refunded: null })).toBe(false)
+    expect(accepts('expense', { positions: [], refunded })).toBe(false)
+    expect(accepts('refund', { positions: [], refunded })).toBe(true)
+    expect(accepts('refund', { positions: [], refunded: null })).toBe(false)
   })
 
   it('clasifica aparte del asiento', () => {

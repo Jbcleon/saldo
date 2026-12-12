@@ -6,6 +6,8 @@ import type {
   MovementQuery,
   OpenAccountRequest,
   OpenedAccount,
+  OperationBasis,
+  OperationBasisQuery,
   Overview,
   PostEntryRequest,
   PostedEntry,
@@ -27,6 +29,8 @@ export interface LedgerWriter {
 export interface LedgerReader {
   accounts(): Promise<Result<AccountSummary[]>>
   entry(id: JournalEntry['id']): Promise<Result<JournalEntry>>
+  /** `not_found` si falta alguna cuenta o el asiento, o si son de otro propietario. */
+  operationBasis(query: OperationBasisQuery): Promise<Result<OperationBasis>>
   movements(query: MovementQuery): Promise<Result<MovementPage>>
   overview(): Promise<Result<Overview>>
 }

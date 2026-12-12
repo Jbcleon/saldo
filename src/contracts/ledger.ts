@@ -53,7 +53,10 @@ export type AccountRef = z.infer<typeof AccountRefSchema>
  * Única excepción: el ajuste de costo. Al salir un saldo en otra unidad, una partida con `amount` cero y `fx` null
  * lleva su costo contable al promedio ponderado, y `fx_gain` o `fx_loss` recibe la contrapartida exacta en el mismo
  * asiento. Así la cantidad original no cambia y la diferencia realizada queda separada. La no realizada no es una
- * partida: solo existe en las vistas.
+ * partida: solo existe en las vistas. Por eso todo ajuste acompaña a un movimiento con `fx` de la misma cuenta.
+ *
+ * Una transferencia propia en la misma moneda extranjera no es una venta: ambas partidas usan como tasa el costo
+ * promedio del origen (`source: 'operation'`), y no se exige ni se compara con una tasa de mercado.
  */
 export const PostingSchema = z.strictObject({
   account: AccountRefSchema,
@@ -72,6 +75,21 @@ export const ENTRY_KINDS = [
   'refund',
   'reversal',
 ] as const
+
+/**
+ * Cuentas nominales que admite cada tipo de asiento; otra falla con `invalid_input`. Así un pago de deuda no repite el
+ * gasto y una transferencia propia no crea ingresos. `fx_gain` solo recibe créditos y `fx_loss` solo débitos. Una
+ * diferencia de cambio que no es contrapartida de un ajuste de costo exige una partida con `fx`, y solo cabe en
+ * `own_transfer`, `debt_payment` y `refund`; en otro caso falla con `fx_mismatch`.
+ */
+export const ENTRY_SYSTEM_ROLES = {
+  opening: ['opening_balance'],
+  expense: ['expense', 'fees', 'interest', 'fx_gain', 'fx_loss'],
+  income: ['income', 'fees', 'fx_gain', 'fx_loss'],
+  own_transfer: ['fees', 'fx_gain', 'fx_loss'],
+  debt_payment: ['fees', 'interest', 'fx_gain', 'fx_loss'],
+  refund: ['expense', 'fx_gain', 'fx_loss'],
+} as const satisfies Record<Exclude<(typeof ENTRY_KINDS)[number], 'reversal'>, readonly SystemAccountRole[]>
 
 /**
  * Asiento propuesto por el dominio. El esquema valida la forma; el dominio y la base validan, cada uno por su
@@ -99,3 +117,49 @@ export const JournalEntrySchema = JournalDraftSchema.extend({
   recordedAt: InstantSchema,
 })
 export type JournalEntry = z.infer<typeof JournalEntrySchema>
+
+/** Contador por cuenta: aumenta con cada asiento que la toca, incluidas las reversiones. */
+export const PositionVersionSchema = z.number().int().min(0)
+
+/** Saldo de una cuenta con signo contable: débito positivo, crédito negativo. Es la suma de sus partidas. */
+export const AccountPositionSchema = z
+  .strictObject({
+    accountId: AccountIdSchema,
+    productKind: z.enum(PRODUCT_KINDS),
+    unit: z.enum(UNIT_CODES),
+    status: z.enum(['open', 'closed']),
+    version: PositionVersionSchema,
+    /** Si es falso, `quantity` y `cost` solo suman lo registrado y no representan el saldo. */
+    openingKnown: z.boolean(),
+    quantity: MoneySchema,
+    /** Valor contable en la unidad de contabilización. */
+    cost: MoneySchema,
+  })
+  .refine((position) => position.quantity.unit === position.unit, { message: 'unit_mismatch', path: ['quantity'] })
+export type AccountPosition = z.infer<typeof AccountPositionSchema>
+
+/** Devoluciones vigentes de un gasto, sin contar las revertidas. */
+export const RefundedSchema = z.strictObject({
+  /** Cantidad devuelta en la unidad original del gasto. */
+  amount: MoneySchema,
+  /** Gasto que ya descontaron esas devoluciones, en la unidad de contabilización. */
+  book: MoneySchema,
+  /** Gasto que ya descontaron las devoluciones recibidas en otra unidad. */
+  otherBook: MoneySchema,
+})
+export type Refunded = z.infer<typeof RefundedSchema>
+
+export const OperationBasisQuerySchema = z.strictObject({
+  accountIds: z.array(AccountIdSchema).min(1).max(2),
+  /** Gasto original de una devolución. */
+  relatedEntryId: EntryIdSchema.nullable(),
+})
+export type OperationBasisQuery = z.infer<typeof OperationBasisQuerySchema>
+
+/** Lo que el dominio necesita para construir una operación. Se lee en una sola consulta, para que sea consistente. */
+export const OperationBasisSchema = z.strictObject({
+  bookUnit: z.enum(UNIT_CODES),
+  accounts: z.array(AccountPositionSchema).min(1).max(2),
+  refundOf: z.strictObject({ entry: JournalEntrySchema, refunded: RefundedSchema }).nullable(),
+})
+export type OperationBasis = z.infer<typeof OperationBasisSchema>
