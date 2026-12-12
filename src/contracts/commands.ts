@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { JournalDraftSchema, PRODUCT_KINDS } from './ledger'
+import { JournalDraftSchema, PositionVersionSchema, PRODUCT_KINDS, RefundedSchema } from './ledger'
 import { FxQuoteSchema, MoneySchema, PositiveMoneySchema } from './money'
 import { AccountIdSchema, CalendarDateSchema, CategoryIdSchema, EntryIdSchema, LabelSchema } from './primitives'
 import { UNIT_CODES } from './units'
@@ -25,6 +25,7 @@ const intent = { idempotency: IdempotencyKeySchema, occurredOn: CalendarDateSche
 const operation = { ...intent, description: LabelSchema, fxQuotes: z.array(FxQuoteSchema).max(4) }
 
 // Intenciones del usuario. Los importes son magnitudes positivas; el dominio decide débitos y créditos.
+// Pendientes, fuera de la primera ola: avances en efectivo, desembolsos de préstamos e intereses.
 export const RecordOperationSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...operation, type: z.literal('expense'), accountId: AccountIdSchema, amount: PositiveMoneySchema }),
   z.strictObject({ ...operation, type: z.literal('income'), accountId: AccountIdSchema, amount: PositiveMoneySchema }),
@@ -67,9 +68,46 @@ export const OpenAccountSchema = z
 export type OpenAccount = z.infer<typeof OpenAccountSchema>
 
 // Solicitudes a la frontera transaccional. Cada una corresponde a una RPC y a una sola transacción.
-export const PostEntryRequestSchema = z.strictObject({ idempotency: IdempotencyKeySchema, draft: JournalDraftSchema })
+/**
+ * Lo que se leyó para calcular el asiento. La base lo compara con los datos vigentes, con las cuentas bloqueadas y en
+ * la misma transacción; si algo cambió, falla con `stale_position` y no escribe nada.
+ */
+export const PostingBasisSchema = z
+  .strictObject({
+    /** Exactamente las cuentas del asiento cuya unidad no es la de contabilización. Otra lista es `invalid_input`. */
+    positions: z.array(z.strictObject({ accountId: AccountIdSchema, version: PositionVersionSchema })).max(2),
+    /** Lo ya devuelto del gasto original. Solo en devoluciones, donde es obligatorio. */
+    refunded: RefundedSchema.nullable(),
+  })
+  .refine((basis) => new Set(basis.positions.map((p) => p.accountId)).size === basis.positions.length, {
+    message: 'duplicated_account',
+    path: ['positions'],
+  })
+export type PostingBasis = z.infer<typeof PostingBasisSchema>
+
+/**
+ * La idempotencia se resuelve antes que `basis`, que no forma parte de la huella: reenviar una solicitud ya registrada
+ * devuelve el resultado original aunque los saldos hayan cambiado. Tras `stale_position` se recalcula con la misma clave.
+ */
+export const PostEntryRequestSchema = z
+  .strictObject({ idempotency: IdempotencyKeySchema, draft: JournalDraftSchema, basis: PostingBasisSchema })
+  .refine((request) => (request.draft.kind === 'refund') === (request.basis.refunded !== null), {
+    message: 'refund_basis',
+    path: ['basis', 'refunded'],
+  })
 export type PostEntryRequest = z.infer<typeof PostEntryRequestSchema>
 
+/**
+ * La base calcula el asiento inverso con las cuentas bloqueadas: mismas partidas y tasas, con signo contrario.
+ *
+ * Si una cuenta en otra unidad queda con cantidad cero y costo distinto de cero, el mismo asiento lo cierra: un ajuste
+ * de costo lo lleva a cero y `fx_gain` o `fx_loss` recibe la contrapartida exacta. No se cierra ni se comprueba el costo
+ * de una cuenta con apertura desconocida.
+ *
+ * Falla con `already_reversed` si ya se revirtió; con `not_reversible` si es una reversión, si es un gasto con
+ * devoluciones vigentes o si dejaría un costo de signo contrario al saldo, caso en que primero se revierten las salidas
+ * posteriores; y con `account_closed` si alguna de sus cuentas está cerrada. Los casos están en `tests/cases/reversal`.
+ */
 export const ReverseEntryRequestSchema = z.strictObject({
   idempotency: IdempotencyKeySchema,
   entryId: EntryIdSchema,

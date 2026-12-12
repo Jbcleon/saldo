@@ -15,6 +15,8 @@ export const ERROR_CODES = [
   'account_closed',
   /** Misma clave con contenido distinto: nunca se ignora ni se sobrescribe. */
   'idempotency_conflict',
+  /** Un saldo usado para calcular el asiento cambió antes de escribirlo: hay que leerlo y calcular de nuevo. */
+  'stale_position',
   'already_reversed',
   'not_reversible',
   'unauthenticated',
