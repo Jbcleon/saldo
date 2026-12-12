@@ -14,15 +14,16 @@ import { money, PRODUCT_CLASS } from '@/contracts'
 import type { AccountState, OperationContext, Position, UnitOf } from '@/domain/ledger'
 import { ACCOUNTS as SHARED } from '../../cases/journal'
 
-/** Las cuentas de los casos compartidos y dos más en dólares, para los pares en la misma moneda extranjera. */
+/** Las cuentas de los casos compartidos y una tarjeta en dólares, para pagar una deuda en la misma moneda extranjera. */
 export const ACCOUNTS = {
   ...SHARED,
-  dollarSavings: { id: '00000000-0000-4000-8000-000000000007', unit: 'USD', productKind: 'savings' },
   dollarCard: { id: '00000000-0000-4000-8000-000000000008', unit: 'USD', productKind: 'credit_card' },
 } as const
 
 export type AccountKey = keyof typeof ACCOUNTS
 export const idOf = (key: AccountKey) => ACCOUNTS[key].id as AccountId
+export const keyOf = (id: AccountId) =>
+  (Object.keys(ACCOUNTS) as AccountKey[]).find((key) => idOf(key) === id) ?? 'bank'
 export const entryId = (n: number) => `00000000-0000-4000-9000-${n.toString().padStart(12, '0')}` as EntryId
 
 export const unitOf: UnitOf = (ref) =>
@@ -58,12 +59,29 @@ export const contextOf = (
           unit: ACCOUNTS[key].unit,
           class: PRODUCT_CLASS[ACCOUNTS[key].productKind],
           status: 'open',
+          version: 1,
           position: position === undefined ? { quantity: 0n, cost: 0n } : position,
         },
       ]
     }),
   ),
+  refundOf: null,
   ...extra,
+})
+
+/** Gasto original y lo ya devuelto de él: cantidad en su unidad, gasto descontado y descontado en otra unidad. */
+export const refundOf = (
+  entry: JournalEntry,
+  amount = 0n,
+  book = 0n,
+  otherBook = 0n,
+): OperationContext['refundOf'] => ({
+  entry,
+  refunded: {
+    amount: money(entry.postings[0]?.amount.unit ?? 'CLP', amount),
+    book: money('CLP', book),
+    otherBook: money('CLP', otherBook),
+  },
 })
 
 const base = (fxQuotes: FxQuote[]) => ({

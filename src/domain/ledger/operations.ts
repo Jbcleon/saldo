@@ -3,11 +3,12 @@ import type {
   AccountRef,
   FxQuote,
   JournalDraft,
-  JournalEntry,
   Money,
   OpenAccount,
   OpenAccountRequest,
+  OperationBasis,
   Posting,
+  PostingBasis,
   RecordOperation,
   Result,
   SystemAccountRole,
@@ -18,18 +19,27 @@ import { attempt, Fault } from '../fault'
 import { convert, effectiveQuote, minorOf, moneyOf } from '../money/money'
 import { divideRounded } from '../money/rounding'
 import { movementOf } from './classification'
-import { type AccountState, addPosting, carryingValue } from './position'
+import { type AccountState, accountStateOf, addPosting, carryingValue } from './position'
 import { assertDraft, isCostAdjustment } from './validate'
 
 export type OperationContext = {
   readonly bookUnit: UnitCode
   readonly accounts: ReadonlyMap<AccountId, AccountState>
-  /** Solo para devoluciones: el gasto original y lo ya devuelto de él, en su unidad original. */
-  readonly refundOf?: { readonly entry: JournalEntry; readonly refunded: bigint }
+  /** Solo para devoluciones: el gasto original y lo que ya se devolvió de él. */
+  readonly refundOf: OperationBasis['refundOf']
 }
+
+/** Adapta la lectura de la base a los tipos del motor. */
+export const operationContext = ({ bookUnit, accounts, refundOf }: OperationBasis): OperationContext => ({
+  bookUnit,
+  accounts: new Map(accounts.map((account) => [account.accountId, accountStateOf(account)])),
+  refundOf,
+})
 
 export type BuiltOperation = {
   readonly draft: JournalDraft
+  /** Versiones leídas para el cálculo; la base rechaza el asiento si alguna cambió. */
+  readonly basis: PostingBasis
   /** Cuentas cuyo costo se desconoce: el asiento es válido, pero su diferencia de cambio realizada no se midió. */
   readonly unmeasuredFx: readonly AccountId[]
 }
@@ -54,6 +64,7 @@ class EntryBuilder {
   private readonly adjustments: Posting[] = []
   private readonly differences: Posting[] = []
   private readonly unmeasured = new Set<AccountId>()
+  private readonly moved = new Set<AccountId>()
 
   constructor(
     private readonly context: OperationContext,
@@ -83,6 +94,7 @@ class EntryBuilder {
    */
   move(id: AccountId, minor: bigint, fx?: FxQuote, carryover = false): bigint {
     const state = this.account(id)
+    this.moved.add(id)
     const amount = moneyOf(state.unit, minor)
     if (state.unit === this.context.bookUnit) {
       this.push(id, { account: { kind: 'account', id }, amount, bookAmount: amount, fx: null })
@@ -128,7 +140,16 @@ class EntryBuilder {
       relatedEntryId,
     }
     const unitOf = (ref: AccountRef) => (ref.kind === 'account' ? this.accounts.get(ref.id)?.unit : undefined)
-    return { draft: assertDraft(draft, unitOf), unmeasuredFx: [...this.unmeasured] }
+    const positions = [...this.moved]
+      .map((accountId) => ({ accountId, state: this.account(accountId) }))
+      .filter(({ state }) => state.unit !== this.context.bookUnit)
+      .map(({ accountId, state }) => ({ accountId, version: state.version }))
+    const refunded = type === 'refund' ? (this.context.refundOf?.refunded ?? null) : null
+    return {
+      draft: assertDraft(draft, unitOf),
+      basis: { positions, refunded },
+      unmeasuredFx: [...this.unmeasured],
+    }
   }
 
   private nominal(role: SystemAccountRole, minor: bigint): Posting {
@@ -198,25 +219,39 @@ function recordTransfer(entry: EntryBuilder, operation: Transfer, bookUnit: Unit
 type Refund = Extract<RecordOperation, { type: 'refund' }>
 
 /**
- * Reduce el gasto original en la proporción devuelta. Varias devoluciones parciales suman exactamente el gasto, y la
- * variación de la tasa desde la compra es una diferencia de cambio, no un menor gasto.
+ * Reduce el gasto original por su valor histórico; la variación de la tasa desde la compra es una diferencia de cambio.
+ * Cada devolución lleva lo descontado hasta la proporción que corresponde al total devuelto, y no una cuota aislada: así
+ * las parciales suman exactamente el gasto, aunque alguna anterior se haya revertido.
  */
 function recordRefund(entry: EntryBuilder, operation: Refund, { refundOf, bookUnit }: OperationContext) {
-  if (refundOf === undefined || refundOf.entry.id !== operation.relatedEntryId) throw new Fault('not_found')
+  if (refundOf === null || refundOf.entry.id !== operation.relatedEntryId) throw new Fault('not_found')
   const { entry: original, refunded } = refundOf
   if (original.kind !== 'expense' || original.reversedBy !== null || original.bookUnit !== bookUnit) {
     throw new Fault('invalid_input', 'refund_of')
   }
   const movement = movementOf(original)
+  if (
+    refunded.amount.unit !== movement.amount.unit ||
+    [refunded.book, refunded.otherBook].some((m) => m.unit !== bookUnit)
+  ) {
+    throw new Fault('unit_mismatch', 'refunded')
+  }
   const spent = minorOf(movement.amount)
+  const expense = minorOf(movement.ordinary)
   const amount = minorOf(operation.amount)
+  const credited = minorOf(refunded.book)
   const received = entry.move(operation.accountId, amount)
 
+  // En otra unidad no se sabe qué proporción se devolvió: reduce el gasto en lo recibido.
   let credit = received
   if (operation.amount.unit === movement.amount.unit) {
-    if (refunded < 0n || refunded + amount > spent) throw new Fault('invalid_input', 'refund_exceeds_expense')
-    const shareOf = (part: bigint) => divideRounded(minorOf(movement.ordinary) * part, spent)
-    credit = shareOf(refunded + amount) - shareOf(refunded)
+    const returned = minorOf(refunded.amount) + amount
+    if (returned > spent) throw new Fault('invalid_input', 'refund_exceeds_expense')
+    const due = divideRounded(expense * returned, spent) - credited
+    credit = due > 0n ? due : 0n
+  }
+  if (credited + minorOf(refunded.otherBook) + credit > expense) {
+    throw new Fault('invalid_input', 'refund_exceeds_expense')
   }
   entry.system('expense', -credit)
   entry.difference(credit - received)

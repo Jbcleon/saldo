@@ -1,9 +1,30 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { type FxQuote, JournalDraftSchema, LEDGER_RPC, money, type OpenAccount } from '@/contracts'
-import { buildOpening, buildOperation, buildReversal, classify, type OperationContext } from '@/domain/ledger'
-import { VALID_DRAFTS } from '../../cases/journal'
 import {
+  type AccountPosition,
+  type FxQuote,
+  JournalDraftSchema,
+  type JournalEntry,
+  LEDGER_RPC,
+  money,
+  type OpenAccount,
+  type OperationBasis,
+  OperationBasisSchema,
+} from '@/contracts'
+import {
+  balancesOf,
+  buildOpening,
+  buildOperation,
+  buildReversal,
+  classify,
+  type OperationContext,
+  operationContext,
+  validateDraft,
+} from '@/domain/ledger'
+import { VALID_DRAFTS } from '../../cases/journal'
+import { REVERSALS } from '../../cases/reversal'
+import {
+  ACCOUNTS,
   bookOf,
   codeOf,
   confirm,
@@ -11,12 +32,15 @@ import {
   entryId,
   expectOk,
   idOf,
+  keyOf,
   quote,
   realizedOf,
   refund,
+  refundOf,
   single,
   systemOf,
   transfer,
+  unitOf,
 } from './support'
 
 const build = (...args: Parameters<typeof buildOperation>) => expectOk(buildOperation(...args))
@@ -64,7 +88,7 @@ describe('operaciones: reproducen los casos compartidos', () => {
       [single('income', 'bank', 9_007_199_254_740_993n), contextOf()],
     ],
   ])('%s', (name, [operation, context]) => {
-    expect(build(operation, context)).toEqual({ draft: VALID_DRAFTS[name], unmeasuredFx: [] })
+    expect(build(operation, context)).toMatchObject({ draft: VALID_DRAFTS[name], unmeasuredFx: [] })
   })
 })
 
@@ -233,7 +257,7 @@ describe('devoluciones', () => {
     const entry = buy(1_000n, '900')
     const { draft } = build(
       refund('dollars', 1_000n, entry.id, [quote('USD', '950')]),
-      contextOf({}, { refundOf: { entry, refunded: 0n } }),
+      contextOf({}, { refundOf: refundOf(entry) }),
     )
     expect(systemOf(draft.postings, 'expense')).toBe(-9_000n)
     expect(realizedOf(draft.postings)).toBe(500n)
@@ -244,7 +268,7 @@ describe('devoluciones', () => {
     const entry = buy(1_000n, '900')
     const { draft } = build(
       refund('dollars', 1_000n, entry.id, [quote('USD', '950')]),
-      contextOf({ dollars: usd(-1_000n, -9_000n) }, { refundOf: { entry, refunded: 0n } }),
+      contextOf({ dollars: usd(-1_000n, -9_000n) }, { refundOf: refundOf(entry) }),
     )
     expect(bookOf(draft.postings, 'dollars')).toBe(9_000n)
     expect(realizedOf(draft.postings)).toBe(0n)
@@ -263,32 +287,79 @@ describe('devoluciones', () => {
         for (const amount of amounts) {
           const { draft } = build(
             refund('dollars', amount, entry.id, [quote('USD', returned)]),
-            contextOf({}, { refundOf: { entry, refunded } }),
+            contextOf({}, { refundOf: refundOf(entry, refunded, credited) }),
           )
           refunded += amount
-          credited += systemOf(draft.postings, 'expense')
+          credited -= systemOf(draft.postings, 'expense')
         }
-        expect(credited).toBe(-systemOf(entry.postings, 'expense'))
+        expect(credited).toBe(systemOf(entry.postings, 'expense'))
       }),
     )
   })
 
   it('en otra moneda reduce el gasto en lo recibido', () => {
     const entry = buy(1_000n, '900')
-    const { draft } = build(refund('bank', 8_000n, entry.id), contextOf({}, { refundOf: { entry, refunded: 0n } }))
+    const { draft } = build(refund('bank', 8_000n, entry.id), contextOf({}, { refundOf: refundOf(entry) }))
     expect(systemOf(draft.postings, 'expense')).toBe(-8_000n)
     expect(realizedOf(draft.postings)).toBe(0n)
   })
 
+  it('revertir una devolución intermedia no rompe el total de las siguientes', () => {
+    // Gasto de 10 CLP por 0,03 USD. Se devuelven 0,01 y 0,01 (3 y 4 CLP), se revierte la primera y se devuelven 0,02.
+    const entry = buy(3n, '333.4')
+    expect(systemOf(entry.postings, 'expense')).toBe(10n)
+    const { draft } = build(
+      refund('dollars', 2n, entry.id, [quote('USD', '333.4')]),
+      contextOf({}, { refundOf: refundOf(entry, 1n, 4n) }),
+    )
+    expect(systemOf(draft.postings, 'expense')).toBe(-6n)
+  })
+
+  it('declara lo ya devuelto para que la base detecte otra devolución simultánea', () => {
+    const entry = buy(1_000n, '900')
+    const related = refundOf(entry, 400n, 3_600n)
+    const built = build(refund('dollars', 600n, entry.id, [quote('USD', '900')]), contextOf({}, { refundOf: related }))
+    expect(built.basis).toEqual({
+      positions: [{ accountId: idOf('dollars'), version: 1 }],
+      refunded: related?.refunded,
+    })
+  })
+
   it('rechaza devolver de más, sin el gasto original o sobre uno revertido', () => {
     const entry = confirm(build(single('expense', 'bank', 1_000n), contextOf()).draft)
-    const attemptRefund = (amount: bigint, refundOf?: OperationContext['refundOf']) =>
-      codeOf(buildOperation(refund('bank', amount, entry.id), contextOf({}, refundOf ? { refundOf } : {})))
-    expect(attemptRefund(1_000n, { entry, refunded: 0n })).toBe('ok')
-    expect(attemptRefund(400n, { entry, refunded: 601n })).toBe('invalid_input')
-    expect(attemptRefund(1_000n)).toBe('not_found')
-    expect(attemptRefund(1_000n, { entry: { ...entry, id: entryId(9) }, refunded: 0n })).toBe('not_found')
-    expect(attemptRefund(1_000n, { entry: { ...entry, reversedBy: entryId(2) }, refunded: 0n })).toBe('invalid_input')
+    const attemptRefund = (amount: bigint, related: OperationContext['refundOf']) =>
+      codeOf(buildOperation(refund('bank', amount, entry.id), contextOf({}, { refundOf: related })))
+    expect(attemptRefund(1_000n, refundOf(entry))).toBe('ok')
+    expect(attemptRefund(399n, refundOf(entry, 601n, 601n))).toBe('ok')
+    expect(attemptRefund(400n, refundOf(entry, 601n, 601n))).toBe('invalid_input')
+    expect(attemptRefund(400n, refundOf(entry, 0n, 0n, 601n))).toBe('invalid_input')
+    expect(attemptRefund(1_000n, null)).toBe('not_found')
+    expect(attemptRefund(1_000n, refundOf({ ...entry, id: entryId(9) }))).toBe('not_found')
+    expect(attemptRefund(1_000n, refundOf({ ...entry, reversedBy: entryId(2) }))).toBe('invalid_input')
+  })
+
+  it('limita la cantidad devuelta aunque el gasto valga menos de una unidad contable', () => {
+    const entry = buy(3n, '0.5')
+    const giveBack = (amount: bigint) =>
+      codeOf(
+        buildOperation(
+          refund('dollars', amount, entry.id, [quote('USD', '0.5')]),
+          contextOf({}, { refundOf: refundOf(entry) }),
+        ),
+      )
+    expect(systemOf(entry.postings, 'expense')).toBe(0n)
+    expect(giveBack(3n)).toBe('ok')
+    expect(giveBack(4n)).toBe('invalid_input')
+  })
+
+  it('en otra moneda tampoco descuenta más que el gasto', () => {
+    const entry = buy(1_000n, '900')
+    const other = (amount: bigint) =>
+      codeOf(
+        buildOperation(refund('bank', amount, entry.id), contextOf({}, { refundOf: refundOf(entry, 500n, 4_500n) })),
+      )
+    expect(other(4_500n)).toBe('ok')
+    expect(other(4_501n)).toBe('invalid_input')
   })
 })
 
@@ -397,21 +468,82 @@ describe('apertura', () => {
 describe('reversión', () => {
   const request = { reversedOn: '2026-02-01', reason: 'Registro duplicado' }
 
-  it.each(Object.entries(VALID_DRAFTS))('%s: es el inverso exacto', (_, draft) => {
-    const reversal = expectOk(buildReversal(confirm(draft), request))
-    expect(reversal).toMatchObject({ kind: 'reversal', reverses: entryId(1), postedOn: '2026-02-01' })
-    for (const [i, posting] of reversal.postings.entries()) {
-      const original = draft.postings[i]
-      expect(BigInt(posting.amount.minor)).toBe(-BigInt(original?.amount.minor ?? 'x'))
-      expect(BigInt(posting.bookAmount.minor)).toBe(-BigInt(original?.bookAmount.minor ?? 'x'))
-      expect(posting.fx).toEqual(original?.fx)
+  it.each(Object.entries(REVERSALS))('caso compartido: %s', (_, { steps, target, expected }) => {
+    let entries: JournalEntry[] = []
+    const reverse = (index: number) => {
+      const entry = entries[index]
+      if (entry === undefined) throw new Error('paso inexistente')
+      const active = entries.some((e) => e.kind === 'refund' && e.reversedBy === null && e.relatedEntryId === entry.id)
+      const { accounts } = contextOf(
+        Object.fromEntries([...expectOk(balancesOf(entries, 'CLP')).accounts].map(([id, p]) => [keyOf(id), p])),
+      )
+      return buildReversal(entry, request, { accounts, hasActiveRefunds: active })
+    }
+    for (const step of steps) {
+      const id = entryId(entries.length + 1)
+      if ('post' in step) {
+        const relatedEntryId = step.refunds === undefined ? null : entryId(step.refunds + 1)
+        expect(codeOf(validateDraft(step.post, unitOf))).toBe('ok')
+        entries.push({ ...confirm(step.post, entries.length + 1), relatedEntryId })
+      } else {
+        const reversal = expectOk(reverse(step.reverse))
+        entries = entries.map((e, i) => (i === step.reverse ? { ...e, reversedBy: id } : e))
+        entries.push({ ...reversal, id, reversedBy: null, recordedAt: '2026-02-01T12:00:00Z' })
+      }
+    }
+    const result = reverse(target)
+    if (typeof expected === 'string') expect(codeOf(result)).toBe(expected)
+    else {
+      expect(expectOk(result)).toMatchObject({ kind: 'reversal', reverses: entryId(target + 1), postings: expected })
+      expect(expectOk(result).postings).toHaveLength(expected.length)
     }
   })
 
-  it('ocurre una sola vez y no se revierte a sí misma', () => {
-    const entry = confirm(VALID_DRAFTS['compra con débito'] as never)
-    expect(codeOf(buildReversal({ ...entry, reversedBy: entryId(2) }, request))).toBe('already_reversed')
-    expect(codeOf(buildReversal({ ...entry, kind: 'reversal' }, request))).toBe('not_reversible')
+  const entry = confirm(VALID_DRAFTS['compra en dólares'] as never)
+  const reverseWith = (accounts: OperationContext['accounts']) =>
+    buildReversal(entry, request, { accounts, hasActiveRefunds: false })
+
+  it('con la apertura desconocida no interpreta el costo ni lo cierra', () => {
+    expect(expectOk(reverseWith(contextOf({ dollars: null }).accounts)).postings).toHaveLength(entry.postings.length)
+  })
+
+  it('exige cuentas existentes y abiertas', () => {
+    const { accounts } = contextOf()
+    const dollars = accounts.get(idOf('dollars'))
+    if (dollars === undefined) throw new Error('falta la cuenta')
+    expect(codeOf(reverseWith(new Map()))).toBe('not_found')
+    expect(codeOf(reverseWith(new Map([[idOf('dollars'), { ...dollars, status: 'closed' }]])))).toBe('account_closed')
+  })
+})
+
+describe('lectura y concurrencia', () => {
+  const position = (key: 'bank' | 'dollars', openingKnown = true): AccountPosition => ({
+    accountId: idOf(key),
+    productKind: 'checking',
+    unit: ACCOUNTS[key].unit,
+    status: 'open',
+    version: 7,
+    openingKnown,
+    quantity: money(ACCOUNTS[key].unit, 10_000n),
+    cost: money('CLP', key === 'bank' ? 10_000n : 90_000n),
+  })
+  const basisOf = (...accounts: AccountPosition[]): OperationBasis => {
+    const basis = { bookUnit: 'CLP', accounts, refundOf: null } as const
+    return OperationBasisSchema.parse(JSON.parse(JSON.stringify(basis)))
+  }
+
+  it('el asiento declara la versión de los saldos en otra moneda, y la solicitud cumple el contrato', () => {
+    const operation = transfer('own_transfer', ['dollars', 10_000n], ['bank', 95_000n], [quote('USD', '950')])
+    const { draft, basis } = build(operation, operationContext(basisOf(position('bank'), position('dollars'))))
+    expect(draft).toEqual(VALID_DRAFTS['ganancia de cambio realizada al vender dólares'])
+    expect(basis).toEqual({ positions: [{ accountId: idOf('dollars'), version: 7 }], refunded: null })
+    const request = { idempotency: operation.idempotency, draft, basis }
+    expect(LEDGER_RPC.post_journal_entry.request.parse(JSON.parse(JSON.stringify(request)))).toEqual(request)
+  })
+
+  it('una apertura desconocida no se lee como un saldo', () => {
+    const { accounts } = operationContext(basisOf(position('dollars', false)))
+    expect(accounts.get(idOf('dollars'))?.position).toBeNull()
   })
 })
 

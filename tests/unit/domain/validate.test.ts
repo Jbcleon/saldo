@@ -33,8 +33,6 @@ describe('casos compartidos con SQL', () => {
 })
 
 describe('invariantes adicionales del motor', () => {
-  const dollars = posting(ref('dollars'), 'USD', -1_000n, -8_500n, '850')
-  const cost = posting(ref('dollars'), 'USD', 0n, -500n)
   const unknown = { kind: 'account', id: '00000000-0000-4000-8000-0000000000ff' } as AccountRef
 
   it.each<[string, string, JournalDraft]>([
@@ -46,16 +44,6 @@ describe('invariantes adicionales del motor', () => {
       draft('income', posting({ kind: 'opening' }, 'CLP', 100n), system('income', -100n)),
     ],
     [
-      'un gasto dentro de un pago de deuda',
-      'invalid_input',
-      draft('debt_payment', posting(ref('bank'), 'CLP', -100n), system('expense', 100n)),
-    ],
-    [
-      'un ingreso dentro de una transferencia propia',
-      'invalid_input',
-      draft('own_transfer', posting(ref('bank'), 'CLP', 100n), system('income', -100n)),
-    ],
-    [
       'una apertura registrada como ingreso',
       'invalid_input',
       draft('opening', posting(ref('bank'), 'CLP', 100n), system('income', -100n)),
@@ -64,36 +52,6 @@ describe('invariantes adicionales del motor', () => {
       'un valor contable distinto en la misma unidad',
       'fx_mismatch',
       draft('expense', posting(ref('bank'), 'CLP', -100n, -90n), system('expense', 90n)),
-    ],
-    [
-      'una pérdida de cambio sin moneda extranjera',
-      'fx_mismatch',
-      draft(
-        'own_transfer',
-        posting(ref('bank'), 'CLP', -100n),
-        posting(ref('savings'), 'CLP', 90n),
-        system('fx_loss', 10n),
-      ),
-    ],
-    [
-      'un gasto rebajado con una pérdida de cambio',
-      'fx_mismatch',
-      draft('expense', dollars, system('expense', 8_000n), system('fx_loss', 500n)),
-    ],
-    [
-      'un ajuste con contrapartida parcial',
-      'fx_mismatch',
-      draft('expense', dollars, cost, system('expense', 8_600n), system('fx_loss', 400n)),
-    ],
-    [
-      'una pérdida registrada como ganancia',
-      'fx_mismatch',
-      draft('expense', dollars, cost, system('expense', 8_500n), system('fx_gain', 500n)),
-    ],
-    [
-      'una diferencia no realizada contabilizada sin movimiento',
-      'fx_mismatch',
-      draft('debt_payment', cost, system('fx_loss', 500n)),
     ],
   ])('rechaza %s', (_, code, invalid) => {
     expect(codeOf(validateDraft(invalid, unitOf))).toBe(code)

@@ -1,20 +1,18 @@
-import type { AccountRef, JournalDraft, Posting, Result, SystemAccountRole, UnitCode } from '@/contracts'
+import {
+  type AccountRef,
+  ENTRY_SYSTEM_ROLES,
+  type JournalDraft,
+  type Posting,
+  type Result,
+  type SystemAccountRole,
+  type UnitCode,
+} from '@/contracts'
 import { attempt, Fault } from '../fault'
 import { convert, minorOf } from '../money/money'
 
 export type UnitOf = (ref: Exclude<AccountRef, { kind: 'system' }>) => UnitCode | undefined
 
 const FX_ROLES: readonly SystemAccountRole[] = ['fx_gain', 'fx_loss']
-
-/** Cuentas nominales que admite cada operación. Un pago o una transferencia nunca registra ingreso ni gasto ordinario. */
-const ROLES: Record<JournalDraft['kind'], readonly SystemAccountRole[]> = {
-  opening: ['opening_balance'],
-  expense: ['expense', 'fees', 'interest', ...FX_ROLES],
-  income: ['income', 'fees', ...FX_ROLES],
-  own_transfer: ['fees', ...FX_ROLES],
-  debt_payment: ['fees', 'interest', ...FX_ROLES],
-  refund: ['expense', ...FX_ROLES],
-}
 
 /** Operaciones con dos valorizaciones que pueden diferir aunque no haya un ajuste de costo. */
 const TWO_SIDED: readonly JournalDraft['kind'][] = ['own_transfer', 'debt_payment', 'refund']
@@ -26,7 +24,8 @@ const isFxDifference = ({ account }: Posting) => account.kind === 'system' && FX
 
 function checkPosting(posting: Posting, draft: JournalDraft, unitOf: UnitOf) {
   const { account, amount, bookAmount, fx } = posting
-  if (account.kind === 'system' && !ROLES[draft.kind].includes(account.role)) {
+  const roles: readonly SystemAccountRole[] = ENTRY_SYSTEM_ROLES[draft.kind]
+  if (account.kind === 'system' && !roles.includes(account.role)) {
     throw new Fault('invalid_input', `${draft.kind}/${account.role}`)
   }
   if (account.kind === 'opening' && draft.kind !== 'opening') {

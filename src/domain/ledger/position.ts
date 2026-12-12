@@ -1,4 +1,4 @@
-import type { Posting, UnitCode } from '@/contracts'
+import { type AccountPosition, type Posting, PRODUCT_CLASS, type UnitCode } from '@/contracts'
 import { minorOf } from '../money/money'
 import { abs, divideRounded } from '../money/rounding'
 
@@ -36,6 +36,15 @@ export type AccountState = {
   readonly unit: UnitCode
   readonly class: 'asset' | 'liability'
   readonly status: 'open' | 'closed'
+  readonly version: number
   /** `null` si el saldo de apertura es desconocido: el costo no se puede medir. */
   readonly position: Position | null
 }
+
+export const accountStateOf = (account: AccountPosition): AccountState => ({
+  unit: account.unit,
+  class: PRODUCT_CLASS[account.productKind],
+  status: account.status,
+  version: account.version,
+  position: account.openingKnown ? { quantity: minorOf(account.quantity), cost: minorOf(account.cost) } : null,
+})

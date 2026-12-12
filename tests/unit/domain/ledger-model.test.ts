@@ -20,10 +20,13 @@ import {
   entryId,
   expectOk,
   idOf,
+  keyOf,
   quote,
   realizedOf,
   refund,
+  refundOf,
   single,
+  systemOf,
   transfer,
   unitOf,
 } from './support'
@@ -58,20 +61,38 @@ const step = fc.record({
 })
 type Step = typeof step extends fc.Arbitrary<infer T> ? T : never
 
+const isActive = (entry: JournalEntry) => entry.kind !== 'reversal' && entry.reversedBy === null
+const refundsOf = (entries: readonly JournalEntry[], original: JournalEntry) =>
+  entries.filter((e) => e.kind === 'refund' && isActive(e) && e.relatedEntryId === original.id)
+
+/** Revierte como lo haría la base. Devuelve el código si el motor lo rechaza. */
+function reverse(entries: readonly JournalEntry[], target: JournalEntry): JournalEntry[] | string {
+  const id = entryId(entries.length + 1)
+  const result = buildReversal(
+    target,
+    { reversedOn: '2026-02-01', reason: 'Corrección' },
+    { accounts: contextFrom(entries).accounts, hasActiveRefunds: refundsOf(entries, target).length > 0 },
+  )
+  if (!result.ok) return result.error.code
+  return [
+    ...entries.map((e) => (e.id === target.id ? { ...e, reversedBy: id } : e)),
+    { ...result.value, id, reversedBy: null, recordedAt: '2026-02-01T12:00:00Z' },
+  ]
+}
+
+const expenseOf = (entry: JournalEntry) => systemOf(entry.postings, 'expense')
+
 /** Ejecuta pasos arbitrarios y descarta solo los que no aplican, como devolver sin una compra previa. */
-function run(steps: readonly Step[], allowReversal: boolean): JournalEntry[] {
+function run(steps: readonly Step[], onRejected?: (code: string) => void): JournalEntry[] {
   let entries: JournalEntry[] = []
-  const refunded = new Map<string, bigint>()
   for (const s of steps) {
     const fx = [quote('USD', s.rates[0]), quote('EUR', s.rates[1]), quote('CLF', s.rates[2])]
-    const next = entryId(entries.length + 1)
     if (s.type === 'reversal') {
-      const candidates = entries.filter((e) => e.kind !== 'reversal' && e.reversedBy === null)
-      const target = candidates[s.pick % Math.max(candidates.length, 1)]
-      if (!allowReversal || target === undefined) continue
-      const reversal = expectOk(buildReversal(target, { reversedOn: '2026-02-01', reason: 'Corrección' }))
-      entries = entries.map((e) => (e.id === target.id ? { ...e, reversedBy: next } : e))
-      entries.push({ ...reversal, id: next, reversedBy: null, recordedAt: '2026-02-01T12:00:00Z' })
+      const target = entries.filter(isActive)[s.pick % Math.max(entries.filter(isActive).length, 1)]
+      if (target === undefined) continue
+      const next = reverse(entries, target)
+      if (typeof next === 'string') onRejected?.(next)
+      else entries = next
       continue
     }
     let context = contextFrom(entries)
@@ -84,19 +105,19 @@ function run(steps: readonly Step[], allowReversal: boolean): JournalEntry[] {
       operation = transfer(s.type, [s.asset, s.amount], [to, same ? s.amount : s.second], fx, s.fee)
     }
     if (s.type === 'refund') {
-      const purchases = entries.filter((e) => e.kind === 'expense' && e.reversedBy === null)
+      const purchases = entries.filter((e) => e.kind === 'expense' && isActive(e))
       const entry = purchases[s.pick % Math.max(purchases.length, 1)]
-      const key = KEYS.find((k) =>
-        entry?.postings.some((p) => p.account.kind === 'account' && p.account.id === idOf(k)),
-      )
-      if (entry === undefined || key === undefined) continue
-      const done = refunded.get(entry.id) ?? 0n
-      const left = abs(BigInt(entry.postings[0]?.amount.minor ?? '0')) - done
+      const account = entry?.postings[0]?.account
+      if (entry === undefined || account?.kind !== 'account') continue
+      const previous = refundsOf(entries, entry)
+      const done = previous.reduce((sum, e) => sum + BigInt(e.postings[0]?.amount.minor ?? 0), 0n)
+      const left = abs(BigInt(entry.postings[0]?.amount.minor ?? 0)) - done
       if (left === 0n) continue
-      const amount = s.amount < left ? s.amount : left
-      refunded.set(entry.id, done + amount)
-      context = contextFrom(entries, { refundOf: { entry, refunded: done } })
-      operation = refund(key, amount, entry.id, fx)
+      // `Math.min` no admite `bigint`.
+      const [amount = left] = [s.amount, left].sort((a, b) => (a < b ? -1 : 1))
+      const credited = -previous.reduce((sum, e) => sum + expenseOf(e), 0n)
+      context = contextFrom(entries, { refundOf: refundOf(entry, done, credited) })
+      operation = refund(keyOf(account.id), amount, entry.id, fx)
     }
     const { draft, unmeasuredFx } = expectOk(buildOperation(operation, context))
     expect(unmeasuredFx).toEqual([])
@@ -111,7 +132,7 @@ describe('secuencias arbitrarias de operaciones', () => {
   it('cada asiento cumple el contrato y las invariantes, y la ecuación contable cuadra', () => {
     fc.assert(
       fc.property(steps, (sequence) => {
-        const entries = run(sequence, true)
+        const entries = run(sequence)
         for (const { id, reverses, reversedBy, recordedAt, ...draft } of entries) {
           if (draft.kind === 'reversal') continue
           expect(JournalDraftSchema.safeParse(draft).success).toBe(true)
@@ -129,15 +150,37 @@ describe('secuencias arbitrarias de operaciones', () => {
     )
   })
 
-  it('sin reversiones, un saldo vacío no conserva costo y el costo mantiene el signo del saldo', () => {
+  it('también con reversiones en cualquier orden, un saldo vacío no conserva costo ni el costo contradice su signo', () => {
+    const codes = new Set<string>()
     fc.assert(
       fc.property(steps, (sequence) => {
-        for (const { quantity, cost } of expectOk(balancesOf(run(sequence, false), 'CLP')).accounts.values()) {
+        const entries = run(sequence, (code) => codes.add(code))
+        for (const { quantity, cost } of expectOk(balancesOf(entries, 'CLP')).accounts.values()) {
           if (quantity === 0n) expect(cost).toBe(0n)
           else expect(cost === 0n || cost > 0n === quantity > 0n).toBe(true)
         }
       }),
-      { numRuns: 300 },
+      { numRuns: 500 },
+    )
+    // La única causa de rechazo es dejar devoluciones sin gasto o un costo imposible.
+    expect([...codes]).toEqual(['not_reversible'])
+  })
+
+  it('un gasto totalmente devuelto queda en cero, aunque se reviertan devoluciones intermedias', () => {
+    fc.assert(
+      fc.property(steps, (sequence) => {
+        const entries = run(sequence)
+        for (const original of entries.filter((e) => e.kind === 'expense' && isActive(e))) {
+          const refunds = refundsOf(entries, original)
+          const left = [original, ...refunds].reduce((sum, e) => sum + BigInt(e.postings[0]?.amount.minor ?? 0), 0n)
+          const expense = [original, ...refunds].reduce((sum, e) => sum + expenseOf(e), 0n)
+          expect(expense >= 0n).toBe(true)
+          if (left === 0n && refunds.at(-1) === entries.findLast((e) => e.relatedEntryId === original.id)) {
+            expect(expense).toBe(0n)
+          }
+        }
+      }),
+      { numRuns: 500 },
     )
   })
 
@@ -155,14 +198,43 @@ describe('secuencias arbitrarias de operaciones', () => {
     )
   })
 
-  it('revertir todo deja cada cuenta exactamente en cero', () => {
+  it('revertir todo, de lo más reciente a lo más antiguo, siempre se puede y deja cada cuenta en cero', () => {
     fc.assert(
       fc.property(steps, (sequence) => {
-        const entries = run(sequence, false)
-        const reversals = entries.map((e) => expectOk(buildReversal(e, { reversedOn: '2026-02-01', reason: 'x' })))
-        const { accounts, system } = expectOk(balancesOf([...entries, ...reversals], 'CLP'))
+        let entries = run(sequence.filter((s) => s.type !== 'reversal'))
+        for (const target of entries.toReversed()) {
+          const next = reverse(entries, target)
+          if (typeof next === 'string') throw new Error(next)
+          entries = next
+        }
+        const { accounts, system } = expectOk(balancesOf(entries, 'CLP'))
         for (const position of accounts.values()) expect(position).toEqual({ quantity: 0n, cost: 0n })
         for (const value of Object.values(system)) expect(value).toBe(0n)
+      }),
+    )
+  })
+
+  it('revertir una compra después de venderlo todo corrige la diferencia realizada al costo de las demás', () => {
+    const trade = fc.record({ quantity: minor, price: minor })
+    fc.assert(
+      fc.property(trade, trade, minor, fc.boolean(), (first, second, proceeds, undoFirst) => {
+        let entries: JournalEntry[] = []
+        const post = (from: [AccountKey, bigint], to: [AccountKey, bigint]) => {
+          const operation = transfer('own_transfer', from, to, [quote('USD', '950.37')])
+          entries.push(confirm(expectOk(buildOperation(operation, contextFrom(entries))).draft, entries.length + 1))
+        }
+        const [undone, kept] = undoFirst ? [first, second] : [second, first]
+        post(['bank', first.price], ['dollars', first.quantity])
+        post(['bank', second.price], ['dollars', second.quantity])
+        // Se vende justo lo que queda tras deshacer una de las compras.
+        post(['dollars', kept.quantity], ['bank', proceeds])
+        const target = entries[undoFirst ? 0 : 1]
+        if (target === undefined) throw new Error('falta la compra')
+        entries = reverse(entries, target) as JournalEntry[]
+        const balances = expectOk(balancesOf(entries, 'CLP'))
+        expect(balances.accounts.get(idOf('dollars'))).toEqual({ quantity: 0n, cost: 0n })
+        expect(BigInt(expectOk(resultOf(balances, 'CLP')).fxRealized.minor)).toBe(proceeds - kept.price)
+        expect(undone.quantity > 0n).toBe(true)
       }),
     )
   })
