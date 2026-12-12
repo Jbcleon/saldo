@@ -11,11 +11,12 @@ export const ACCOUNTS = {
   card: { id: '00000000-0000-4000-8000-000000000003', unit: 'CLP', productKind: 'credit_card' },
   euros: { id: '00000000-0000-4000-8000-000000000006', unit: 'EUR', productKind: 'checking' },
   dollars: { id: '00000000-0000-4000-8000-000000000004', unit: 'USD', productKind: 'checking' },
+  dollarSavings: { id: '00000000-0000-4000-8000-000000000007', unit: 'USD', productKind: 'savings' },
   mortgage: { id: '00000000-0000-4000-8000-000000000005', unit: 'CLF', productKind: 'mortgage' },
 } as const
 
-const account = (key: keyof typeof ACCOUNTS) => ({ kind: 'account', id: ACCOUNTS[key].id }) as AccountRef
-const system = (role: SystemAccountRole): AccountRef => ({ kind: 'system', role })
+export const account = (key: keyof typeof ACCOUNTS) => ({ kind: 'account', id: ACCOUNTS[key].id }) as AccountRef
+export const system = (role: SystemAccountRole): AccountRef => ({ kind: 'system', role })
 
 const quote = (base: UnitCode, rate: string): FxQuote => ({
   base,
@@ -26,14 +27,14 @@ const quote = (base: UnitCode, rate: string): FxQuote => ({
   reference: null,
 })
 
-const clp = (ref: AccountRef, amount: bigint): Posting => ({
+export const clp = (ref: AccountRef, amount: bigint): Posting => ({
   account: ref,
   amount: money('CLP', amount),
   bookAmount: money('CLP', amount),
   fx: null,
 })
 
-const foreign = (ref: AccountRef, unit: UnitCode, amount: bigint, rate: string, book: bigint): Posting => ({
+export const foreign = (ref: AccountRef, unit: UnitCode, amount: bigint, rate: string, book: bigint): Posting => ({
   account: ref,
   amount: money(unit, amount),
   bookAmount: money('CLP', book),
@@ -41,14 +42,14 @@ const foreign = (ref: AccountRef, unit: UnitCode, amount: bigint, rate: string, 
 })
 
 /** Ajuste de costo: mueve el valor contable sin cambiar la cantidad original. */
-const carrying = (ref: AccountRef, unit: UnitCode, book: bigint): Posting => ({
+export const carrying = (ref: AccountRef, unit: UnitCode, book: bigint): Posting => ({
   account: ref,
   amount: money(unit, 0n),
   bookAmount: money('CLP', book),
   fx: null,
 })
 
-const draft = (kind: JournalDraft['kind'], postings: Posting[]): JournalDraft => ({
+export const draft = (kind: JournalDraft['kind'], postings: Posting[]): JournalDraft => ({
   kind,
   occurredOn: '2026-01-15',
   postedOn: '2026-01-16',
@@ -113,6 +114,11 @@ export const VALID_DRAFTS: Record<string, JournalDraft> = {
     foreign(account('euros'), 'EUR', 9_200n, '1030', 94_760n),
     clp(system('fx_loss'), 240n),
   ]),
+  // El costo promedio era 900. No es una venta: no importa la tasa de mercado ni se realiza una diferencia.
+  'transferencia propia en dólares, al costo histórico': draft('own_transfer', [
+    foreign(account('dollars'), 'USD', -4_000n, '900', -36_000n),
+    foreign(account('dollarSavings'), 'USD', 4_000n, '900', 36_000n),
+  ]),
   'importe mayor que el entero seguro de JavaScript': draft('income', [
     clp(account('bank'), 9_007_199_254_740_993n),
     clp(system('income'), -9_007_199_254_740_993n),
@@ -152,5 +158,51 @@ export const INVALID_DRAFTS: Record<string, { draft: JournalDraft; code: ErrorCo
   'ajuste de costo sin diferencia de cambio': {
     code: 'fx_mismatch',
     draft: draft('expense', [carrying(account('dollars'), 'USD', -500n), clp(system('expense'), 500n)]),
+  },
+  'ajuste de costo sin movimiento de la misma cuenta': {
+    code: 'fx_mismatch',
+    draft: draft('own_transfer', [carrying(account('dollars'), 'USD', -500n), clp(system('fx_loss'), 500n)]),
+  },
+  'ajuste de costo con contrapartida parcial': {
+    code: 'fx_mismatch',
+    draft: draft('expense', [
+      foreign(account('dollars'), 'USD', -1_000n, '850', -8_500n),
+      carrying(account('dollars'), 'USD', -500n),
+      clp(system('expense'), 8_600n),
+      clp(system('fx_loss'), 400n),
+    ]),
+  },
+  'pérdida de cambio registrada como ganancia': {
+    code: 'fx_mismatch',
+    draft: draft('expense', [
+      foreign(account('dollars'), 'USD', -1_000n, '850', -8_500n),
+      carrying(account('dollars'), 'USD', -500n),
+      clp(system('expense'), 8_500n),
+      clp(system('fx_gain'), 500n),
+    ]),
+  },
+  'diferencia de cambio sin moneda extranjera': {
+    code: 'fx_mismatch',
+    draft: draft('own_transfer', [
+      clp(account('bank'), -1_000n),
+      clp(account('savings'), 900n),
+      clp(system('fx_loss'), 100n),
+    ]),
+  },
+  'gasto rebajado con una pérdida de cambio': {
+    code: 'fx_mismatch',
+    draft: draft('expense', [
+      foreign(account('dollars'), 'USD', -1_000n, '850', -8_500n),
+      clp(system('expense'), 8_000n),
+      clp(system('fx_loss'), 500n),
+    ]),
+  },
+  'gasto dentro de un pago de deuda': {
+    code: 'invalid_input',
+    draft: draft('debt_payment', [clp(account('bank'), -1_000n), clp(system('expense'), 1_000n)]),
+  },
+  'ingreso dentro de una transferencia propia': {
+    code: 'invalid_input',
+    draft: draft('own_transfer', [clp(account('bank'), 1_000n), clp(system('income'), -1_000n)]),
   },
 }
