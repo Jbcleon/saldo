@@ -32,7 +32,8 @@ export type PlanningBasis = z.infer<typeof PlanningBasisSchema>
  * - Una recurrencia o una cuota de crédito cuya fecha ya pasó no se suma: puede estar pagada y sin vincular, y entonces el
  *   dinero ya salió. Queda en `unconfirmed` y vuelve estimado el total hasta que la persona diga qué pasó.
  * - Los ingresos esperados no aumentan lo libre: todavía no existen.
- * - Sin ninguna tarjeta, recurrencia ni crédito, `committed` es desconocido: no hay con qué afirmar que es cero.
+ * - Sin una tarjeta o un crédito abiertos ni un gasto recurrente vigente, `committed` es desconocido: no hay con qué
+ *   afirmar que es cero.
  * - Lo que está en otra unidad se valoriza a la tasa de hoy y queda estimado. Si falta un dato también, y los motivos lo
  *   dicen; nunca se completa con cero.
  */

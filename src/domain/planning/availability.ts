@@ -94,7 +94,8 @@ export const availabilityOf = (input: AvailabilityInput): Result<Availability> =
     const add = (payment: Omit<PlannedPayment, 'bookAmount'>, recurrenceId: string | null = null) =>
       owed.push({ ...payment, bookAmount: inBook(payment.amount, payment.dueOn), recurrenceId })
 
-    for (const card of cards.filter(({ status }) => status === 'open')) {
+    const openCards = cards.filter(({ status }) => status === 'open')
+    for (const card of openCards) {
       const { accountId } = card
       for (const { dueOn, amount } of cardCommitments(card, accountOf(accountId).unit)) {
         if (dueOn === null) gaps.push(MISSING)
@@ -126,8 +127,8 @@ export const availabilityOf = (input: AvailabilityInput): Result<Availability> =
     }
 
     const scheduled = new Set<AccountId>()
-    for (const { accountId, installments, settled } of loans) {
-      if (accountOf(accountId).status === 'closed') continue
+    const openLoans = loans.filter(({ accountId }) => accountOf(accountId).status === 'open')
+    for (const { accountId, installments, settled } of openLoans) {
       for (const { number, dueOn, total } of installments.filter((item) => !settled.includes(item.number))) {
         scheduled.add(accountId)
         if (dueOn < today) {
@@ -150,7 +151,11 @@ export const availabilityOf = (input: AvailabilityInput): Result<Availability> =
       .map(({ accountId }) => accountId)
     gaps.push(...unscheduled.map(() => MISSING))
 
-    const tracked = cards.length + recurrences.length + loans.length + unscheduled.length > 0
+    // Un ingreso, una tarjeta cerrada o un gasto que terminó no dicen nada sobre lo que se debe.
+    const expenses = recurrences.filter(
+      ({ versions, endsOn }) => (endsOn === null || endsOn >= today) && versions.some(({ kind }) => kind === 'expense'),
+    )
+    const tracked = openCards.length + openLoans.length + expenses.length + gaps.length > 0
     const committed = tracked ? sum([...owed.map(({ bookAmount }) => bookAmount), ...gaps]) : sum([MISSING])
 
     const reserves = goals.flatMap(({ covers, reserves: own }) =>

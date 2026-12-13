@@ -180,6 +180,30 @@ describe('dinero libre', () => {
     expect(expectedIncome).toEqual(unknown('not_tracked'))
   })
 
+  it('un ingreso o una obligación que ya terminó tampoco permiten afirmarlo', () => {
+    const closed = { status: 'closed' as const }
+    const cases: Input[] = [
+      { recurrences: [recurrence(1, { kind: 'income' })] },
+      { recurrences: [recurrence(1, { endsOn: '2026-03-24' })] },
+      {
+        accounts: [holding('bank', 1_000_000n), { ...holding('card', 0n), ...closed }],
+        cards: [{ ...card(0n, 0n), account: { ...holding('card', 0n), ...closed } }],
+      },
+      {
+        accounts: [holding('bank', 1_000_000n), { ...holding('mortgage', 0n), ...closed }],
+        loans: [loan([[1, '2026-04-10', uf(1n)]])],
+      },
+    ]
+    for (const input of cases) {
+      const { committed, free } = view(input)
+      expect(committed).toEqual(unknown('not_tracked'))
+      expect(free).toEqual(estimated(1_000_000n, 'not_tracked'))
+    }
+    // Con una tarjeta abierta y sin deuda, cero sí es un dato.
+    expect(view(withCard(0n)).committed).toEqual(known(0n))
+    expect(view({ recurrences: [recurrence(1, { endsOn: TODAY })] }).committed).toEqual(known(0n))
+  })
+
   it('los ingresos esperados se informan y no aumentan lo libre', () => {
     const salary = recurrence(1, { kind: 'income', amount: clp(900_000n) })
     const result = view({ recurrences: [salary, recurrence(2)] })
@@ -255,6 +279,13 @@ describe('créditos', () => {
     ])
     expect(result.committed).toEqual(estimated(400_000n, 'projected', 'pending_review'))
     expect(result.unscheduled).toEqual([])
+  })
+
+  it('una cuota que vence hoy todavía se espera y se descuenta', () => {
+    const result = view({ accounts, loans: [loan([[1, TODAY, uf(100_000n)]])] })
+    expect(result.payments).toMatchObject([{ kind: 'loan', dueOn: TODAY, bookAmount: known(400_000n) }])
+    expect(result.unconfirmed).toEqual([])
+    expect(result.free).toEqual(known(600_000n))
   })
 
   it('una deuda sin cuotas pendientes informadas se nombra y deja el total incompleto', () => {
