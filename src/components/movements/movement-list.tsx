@@ -2,6 +2,7 @@ import type { Movement } from '@/contracts'
 import { cn } from '../ui/cn'
 import { formatFullDay } from '../ui/format'
 import { Amount } from '../ui/money'
+import { MovementIcon } from './movement-icon'
 import { StatusMark } from './status'
 
 /** Agrupa por día conservando el orden en que llegan los movimientos. */
@@ -20,30 +21,52 @@ function detail(movement: Movement) {
   return [movement.category, movement.accountName, counter ? `con ${counter}` : null].filter(Boolean).join(', ')
 }
 
-export function MovementList({ items, headingLevel = 2 }: { items: Movement[]; headingLevel?: 2 | 3 }) {
+export function MovementList({
+  items,
+  headingLevel = 2,
+  compact = false,
+}: {
+  items: Movement[]
+  headingLevel?: 2 | 3
+  compact?: boolean
+}) {
   const Heading = `h${headingLevel}` as const
   return (
-    <div className="space-y-6">
+    <div className={cn('movement-list', compact && 'movement-list-compact')}>
       {byDay(items).map(([date, movements]) => (
         <div key={date}>
-          <Heading className="border-rule border-b pb-2 text-ink-soft text-sm">{formatFullDay(date)}</Heading>
+          <Heading className="movement-date">{formatFullDay(date)}</Heading>
           <ul className="divide-y divide-rule">
             {movements.map((movement) => (
-              <li key={movement.id} className="flex items-start justify-between gap-4 py-3">
-                <div className="min-w-0">
+              <li key={movement.id} className="movement-row">
+                <span aria-hidden="true" className="movement-symbol">
+                  <MovementIcon movement={movement} />
+                </span>
+                <div className="movement-text">
                   <p className={cn('break-words font-medium', movement.status === 'reversed' && 'line-through')}>
                     {movement.description}
                   </p>
-                  <p className="break-words text-ink-soft text-sm">{detail(movement)}</p>
+                  <p className="movement-detail break-words text-ink-soft text-sm">{detail(movement)}</p>
+                  {compact ? (
+                    <p className="movement-category text-ink-soft text-sm">{movement.category ?? 'Sin categoría'}</p>
+                  ) : null}
                   <p className="mt-1 empty:hidden">
                     <StatusMark status={movement.status} />
                   </p>
                 </div>
+                {compact ? (
+                  <p className="movement-account text-ink-soft text-sm">
+                    {movement.accountName}
+                    {movement.counterAccountName ? (
+                      <span className="block text-xs">con {movement.counterAccountName}</span>
+                    ) : null}
+                  </p>
+                ) : null}
                 <Amount
                   value={movement.amount}
                   sign
                   className={cn(
-                    'font-semibold',
+                    'movement-amount font-semibold',
                     movement.kind === 'income' || movement.kind === 'refund' ? 'text-brand' : 'text-ink',
                   )}
                 />

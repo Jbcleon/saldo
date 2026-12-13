@@ -1,20 +1,20 @@
 import { PageHeader } from './page-header'
-import { Notice } from './states'
 
-/** Sección aprobada que aún no existe. Dice qué falta y qué hacer mientras, sin pantallas que finjan funcionar. */
+/** Las funciones futuras se describen sin controles que aparenten estar operativos. */
 export function Unavailable({ title, planned, meanwhile }: { title: string; planned: string[]; meanwhile?: string }) {
   return (
     <>
       <PageHeader title={title} />
-      <Notice title="Aún no disponible">
-        {meanwhile ? <p>{meanwhile}</p> : null}
-        <p className="mt-2">Aquí podrás:</p>
-        <ul className="mt-1 list-disc pl-5">
+      <section className="unavailable-content">
+        <h2>Aún no disponible</h2>
+        {meanwhile ? <p className="mt-3">{meanwhile}</p> : null}
+        <p className="mt-6 text-sm">Previsto para esta sección</p>
+        <ul>
           {planned.map((item) => (
             <li key={item}>{item}</li>
           ))}
         </ul>
-      </Notice>
+      </section>
     </>
   )
 }

@@ -15,7 +15,7 @@ export default function MorePage() {
           <li key={href}>
             <Link href={href} className="flex min-h-14 items-center gap-3 hover:bg-tint">
               <Icon aria-hidden="true" className="size-5 text-ink-soft" />
-              <span className="flex-1">{label}</span>
+              <span className="flex-1">{href === '/cuentas' ? 'Cuentas y patrimonio' : label}</span>
               <ChevronRight aria-hidden="true" className="size-5 text-ink-soft" />
             </Link>
           </li>

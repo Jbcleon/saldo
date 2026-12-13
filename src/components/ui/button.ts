@@ -1,7 +1,7 @@
 import { cva } from 'class-variance-authority'
 
 export const buttonStyles = cva(
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 font-medium text-sm transition-colors',
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 font-medium text-sm transition-colors duration-150',
   {
     variants: {
       variant: {

@@ -45,9 +45,9 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
 
   return (
     <>
-      <PageHeader title="Cuentas y patrimonio">
+      <PageHeader title="Cuentas y patrimonio" lead="Cada cuenta, en su moneda. Todo, en perspectiva.">
         {accounts.value.length > 0 ? (
-          <nav aria-label="Agrupar cuentas" className="inline-flex gap-1 rounded-xl border border-rule bg-surface p-1">
+          <nav aria-label="Agrupar cuentas" className="inline-flex gap-1 rounded-lg bg-paper p-1">
             {(
               [
                 ['institucion', 'Por institución'],
@@ -59,8 +59,8 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
                 href={`/cuentas?agrupar=${value}`}
                 aria-current={grouping === value ? 'true' : undefined}
                 className={cn(
-                  'flex min-h-11 items-center rounded-lg px-4 text-sm',
-                  grouping === value ? 'bg-brand font-medium text-on-brand' : 'hover:bg-tint',
+                  'flex min-h-11 items-center rounded-md px-4 text-sm',
+                  grouping === value ? 'bg-surface font-medium text-brand' : 'hover:bg-tint',
                 )}
               >
                 {label}
@@ -77,9 +77,9 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
         </Notice>
       ) : (
         <div className="space-y-10">
-          <div>
-            <p className="text-ink-soft">Patrimonio</p>
-            <Measured value={overview.value.netWorth} className="font-medium text-5xl tracking-tighter" />
+          <div className="portfolio-heading">
+            <p className="mb-2 text-ink-soft">Patrimonio</p>
+            <Measured value={overview.value.netWorth} className="portfolio-amount" />
           </div>
           <div className="grid gap-10 lg:grid-cols-2">
             <Side title="Lo que tienes" accounts={accounts.value.filter((a) => !isDebt(a))} grouping={grouping} />

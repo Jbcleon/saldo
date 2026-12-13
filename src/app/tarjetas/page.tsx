@@ -20,8 +20,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Search
   const debts = accounts.value.filter((a) => PRODUCT_CLASS[a.productKind] === 'liability')
   return (
     <>
-      <PageHeader title="Tarjetas y financiamiento" />
-      <div className="space-y-8">
+      <PageHeader title="Tarjetas y financiamiento" lead="Deuda registrada, separada de tu dinero disponible." />
+      <div className="debt-layout">
         <Section title="Deudas registradas">
           {debts.length > 0 ? (
             <AccountList accounts={debts} />
@@ -29,9 +29,11 @@ export default async function CardsPage({ searchParams }: { searchParams: Search
             <Notice title="No hay tarjetas ni créditos registrados">Aparecerán aquí con su deuda.</Notice>
           )}
         </Section>
-        <Notice title="Cupos, facturas y cuotas aún no disponibles">
-          Saldo todavía no calcula cupos, estados de cuenta, cuotas ni intereses. Revisa esos datos con tu emisor.
-        </Notice>
+        <div className="debt-note">
+          <Notice title="Cupos, facturas y cuotas aún no disponibles">
+            Saldo todavía no calcula cupos, estados de cuenta, cuotas ni intereses. Revisa esos datos con tu emisor.
+          </Notice>
+        </div>
       </div>
     </>
   )

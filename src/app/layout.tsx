@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 }
 
-const PAPER = { light: '#f6f7f3', dark: '#101612' }
+const PAPER = { light: '#ffffff', dark: '#151a17' }
 
 const readTheme = async () => parseTheme((await cookies()).get(THEME_COOKIE)?.value)
 
@@ -42,9 +42,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <body className="font-sans antialiased">
         <Shell
           banner={
-            <p className="mb-6 flex items-center gap-2 text-ink-soft text-sm">
+            <p className="demo-banner">
               <FlaskConical aria-hidden="true" className="size-4 shrink-0" />
-              Demostración con datos inventados. Nada de lo que ves es real.
+              Demostración con datos sintéticos
             </p>
           }
         >

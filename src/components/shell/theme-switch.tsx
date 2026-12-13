@@ -4,8 +4,8 @@ import { useState } from 'react'
 import { THEME_COOKIE, type Theme } from './theme'
 
 const OPTIONS: { value: Theme; label: string }[] = [
-  { value: 'system', label: 'Automático' },
   { value: 'light', label: 'Claro' },
+  { value: 'system', label: 'Automático' },
   { value: 'dark', label: 'Oscuro' },
 ]
 
@@ -23,11 +23,11 @@ export function ThemeSwitch({ initial }: { initial: Theme }) {
   return (
     <fieldset>
       <legend className="sr-only">Tema</legend>
-      <div className="inline-flex flex-wrap gap-1 rounded-xl border border-rule bg-surface p-1">
+      <div className="inline-flex flex-wrap gap-1 rounded-lg bg-paper p-1">
         {OPTIONS.map((option) => (
           <label
             key={option.value}
-            className="flex min-h-11 cursor-pointer items-center rounded-lg px-4 text-sm has-checked:bg-brand has-checked:font-medium has-checked:text-on-brand has-focus-visible:outline-2 has-focus-visible:outline-brand has-focus-visible:outline-offset-2"
+            className="flex min-h-11 cursor-pointer items-center rounded-md px-4 text-sm has-checked:bg-surface has-checked:font-medium has-checked:text-brand has-focus-visible:outline-2 has-focus-visible:outline-brand has-focus-visible:outline-offset-2"
           >
             <input
               type="radio"

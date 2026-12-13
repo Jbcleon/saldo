@@ -16,10 +16,7 @@ export function Notice({
   role?: 'alert'
 }) {
   return (
-    <div
-      role={role}
-      className={cn('flex gap-3 rounded-xl border border-rule p-4', tone === 'warning' ? 'bg-notice' : 'bg-surface')}
-    >
+    <div role={role} className={cn('notice', tone === 'warning' && 'notice-warning')}>
       <Icon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-ink-soft" />
       <div className="min-w-0">
         <p className="font-medium">{title}</p>
@@ -43,7 +40,7 @@ export function Loading() {
     <div role="status" className="animate-pulse space-y-4">
       <span className="sr-only">Cargando tus datos…</span>
       <div className="h-10 w-48 rounded-lg bg-rule" />
-      <div className="h-56 rounded-2xl bg-rule" />
+      <div className="h-40 rounded-lg bg-rule" />
       <div className="h-6 w-full rounded bg-rule" />
       <div className="h-6 w-4/5 rounded bg-rule" />
     </div>

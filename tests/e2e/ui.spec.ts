@@ -29,6 +29,7 @@ for (const scheme of ['light', 'dark'] as const) {
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
     await page.emulateMedia({ colorScheme: scheme })
+    await page.context().addCookies([{ name: 'saldo-theme', value: scheme, url: 'http://localhost:3100' }])
     for (const path of ROUTES) {
       await page.goto(path)
       await expectSound(page, path)
@@ -123,4 +124,14 @@ test('cada ruta respeta el presupuesto de 200 KB de JavaScript comprimido', asyn
     info.annotations.push({ type: 'js-gzip', description: `${path}: ${(bytes / 1024).toFixed(1)} KB` })
     expect(bytes, path).toBeLessThanOrEqual(200 * 1024)
   }
+})
+
+test('el primer uso es claro incluso con un dispositivo oscuro', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/configuracion')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect(page.getByRole('radio', { name: 'Claro', exact: true })).toBeChecked()
+  await page.getByText('Automático', { exact: true }).click()
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme')
+  expect(await page.locator('html').evaluate((el) => getComputedStyle(el).colorScheme)).toContain('dark')
 })

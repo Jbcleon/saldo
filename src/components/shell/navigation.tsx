@@ -9,7 +9,7 @@ export function SidebarNav() {
   const pathname = usePathname()
   return (
     <nav aria-label="Principal">
-      <ul className="space-y-1">
+      <ul className="space-y-1.5">
         {SIDEBAR_ITEMS.map(({ href, label, short, icon: Icon }) => {
           const current = pathname === href
           return (
@@ -18,13 +18,13 @@ export function SidebarNav() {
                 href={href}
                 aria-current={current ? 'page' : undefined}
                 className={cn(
-                  'flex min-h-12 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-center text-xs leading-tight hover:bg-tint xl:flex-row xl:justify-start xl:gap-3 xl:px-3 xl:text-left xl:text-sm',
-                  current ? 'bg-tint font-semibold text-brand' : 'text-ink-soft',
+                  'flex min-h-11 flex-col items-center justify-center gap-1 rounded-md px-1 py-2 text-center text-xs leading-tight hover:bg-tint xl:flex-row xl:justify-start xl:gap-2.5 xl:px-2.5 xl:text-left xl:text-sm',
+                  current ? 'bg-tint font-medium text-brand' : 'text-ink-soft',
                 )}
               >
                 <Icon aria-hidden="true" className="size-5 shrink-0" />
                 {short ? <span className="xl:hidden">{short}</span> : null}
-                <span className={short ? 'hidden xl:inline' : undefined}>{label}</span>
+                <span className={short ? 'sidebar-label hidden xl:inline' : 'sidebar-label'}>{label}</span>
               </Link>
             </li>
           )
@@ -54,7 +54,7 @@ export function TabBar() {
                   current ? 'font-semibold text-brand' : 'text-ink-soft',
                 )}
               >
-                <span className={cn('rounded-full px-3 py-0.5', current && 'bg-tint')}>
+                <span className={cn('rounded-md px-3 py-0.5', current && 'bg-tint')}>
                   <Icon aria-hidden="true" className="size-5" />
                 </span>
                 {label}

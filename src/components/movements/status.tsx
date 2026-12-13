@@ -26,8 +26,8 @@ export function StatusMark({ status }: { status: Status }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs',
-        status === 'needs_review' ? 'bg-notice font-medium text-negative' : 'bg-tint text-ink',
+        'inline-flex items-center gap-1 text-xs',
+        status === 'needs_review' ? 'font-medium text-negative' : 'text-ink-soft',
       )}
     >
       <Icon aria-hidden="true" className="size-3.5" />

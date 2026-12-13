@@ -1,7 +1,8 @@
-import { RefreshCwOff } from 'lucide-react'
+import { ArrowUpRight, ChevronRight, RefreshCwOff } from 'lucide-react'
 import Link from 'next/link'
 import { MovementList } from '@/components/movements/movement-list'
 import { Available } from '@/components/overview/available'
+import { MonthFlow } from '@/components/overview/month-flow'
 import { buttonStyles } from '@/components/ui/button'
 import { formatFullDay, formatMonth } from '@/components/ui/format'
 import { Measured } from '@/components/ui/money'
@@ -45,79 +46,73 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   return (
     <>
       <PageHeader title="Inicio" lead={`Tu situación al ${formatFullDay(data.today)}.`} />
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-8">
-          <Available overview={data} />
+      <Available overview={data} />
+      {data.reviewCount > 0 ? (
+        <Link href="/movimientos?status=needs_review" className="review-strip">
+          <span className="review-count">{data.reviewCount}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">
+              {data.reviewCount === 1 ? '1 movimiento por revisar' : `${data.reviewCount} movimientos por revisar`}
+            </span>
+            <span className="text-ink-soft text-sm">Algunas cifras son estimadas hasta resolverlos.</span>
+          </span>
+          <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+        </Link>
+      ) : null}
+      <div className="overview-columns">
+        <div className="min-w-0">
           <Section
             title="Últimos movimientos"
             action={
               <Link href="/movimientos" className={buttonStyles({ variant: 'quiet' })}>
-                Ver todos
+                Ver todos <ArrowUpRight aria-hidden="true" className="size-4" />
               </Link>
             }
           >
             <MovementList items={recent.value.items} headingLevel={3} />
           </Section>
         </div>
-
-        <div className="min-w-0 space-y-8">
-          {data.reviewCount > 0 ? (
-            <Link
-              href="/movimientos?status=needs_review"
-              className="block rounded-xl border border-rule bg-notice p-4 hover:border-rule-strong"
-            >
-              <span className="block font-semibold text-lg">
-                {data.reviewCount === 1 ? '1 movimiento por revisar' : `${data.reviewCount} movimientos por revisar`}
-              </span>
-              <span className="block text-ink-soft text-sm">Mientras tanto, algunas cifras son estimadas.</span>
-            </Link>
-          ) : null}
-
-          <Section title="Patrimonio">
-            <Measured value={data.netWorth} className="font-medium text-4xl tracking-tight" />
-            <p className="mt-2 text-ink-soft text-sm">Lo que tienes menos lo que debes.</p>
-            <dl className="mt-4 flex items-baseline justify-between gap-4 border-rule border-t pt-3">
-              <dt>Diferencia de cambio sin realizar</dt>
-              <dd className="text-right">
+        <aside className="overview-aside">
+          <Section title={`En ${formatMonth(data.month.from)}`}>
+            <MonthFlow month={data.month} />
+          </Section>
+          <Section
+            title="Patrimonio"
+            action={
+              <Link href="/cuentas" aria-label="Ver cuentas y patrimonio" className="icon-link">
+                <ArrowUpRight aria-hidden="true" className="size-4" />
+              </Link>
+            }
+          >
+            <Measured
+              value={data.netWorth}
+              className="font-medium text-3xl tracking-tight"
+              noteClassName="mt-2 text-ink-soft leading-relaxed"
+            />
+            <p className="mt-3 text-ink-soft text-sm">Lo que tienes menos lo que debes.</p>
+            <dl className="mt-4 border-rule border-t pt-3 text-sm">
+              <dt className="text-ink-soft">Diferencia de cambio sin realizar</dt>
+              <dd className="mt-1">
                 <Measured value={data.fxUnrealized} />
               </dd>
             </dl>
           </Section>
-
-          <Section title={`En ${formatMonth(data.month.from)}`}>
-            <dl className="divide-y divide-rule">
-              {(
-                [
-                  ['Ingresos', data.month.income],
-                  ['Gastos', data.month.expense],
-                  ['Diferencia de cambio realizada', data.month.fxRealized],
-                ] as const
-              ).map(([label, value]) => (
-                <div key={label} className="flex items-baseline justify-between gap-4 py-2">
-                  <dt>{label}</dt>
-                  <dd className="text-right font-semibold">
-                    <Measured value={value} />
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </Section>
-
-          <Section title="Lo que viene">
-            <Notice title="Proyección y obligaciones aún no disponibles">
-              Todavía no calculamos vencimientos ni saldo proyectado.
-            </Notice>
-          </Section>
-
-          <Section title="Sincronización">
-            <Notice icon={RefreshCwOff} title="Ninguna fuente conectada">
-              No se importa nada automáticamente.{' '}
-              <Link href="/automatizacion" className="text-brand underline underline-offset-4">
-                Ver fuentes previstas
-              </Link>
-            </Notice>
-          </Section>
-        </div>
+        </aside>
+      </div>
+      <div className="overview-footnotes">
+        <Section title="Lo que viene">
+          <Notice title="Proyección y obligaciones aún no disponibles">
+            Todavía no calculamos vencimientos ni saldo proyectado.
+          </Notice>
+        </Section>
+        <Section title="Sincronización">
+          <Notice icon={RefreshCwOff} title="Ninguna fuente conectada">
+            No se importa nada automáticamente.{' '}
+            <Link href="/automatizacion" className="text-brand underline underline-offset-4">
+              Ver fuentes previstas
+            </Link>
+          </Notice>
+        </Section>
       </div>
     </>
   )

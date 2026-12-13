@@ -1,3 +1,4 @@
+import { CreditCard, Landmark, Wallet } from 'lucide-react'
 import Link from 'next/link'
 import { type AccountSummary, PRODUCT_CLASS } from '@/contracts'
 import { formatFullDay, PRODUCT_LABEL } from '../ui/format'
@@ -28,11 +29,17 @@ export function AccountRow({ account, groupedBy }: { account: AccountSummary; gr
   const foreign = account.balance.state !== 'unknown' && account.baseBalance.state !== 'unknown'
   return (
     <li>
-      <Link
-        href={`/movimientos?accountId=${account.id}`}
-        className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg px-2 py-3 hover:bg-tint"
-      >
-        <span className="min-w-0">
+      <Link href={`/movimientos?accountId=${account.id}`} className="account-row">
+        <span aria-hidden="true" className="account-symbol">
+          {debt ? (
+            <CreditCard className="size-4" />
+          ) : account.productKind === 'cash' ? (
+            <Wallet className="size-4" />
+          ) : (
+            <Landmark className="size-4" />
+          )}
+        </span>
+        <span className="account-meta">
           <span className="block break-words font-medium">{account.name}</span>
           <span className="block text-ink-soft text-sm empty:hidden">{detail}</span>
           {account.lastPostedOn ? (

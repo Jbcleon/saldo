@@ -11,11 +11,15 @@ export default async function SettingsPage() {
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value)
   return (
     <>
-      <PageHeader title="Configuración" />
+      <PageHeader title="Configuración" lead="Ajusta Saldo a tu forma de usarlo." />
       <div className="space-y-8">
         <Section title="Apariencia">
-          <p className="mb-3 text-ink-soft text-sm">Automático sigue el tema de tu dispositivo.</p>
-          <ThemeSwitch initial={theme} />
+          <div className="settings-row">
+            <p className="max-w-sm text-ink-soft text-sm">
+              El modo claro es la experiencia inicial. Automático sigue el tema de tu dispositivo.
+            </p>
+            <ThemeSwitch initial={theme} />
+          </div>
         </Section>
         <Notice title="El resto de los ajustes aún no está disponible">
           Moneda, categorías, privacidad, seguridad, respaldo y exportación llegarán en próximas versiones.
