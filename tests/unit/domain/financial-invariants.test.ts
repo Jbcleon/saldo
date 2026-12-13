@@ -8,6 +8,7 @@ import {
   PostEntryRequestSchema,
 } from '@/contracts'
 import {
+  appliedQuotes,
   balancesOf,
   buildOpening,
   buildOperation,
@@ -382,10 +383,11 @@ it('el arrastre BCCh solo admite fines de semana y conserva fecha y advertencia'
   expect(() => quoteApplicability(fx, '2026-01-19')).toThrow()
   const value = expectOk(valuate({ quantity: 100n, cost: 850n }, 'USD', 'CLP', fx, '2026-01-18', [fx]))
   expect(value.value).toMatchObject({ state: 'estimated', reasons: ['reference_quote'] })
-  expect(value.quote?.date).toBe('2026-01-16')
-  expect(expectOk(valuate({ quantity: 100n, cost: 850n }, 'USD', 'CLP', fx, '2026-01-15', [fx])).value.state).toBe(
-    'unknown',
-  )
+  expect(value.quote).toEqual({ quote: fx, role: 'reference' })
+  expect(expectOk(valuate({ quantity: 100n, cost: 850n }, 'USD', 'CLP', fx, '2026-01-15', [fx]))).toMatchObject({
+    value: { state: 'unknown' },
+    quote: null,
+  })
 })
 
 it('un costo desconocido en UF afecta al reajuste, no al cambio de moneda', () => {
@@ -551,5 +553,45 @@ describe('redondeo de pagos en UF', () => {
     const accounts = new Map([...context.accounts, [idOf('mortgage'), { ...deposit, class: 'asset' as const }]])
     const operation = transfer('own_transfer', ['bank', 1_000_000n], ['mortgage', 256_407n], [fx])
     expect(codeOf(buildOperation(operation, { ...context, accounts }))).toBe('review_required')
+  })
+})
+
+describe('cotizaciones que respaldan un asiento', () => {
+  const entryOf = (name: string) => {
+    const found = FINANCIAL_CASES.find((c) => c.name === name)
+    if (found === undefined) throw new Error(`falta el caso compartido: ${name}`)
+    return confirm(expectOk(buildOperation(found.operation, operationContext(found.basis))).draft)
+  }
+
+  it('conserva fecha y procedencia, y distingue la de referencia de la actual', () => {
+    const weekend = entryOf('el dólar observado del viernes vale el domingo')
+    expect(appliedQuotes(weekend, weekend)).toMatchObject([
+      { role: 'reference', quote: { date: '2026-01-16', source: 'official', provider: 'bcch_fx' } },
+    ])
+    const sameDay = entryOf('la oficial tiene prioridad sobre una tasa sin documentar')
+    expect(appliedQuotes(sameDay, sameDay)).toMatchObject([{ role: 'current', quote: { source: 'official' } }])
+  })
+
+  it('una por moneda, sin repetir, y ninguna si no hubo conversión', () => {
+    const exchange = entryOf('transferencia entre dos monedas extranjeras')
+    expect(appliedQuotes(exchange, exchange).map(({ quote: fx }) => fx.base)).toEqual(['USD', 'EUR'])
+    for (const name of ['compra con débito', 'transferencia propia en dólares, al costo histórico']) {
+      expect(appliedQuotes(entryOf(name), entryOf(name))).toEqual([])
+    }
+  })
+
+  it('una reversión posterior no convierte en referencia la cotización del hecho original', () => {
+    const payment = entryOf('pago en UF con equivalente exacto')
+    const reverse = expectOk(
+      buildReversal(
+        payment,
+        { reversedOn: '2026-02-01', reason: 'Corrección sintética' },
+        {
+          accounts: contextOf({ mortgage: { quantity: 256_407n, cost: 1_000_001n } }).accounts,
+          hasActiveRefunds: false,
+        },
+      ),
+    )
+    expect(appliedQuotes(reverse, payment)).toMatchObject([{ role: 'current', quote: { date: '2026-01-15' } }])
   })
 })

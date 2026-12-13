@@ -1,4 +1,11 @@
-import { type CalendarDate, CalendarDateSchema, type FxQuote, FxQuoteSchema, type UnitCode } from '@/contracts'
+import {
+  type AppliedQuote,
+  type CalendarDate,
+  CalendarDateSchema,
+  type FxQuote,
+  FxQuoteSchema,
+  type UnitCode,
+} from '@/contracts'
 import { Fault } from '../fault'
 
 /** La fuente declarada por el comando debe coincidir con una lectura oficial confiable del servidor. */
@@ -20,8 +27,7 @@ export function assertOfficialQuote(fx: FxQuote, trusted: readonly FxQuote[]) {
   }
 }
 
-/** `reference`: última publicación oficial anterior. Sirve para valorizar, pero se identifica como tal. */
-export type QuoteApplicability = 'current' | 'reference'
+export type QuoteApplicability = AppliedQuote['role']
 
 /**
  * Orden de preferencia entre cotizaciones del mismo par: la tasa efectiva documentada de la operación, la oficial, la
