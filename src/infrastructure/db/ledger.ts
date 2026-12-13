@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type {
+  CardStore,
   CategoryStore,
   LedgerReader,
   LedgerWriter,
@@ -11,7 +12,10 @@ import {
   AccountDetailSchema,
   AccountIdSchema,
   AccountSummarySchema,
+  CARD_RPC,
   CATEGORY_RPC,
+  CardBasisQuerySchema,
+  CardBasisSchema,
   CategorySchema,
   EntryDetailSchema,
   EntryIdSchema,
@@ -61,10 +65,11 @@ const READ_RPC = {
   overview_basis: { request: z.strictObject({}), response: OverviewBasisSchema },
   list_reviews: { request: ReviewQuerySchema, response: ReviewPageSchema },
   get_review: { request: z.strictObject({ reviewId: z.uuid() }), response: ReviewItemSchema },
+  card_basis: { request: CardBasisQuerySchema, response: z.array(CardBasisSchema) },
   list_categories: { request: z.strictObject({}), response: z.array(CategorySchema) },
 } as const
 
-const RPC = { ...LEDGER_RPC, ...REVIEW_RPC, ...CATEGORY_RPC, ...READ_RPC }
+const RPC = { ...LEDGER_RPC, ...REVIEW_RPC, ...CATEGORY_RPC, ...CARD_RPC, ...READ_RPC }
 
 /** No reenvía el mensaje original: puede contener valores o nombres internos. */
 function errorCodeOf({ message, code = '' }: RpcError): ErrorCode {
@@ -78,7 +83,11 @@ function errorCodeOf({ message, code = '' }: RpcError): ErrorCode {
 type Ledger = LedgerWriter &
   ReviewWriter &
   Omit<LedgerReader, 'overview'> &
-  OverviewSource & { readonly reviews: ReviewReader & ReviewWriter; readonly categories: CategoryStore }
+  OverviewSource & {
+    readonly reviews: ReviewReader & ReviewWriter
+    readonly categories: CategoryStore
+    readonly cards: CardStore
+  }
 
 /**
  * Adaptador de los puertos sobre las RPC. `overview` no está incluido: combina saldos, tasas y reglas del dominio, y le
@@ -127,6 +136,12 @@ export function createLedger(client: RpcClient): Ledger {
       ...review,
       list: (query) => call('list_reviews', query),
       get: (reviewId) => call('get_review', { reviewId }),
+    },
+    cards: {
+      basis: (query) => call('card_basis', query),
+      setTerms: (request) => call('set_card_terms', request),
+      recordStatement: (request) => call('record_statement', request),
+      setInstallmentPlan: (request) => call('set_installment_plan', request),
     },
     categories: {
       list: () => call('list_categories', {}),

@@ -98,10 +98,10 @@ type Classifying = {
   categories: Parameters<typeof classifyEntry>[1]['categories']
 }
 
-/** Clave derivada: repetir el registro completo tampoco duplica la clasificación. */
-const classificationKey = ({ reference, ...key }: IdempotencyKey): IdempotencyKey => ({
+/** Clave de un paso que acompaña a un movimiento: repetir el registro completo tampoco duplica ese paso. */
+export const derivedKey = ({ reference, ...key }: IdempotencyKey, step: 'categorias' | 'cuotas'): IdempotencyKey => ({
   ...key,
-  reference: `${reference.slice(0, 180)}:categorias`,
+  reference: `${reference.slice(0, 180)}:${step}`,
 })
 
 export type MovementOutcome =
@@ -121,7 +121,7 @@ export async function recordMovement(
   const { posted } = recorded.value
   if (splits.length === 0) return ok({ state: 'posted', posted, classification: null })
   const classification = await classifyEntry(
-    { idempotency: classificationKey(operation.idempotency), entryId: posted.entryId, splits: [...splits] },
+    { idempotency: derivedKey(operation.idempotency, 'categorias'), entryId: posted.entryId, splits: [...splits] },
     { reader, ledger, categories },
   )
   return ok({ state: 'posted', posted, classification })

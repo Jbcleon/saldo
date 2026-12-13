@@ -178,6 +178,8 @@ El alcance avanzado es el objetivo de producto, no una promesa temporal. Prioriz
 
 Contratos de la ola 2, fijados y todavía sin implementar en la base: lectura y resolución de la cola de revisión, apertura posterior, cierre de cuentas, categorías y datos para calcular el resumen. Dos límites que rigen mientras no se decida otra cosa: solo se cierra una cuenta con saldo conocido y en cero, y una cuenta en otra unidad con saldo ya registrado no admite una apertura posterior, porque el costo de lo que salió no se puede reconstruir.
 
+Tarjetas, primera versión: cupo, fechas de cierre y vencimiento, estado de cuenta informado y compras en cuotas sin interés. Nada de eso genera asientos; solo reparte por fecha la deuda del ledger. El disponible es una estimación hasta que el emisor lo confirme. Los pagos posteriores al cierre se muestran descontados del último estado de cuenta, que ya incluye lo impago de los anteriores. Quedan pendientes los intereses, el cupo compartido entre tarjetas o monedas, el cupo informado por el emisor, la postergación y el prepago.
+
 Dependencias: core/contratos y esquema antes de escritura real; fixtures y API mocks permiten UI en paralelo; conciliación depende de ingesta y comandos; proyecciones dependen de obligaciones; scheduler depende de OAuth, IAM, costos y preview. Migraciones coordinadas (no colisiones de numeración). Adaptadores externos pendientes se exponen como no disponibles, con fallback manual; no bloquear todas las demás funcionalidades.
 
 ### Skills y disciplina de agentes

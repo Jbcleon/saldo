@@ -3,6 +3,8 @@ import type {
   AccountId,
   AccountSummary,
   ArchiveCategoryRequest,
+  CardBasis,
+  CardBasisQuery,
   Category,
   ClassifyEntryRequest,
   CloseAccountRequest,
@@ -24,7 +26,9 @@ import type {
   QuoteBasis,
   QuoteBasisQuery,
   RecordedQuery,
+  RecordedStatement,
   RecordOpeningRequest,
+  RecordStatementRequest,
   RenameCategoryRequest,
   ResolvedReview,
   ResolveReviewRequest,
@@ -34,6 +38,10 @@ import type {
   ReviewOperationRequest,
   ReviewPage,
   ReviewQuery,
+  SavedCardTerms,
+  SavedInstallmentPlan,
+  SetCardTermsRequest,
+  SetInstallmentPlanRequest,
 } from '@/contracts'
 
 /**
@@ -88,6 +96,14 @@ export interface CategoryStore {
   archive(request: ArchiveCategoryRequest): Promise<Result<Category>>
 }
 
+/** Condiciones, estados de cuenta y cuotas. No escribe asientos; las compras y los pagos van por `LedgerWriter`. */
+export interface CardStore {
+  basis(query: CardBasisQuery): Promise<Result<CardBasis[]>>
+  setTerms(request: SetCardTermsRequest): Promise<Result<SavedCardTerms>>
+  recordStatement(request: RecordStatementRequest): Promise<Result<RecordedStatement>>
+  setInstallmentPlan(request: SetInstallmentPlanRequest): Promise<Result<SavedInstallmentPlan>>
+}
+
 /** Lectura con la que la aplicación calcula `LedgerReader.overview`. */
 export interface OverviewSource {
   overviewBasis(): Promise<Result<OverviewBasis>>
@@ -99,4 +115,5 @@ export interface SaldoSession {
   readonly ledger: LedgerWriter
   readonly reviews: ReviewReader & ReviewWriter
   readonly categories: CategoryStore
+  readonly cards: CardStore
 }
