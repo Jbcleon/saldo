@@ -91,6 +91,20 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
               noteClassName="mt-2 text-ink-soft leading-relaxed"
             />
             <p className="mt-3 text-ink-soft text-sm">Lo que tienes menos lo que debes.</p>
+            <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-3 text-sm">
+              <div>
+                <dt className="text-ink-soft">Lo que tienes</dt>
+                <dd className="mt-1">
+                  <Measured value={data.assets} />
+                </dd>
+              </div>
+              <div>
+                <dt className="text-ink-soft">Lo que debes</dt>
+                <dd className="mt-1">
+                  <Measured value={data.liabilities} />
+                </dd>
+              </div>
+            </dl>
             <dl className="mt-4 border-rule border-t pt-3 text-sm">
               <dt className="text-ink-soft">Diferencia de cambio sin realizar</dt>
               <dd className="mt-1">

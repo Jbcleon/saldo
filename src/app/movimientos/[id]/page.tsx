@@ -152,6 +152,10 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
   const { entry } = detail.value
   const names = new Map<string, string>(accounts.value.map((a) => [a.id, a.name]))
   const { classifiable, refundable, reversible } = entryOptions(detail.value)
+  const onCard = entry.postings.some(
+    ({ account }) =>
+      account.kind === 'account' && accounts.value.some((a) => a.id === account.id && a.productKind === 'credit_card'),
+  )
   return (
     <>
       <PageHeader title={entry.description} lead={`${KIND_LABEL[entry.kind]} del ${formatFullDay(entry.occurredOn)}`} />
@@ -192,6 +196,18 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
         {classifiable && entry.reversedBy === null ? (
           <Section title="Categoría">
             <Classification detail={detail.value} categories={categories.value} amount={classifiable} />
+          </Section>
+        ) : null}
+        {entry.kind === 'expense' && entry.reversedBy === null && onCard ? (
+          <Section title="Cuotas">
+            <p className="mb-4 max-w-prose text-ink-soft text-sm">
+              Solo cuotas sin interés. No crea gastos nuevos. Reemplaza el plan anterior; 1 cuota lo quita.
+            </p>
+            <ActionForm action={actions.setInstallmentPlan} reference={randomUUID()} submitLabel="Guardar cuotas">
+              <input type="hidden" name="entryId" value={entry.id} />
+              <Field label="Número de cuotas" name="installments" inputMode="numeric" required />
+              <Field label="Primer cierre" name="firstClosingOn" type="date" min={entry.postedOn} required />
+            </ActionForm>
           </Section>
         ) : null}
         {refundable ? (

@@ -824,3 +824,13 @@ fieldset {
 .portfolio-notes dt {
   color: var(--ink-soft);
 }
+.card-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr));
+  gap: 20px;
+  font-size: var(--text-meta);
+}
+.card-figures dt {
+  color: var(--ink-soft);
+  margin-bottom: 4px;
+}

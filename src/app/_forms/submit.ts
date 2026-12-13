@@ -3,11 +3,22 @@ import {
   openAccount as openAccountCase,
   recordOpening as recordOpeningCase,
 } from '@/application/accounts'
+import {
+  readCards,
+  recordInstallmentPurchase,
+  recordStatement as recordStatementCase,
+  setCardTerms as setCardTermsCase,
+  setInstallmentPlan as setInstallmentPlanCase,
+} from '@/application/cards'
 import { classifyEntry as classifyEntryCase } from '@/application/classify-entry'
 import { entryOptions, reverseEntry as reverseEntryCase } from '@/application/entries'
 import type { SaldoSession } from '@/application/ports'
 import { withEffectiveRate } from '@/application/quotes'
-import { confirmReview as confirmReviewCase, recordMovement } from '@/application/record-operation'
+import {
+  confirmReview as confirmReviewCase,
+  type MovementOutcome,
+  recordMovement,
+} from '@/application/record-operation'
 import { REVIEW_LABEL } from '@/components/forms/review-labels'
 import { ERROR_MESSAGE, type FormState } from '@/components/forms/state'
 import {
@@ -24,14 +35,18 @@ import {
   RecordOpeningSchema,
   type RecordOperation,
   RecordOperationSchema,
+  RecordStatementRequestSchema,
   RenameCategoryRequestSchema,
   type Result,
   ReverseEntryRequestSchema,
   reviewReasonOf,
   type SaldoError,
+  SetCardTermsRequestSchema,
+  SetInstallmentPlanRequestSchema,
   UNIT_CODES,
   type UnitCode,
 } from '@/contracts'
+import { firstClosing } from '@/domain/credit'
 import { parseAmount, parseRate } from './parse'
 
 /** Error de un campo, detectado antes de llamar a la sesión. */
@@ -204,11 +219,21 @@ export const createOperation: Handler = async (app, form) => {
     category && 'amount' in operation
       ? [{ categoryId: parsed(CategoryIdSchema, category), amount: operation.amount }]
       : []
-  const result = await recordMovement(
-    { operation, splits },
-    { reader: app.reader, ledger: app.ledger, review: app.reviews, categories: app.categories },
-  )
-  return outcome(result, (value) =>
+  const ports = { reader: app.reader, ledger: app.ledger, review: app.reviews, categories: app.categories }
+  const count = installmentCount(form)
+  const result =
+    count > 1 && operation.type === 'expense'
+      ? await recordInstallmentPurchase(
+          {
+            operation,
+            splits,
+            count,
+            firstClosingOn: await firstClosingFor(app, form, operation.accountId, operation.postedOn),
+          },
+          { ...ports, cards: app.cards },
+        )
+      : await recordMovement({ operation, splits }, ports)
+  return outcome(result, (value: MovementOutcome & { installments?: Result<unknown> | null }) =>
     value.state === 'needs_review'
       ? {
           status: 'done',
@@ -221,6 +246,7 @@ export const createOperation: Handler = async (app, form) => {
           message: [
             value.posted.outcome === 'replayed' ? 'Ya estaba registrado; no se duplicó.' : 'Movimiento registrado.',
             value.classification?.ok === false ? 'La categoría no se guardó: asígnala desde el movimiento.' : '',
+            value.installments?.ok === false ? 'Las cuotas no se guardaron: agrégalas desde el movimiento.' : '',
           ]
             .filter(Boolean)
             .join(' '),
@@ -265,10 +291,15 @@ export const recordOpening: Handler = async (app, form) => {
   if (!accounts) return NO_READ
   const account = accounts(form, 'accountId')
   const openedOn = required(form, 'openedOn', 'la fecha de apertura')
+  const openingBalance = amount(form, 'openingBalance', account.unit, 'el saldo (0 si no tenía)', true)
+  // Un saldo inicial cero no genera asiento, así que no hay nada que revertir.
+  if (openingBalance.minor === '0' && text(form, 'confirm') !== 'on') {
+    throw new Invalid('Declarar saldo cero no se puede deshacer: marca la confirmación.')
+  }
   const command = parsed(RecordOpeningSchema, {
     idempotency: keyOf(form),
     accountId: account.id,
-    openingBalance: amount(form, 'openingBalance', account.unit, 'el saldo (0 si no tenía)', true),
+    openingBalance,
     fxQuotes: quotes(form, 'rate', account.unit, openedOn),
   })
   return outcome(await recordOpeningCase(command, { reader: app.reader, ledger: app.ledger }), () => ({
@@ -278,6 +309,7 @@ export const recordOpening: Handler = async (app, form) => {
 }
 
 export const closeAccount: Handler = async (app, form) => {
+  if (text(form, 'confirm') !== 'on') throw new Invalid('Marca la confirmación antes de cerrar la cuenta.')
   const command = parsed(CloseAccountRequestSchema, {
     idempotency: keyOf(form),
     accountId: text(form, 'accountId'),
@@ -385,5 +417,94 @@ export const confirmReview: Handler = async (app, form) => {
     message: 'Operación confirmada.',
     href: `/movimientos/${value.entryId}`,
     linkLabel: 'Ver el movimiento',
+  }))
+}
+
+function installmentCount(form: FormData) {
+  const written = text(form, 'installments')
+  if (!written) return 1
+  if (!/^([1-9]|[1-5]\d|60)$/.test(written)) throw new Invalid('Las cuotas van de 1 a 60.')
+  return Number(written)
+}
+
+/** El primer cierre que escriba la persona o, si lo deja vacío, el que propone el motor según la tarjeta. */
+async function firstClosingFor(app: SaldoSession, form: FormData, accountId: string, postedOn: string) {
+  const written = text(form, 'firstClosingOn')
+  if (written) return written
+  const cards = await readCards(null, { cards: app.cards })
+  const card = cards.ok ? cards.value.find((candidate) => candidate.accountId === accountId) : undefined
+  if (cards.ok && !card) throw new Invalid('Las cuotas solo se usan con tarjetas de crédito.')
+  const proposed = card ? firstClosing(postedOn, card) : null
+  if (!proposed) throw new Invalid('Indica el primer cierre: no se conoce el día de cierre de la tarjeta.')
+  return proposed
+}
+
+/** Vacío es un dato desconocido, no un cero. */
+const day = (form: FormData, field: string) => {
+  const written = text(form, field)
+  if (!written) return null
+  if (!/^([1-9]|[12]\d|3[01])$/.test(written)) throw new Invalid('Los días van del 1 al 31.')
+  return Number(written)
+}
+
+async function cardUnit(app: SaldoSession, form: FormData) {
+  const accounts = await accountUnits(app)
+  return accounts ? accounts(form, 'accountId') : null
+}
+
+const optionalAmount = (form: FormData, field: string, unit: UnitCode, label: string) => {
+  const written = text(form, field)
+  if (!written) return null
+  const value = parseAmount(written, unit)
+  if (!value || value.minor.startsWith('-')) throw new Invalid(`Revisa ${label}.`)
+  return value
+}
+
+export const setCardTerms: Handler = async (app, form) => {
+  const card = await cardUnit(app, form)
+  if (!card) return NO_READ
+  const command = parsed(SetCardTermsRequestSchema, {
+    idempotency: keyOf(form),
+    accountId: card.id,
+    effectiveFrom: required(form, 'effectiveFrom', 'desde cuándo rige'),
+    creditLimit: optionalAmount(form, 'creditLimit', card.unit, 'el cupo'),
+    closingDay: day(form, 'closingDay'),
+    dueDay: day(form, 'dueDay'),
+  })
+  return outcome(await setCardTermsCase(command, { cards: app.cards }), () => ({
+    status: 'done',
+    message: 'Condiciones guardadas.',
+  }))
+}
+
+export const recordStatement: Handler = async (app, form) => {
+  const card = await cardUnit(app, form)
+  if (!card) return NO_READ
+  const command = parsed(RecordStatementRequestSchema, {
+    idempotency: keyOf(form),
+    accountId: card.id,
+    closingOn: required(form, 'closingOn', 'la fecha de cierre'),
+    dueOn: required(form, 'dueOn', 'la fecha de vencimiento'),
+    total:
+      optionalAmount(form, 'total', card.unit, 'el total facturado') ?? amount(form, 'total', card.unit, 'el total'),
+    minimum: optionalAmount(form, 'minimum', card.unit, 'el pago mínimo'),
+  })
+  return outcome(await recordStatementCase(command, { cards: app.cards }), () => ({
+    status: 'done',
+    message: 'Estado de cuenta guardado. No crea compras ni cambia tu deuda.',
+  }))
+}
+
+export const setInstallmentPlan: Handler = async (app, form) => {
+  const command = parsed(SetInstallmentPlanRequestSchema, {
+    idempotency: keyOf(form),
+    entryId: text(form, 'entryId'),
+    count: installmentCount(form),
+    interest: 'none',
+    firstClosingOn: required(form, 'firstClosingOn', 'el primer cierre'),
+  })
+  return outcome(await setInstallmentPlanCase(command, { cards: app.cards }), () => ({
+    status: 'done',
+    message: 'Cuotas guardadas.',
   }))
 }
