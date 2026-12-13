@@ -1,8 +1,12 @@
 import {
+  type AccountDetail,
   type FxQuote,
   type OpenAccountRequest,
   OpenAccountRequestSchema,
   PRODUCT_CLASS,
+  type RecordOpening,
+  type RecordOpeningRequest,
+  RecordOpeningRequestSchema,
   type Result,
   type UnitCode,
 } from '@/contracts'
@@ -43,4 +47,37 @@ export const validateOpeningRequest = (
     if (JSON.stringify(input) !== JSON.stringify(OpenAccountRequestSchema.parse(expected.value)))
       throw new Fault('invalid_input', 'opening_postings')
     return input
+  })
+
+/**
+ * Apertura de una cuenta que se creó sin conocer su saldo: el mismo asiento que habría tenido, a su fecha de apertura. Si la
+ * cuenta la admite lo decide la base, con la cuenta bloqueada y después de resolver la idempotencia.
+ */
+export const buildLaterOpening = (
+  { idempotency, accountId, openingBalance, fxQuotes }: RecordOpening,
+  { account, openedOn }: Pick<AccountDetail, 'account' | 'openedOn'>,
+  bookUnit: UnitCode,
+  officialQuotes: readonly FxQuote[] = [],
+): Result<RecordOpeningRequest> =>
+  attempt(() => {
+    if (account.id !== accountId) throw new Fault('not_found')
+    if (openingBalance.unit !== account.unit) throw new Fault('unit_mismatch')
+    const { name, institution, productKind, unit } = account
+    const built = buildOpening(
+      { idempotency, name, institution, productKind, unit, openedOn, openingBalance, fxQuotes },
+      bookUnit,
+      officialQuotes,
+    )
+    if (!built.ok) throw new Fault(built.error.code, built.error.detail)
+    const { opening } = built.value
+    return RecordOpeningRequestSchema.parse({
+      idempotency,
+      accountId,
+      opening: opening && {
+        ...opening,
+        postings: opening.postings.map((posting) =>
+          posting.account.kind === 'opening' ? { ...posting, account: { kind: 'account', id: accountId } } : posting,
+        ),
+      },
+    })
   })
