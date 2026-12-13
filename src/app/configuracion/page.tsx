@@ -1,9 +1,12 @@
 import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
+import Link from 'next/link'
 import { parseTheme, THEME_COOKIE } from '@/components/shell/theme'
 import { ThemeSwitch } from '@/components/shell/theme-switch'
+import { buttonStyles } from '@/components/ui/button'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { Notice } from '@/components/ui/states'
+import { getMode } from '../_data/reader'
 
 export const metadata: Metadata = { title: 'Configuración' }
 
@@ -21,6 +24,13 @@ export default async function SettingsPage() {
             <ThemeSwitch initial={theme} />
           </div>
         </Section>
+        {getMode() === 'local' ? (
+          <Section title="Categorías">
+            <Link href="/configuracion/categorias" className={buttonStyles()}>
+              Administrar categorías
+            </Link>
+          </Section>
+        ) : null}
         <Notice title="El resto de los ajustes aún no está disponible">
           Moneda, categorías, privacidad, seguridad, respaldo y exportación llegarán en próximas versiones.
         </Notice>

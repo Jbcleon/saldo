@@ -36,6 +36,12 @@ export function MonthFlow({ month }: { month: Overview['month'] }) {
           </div>
         ))}
       </dl>
+      <dl className="flex items-baseline justify-between gap-4 border-rule border-t pt-4 text-sm">
+        <dt className="font-medium">Resultado del mes</dt>
+        <dd className="text-right">
+          <Measured value={month.result} className="font-semibold text-lg tracking-tight" />
+        </dd>
+      </dl>
       <p className="mt-4 text-ink-soft text-xs">
         Importes registrados en el período. Excluye movimientos por revisar y provisionales.
       </p>
