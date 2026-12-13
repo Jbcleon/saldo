@@ -27,7 +27,8 @@ export function AccountRow({ account, groupedBy }: { account: AccountSummary; gr
     .filter(Boolean)
     .join(', ')
   const debt = PRODUCT_CLASS[account.productKind] === 'liability'
-  const foreign = account.balance.state !== 'unknown' && account.baseBalance.state !== 'unknown'
+  // Con saldo original conocido, un valor en pesos desconocido también se muestra: ocultarlo parecería cero.
+  const foreign = account.unit !== 'CLP' && account.balance.state !== 'unknown'
   return (
     <li>
       <Link href={`/movimientos?accountId=${account.id}`} className="account-row">
@@ -50,8 +51,9 @@ export function AccountRow({ account, groupedBy }: { account: AccountSummary; gr
         <span className="ml-auto max-w-full text-right">
           {debt ? <span className="block text-ink-soft text-sm">Debes</span> : null}
           <Measured value={account.balance} className="font-semibold text-lg" />
-          {foreign && account.unit !== 'CLP' ? (
+          {foreign ? (
             <span className="block text-ink-soft text-sm">
+              {account.baseBalance.state === 'unknown' ? <span className="block">En pesos</span> : null}
               <Measured value={account.baseBalance} />
               <QuoteNote applied={account.baseQuote} />
             </span>
