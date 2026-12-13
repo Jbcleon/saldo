@@ -8,7 +8,7 @@ import { formatFullDay, formatMonth } from '@/components/ui/format'
 import { isKnownZero, Measured } from '@/components/ui/money'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
-import { getReader, type SearchParams } from './_data/reader'
+import { getMode, getReader, type SearchParams } from './_data/reader'
 
 export default async function HomePage({ searchParams }: { searchParams: SearchParams }) {
   const reader = getReader(await searchParams)
@@ -27,6 +27,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   }
 
   const data = overview.value
+  const local = getMode() === 'local'
   if (recent.value.items.length === 0 && data.liquid.state === 'unknown') {
     return (
       <>
@@ -48,7 +49,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
       <PageHeader title="Inicio" lead={`Tu situación al ${formatFullDay(data.today)}.`} />
       <Available overview={data} />
       {data.reviewCount > 0 ? (
-        <Link href="/movimientos?status=needs_review" className="review-strip">
+        <Link href={local ? '/revision' : '/movimientos?status=needs_review'} className="review-strip">
           <span className="review-count">{data.reviewCount}</span>
           <span className="min-w-0 flex-1">
             <span className="block font-medium">
@@ -69,7 +70,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
               </Link>
             }
           >
-            <MovementList items={recent.value.items} headingLevel={3} />
+            <MovementList items={recent.value.items} headingLevel={3} linked={local} />
           </Section>
         </div>
         <aside className="overview-aside">

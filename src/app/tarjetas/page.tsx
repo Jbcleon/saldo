@@ -3,7 +3,7 @@ import { AccountList } from '@/components/accounts/account-list'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
 import { PRODUCT_CLASS } from '@/contracts'
-import { getReader, type SearchParams } from '../_data/reader'
+import { getMode, getReader, type SearchParams } from '../_data/reader'
 
 export const metadata: Metadata = { title: 'Tarjetas y financiamiento' }
 
@@ -24,7 +24,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Search
       <div className="debt-layout">
         <Section title="Deudas registradas">
           {debts.length > 0 ? (
-            <AccountList accounts={debts} />
+            <AccountList accounts={debts} detailed={getMode() === 'local'} />
           ) : (
             <Notice title="No hay tarjetas ni créditos registrados">Aparecerán aquí con su deuda.</Notice>
           )}
