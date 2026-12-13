@@ -38,6 +38,7 @@ const disconnected: SaldoSession = {
     closeAccount: unavailable,
   },
   reviews: { enqueue: unavailable, resolve: unavailable, list: unavailable, get: unavailable },
+  cards: { basis: unavailable, setTerms: unavailable, recordStatement: unavailable, setInstallmentPlan: unavailable },
   categories: { list: unavailable, create: unavailable, rename: unavailable, archive: unavailable },
 }
 

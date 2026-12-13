@@ -82,6 +82,22 @@ export function OperationForm({
           </Select>
         </>
       )}
+      {type === 'expense' && accounts.some((account) => account.productKind === 'credit_card') ? (
+        <>
+          <Field
+            label="Cuotas sin interés"
+            name="installments"
+            inputMode="numeric"
+            hint="Solo con tarjeta de crédito. Vacío es una sola."
+          />
+          <Field
+            label="Primer cierre"
+            name="firstClosingOn"
+            type="date"
+            hint="Opcional. Se propone según la tarjeta."
+          />
+        </>
+      ) : null}
       <Field label="Descripción" name="description" maxLength={120} required />
       <Field label="Fecha" name="occurredOn" type="date" defaultValue={today} max={today} required />
       <Field

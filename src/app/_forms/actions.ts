@@ -25,3 +25,6 @@ export const renameCategory: Action = async (_, form) => run(handlers.renameCate
 export const archiveCategory: Action = async (_, form) => run(handlers.archiveCategory, form)
 export const dismissReview: Action = async (_, form) => run(handlers.dismissReview, form)
 export const confirmReview: Action = async (_, form) => run(handlers.confirmReview, form)
+export const setCardTerms: Action = async (_, form) => run(handlers.setCardTerms, form)
+export const recordStatement: Action = async (_, form) => run(handlers.recordStatement, form)
+export const setInstallmentPlan: Action = async (_, form) => run(handlers.setInstallmentPlan, form)

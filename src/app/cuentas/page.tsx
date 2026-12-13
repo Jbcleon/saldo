@@ -92,6 +92,18 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
             <Measured value={overview.value.netWorth} className="portfolio-amount" />
             <dl className="portfolio-notes">
               <div>
+                <dt>Lo que tienes</dt>
+                <dd>
+                  <Measured value={overview.value.assets} />
+                </dd>
+              </div>
+              <div>
+                <dt>Lo que debes</dt>
+                <dd>
+                  <Measured value={overview.value.liabilities} />
+                </dd>
+              </div>
+              <div>
                 <dt>Diferencia de cambio sin realizar</dt>
                 <dd>
                   <Measured value={overview.value.fxUnrealized} />
