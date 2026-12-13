@@ -1,10 +1,7 @@
 import type { AccountRef, ErrorCode, FxQuote, JournalDraft, Posting, SystemAccountRole, UnitCode } from '@/contracts'
 import { money } from '@/contracts'
 
-/**
- * Casos dorados compartidos. El motor (TypeScript) y la persistencia (SQL) deben aceptar los válidos y
- * rechazar los inválidos con el mismo código. Los datos son sintéticos.
- */
+/** Casos dorados compartidos entre el motor (TypeScript) y la persistencia (SQL). Los datos son sintéticos. */
 export const ACCOUNTS = {
   bank: { id: '00000000-0000-4000-8000-000000000001', unit: 'CLP', productKind: 'checking' },
   savings: { id: '00000000-0000-4000-8000-000000000002', unit: 'CLP', productKind: 'savings' },
@@ -126,6 +123,10 @@ export const VALID_DRAFTS: Record<string, JournalDraft> = {
   ]),
 }
 
+/**
+ * Asientos que ambos rechazan. `code` es el motivo que informa el motor al revisar la estructura. SQL responde siempre
+ * `invalid_input`: reconstruye el asiento desde la intención y le basta saber que no coincide.
+ */
 export const INVALID_DRAFTS: Record<string, { draft: JournalDraft; code: ErrorCode }> = {
   'no suma cero': {
     code: 'unbalanced',

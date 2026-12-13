@@ -51,8 +51,9 @@ export function preferredQuote(quotes: readonly FxQuote[], base: UnitCode, quote
 }
 
 /**
- * Política por fuente: operación/manual y UF SII exigen fecha exacta. BCCh admite arrastre solo en fines de semana,
- * desde la última publicación del viernes. Feriados u otras brechas necesitan calendario oficial y van a revisión.
+ * Política por fuente: operación, manual y UF SII exigen fecha exacta. Solo el dólar observado (USD/CLP del BCCh) admite
+ * arrastre, y solo en fines de semana, desde la publicación del viernes. Las demás monedas, los feriados y otras brechas
+ * van a revisión.
  * `date` es fecha de vigencia del valor publicado, no fecha de descarga ni fecha de anuncio.
  */
 export function quoteApplicability(fx: FxQuote, on: CalendarDate): QuoteApplicability {
@@ -71,7 +72,9 @@ export function quoteApplicability(fx: FxQuote, on: CalendarDate): QuoteApplicab
     throw new Fault('review_required', 'official_source_required')
   }
   if (fx.date === on) return 'current'
-  if (fx.source !== 'official' || fx.provider !== 'bcch_fx') throw new Fault('review_required', 'quote_date')
+  const observedDollar =
+    fx.source === 'official' && fx.provider === 'bcch_fx' && fx.base === 'USD' && fx.quote === 'CLP'
+  if (!observedDollar) throw new Fault('review_required', 'quote_date')
   const publication = new Date(`${fx.date}T00:00:00Z`)
   const applicable = new Date(`${on}T00:00:00Z`)
   const days = (applicable.getTime() - publication.getTime()) / 86400000
