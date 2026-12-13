@@ -7,6 +7,25 @@ import { QuoteNote } from '../ui/quote-note'
 
 export type Grouping = 'producto' | 'institucion'
 
+const magnitude = ({ baseBalance }: AccountSummary) => {
+  if (baseBalance.state === 'unknown') return null
+  const value = BigInt(baseBalance.value.minor)
+  return value < 0n ? -value : value
+}
+
+/** El mayor saldo en pesos de un lado, como escala común de sus barras. */
+export const largestBalance = (accounts: AccountSummary[]) =>
+  accounts.reduce((max, account) => {
+    const value = magnitude(account) ?? 0n
+    return value > max ? value : max
+  }, 0n)
+
+/** Ancho de la barra en porcentaje. Solo dibuja: sin saldo conocido o sin escala no hay barra, tampoco una vacía. */
+export function barWidth(account: AccountSummary, largest: bigint): number | null {
+  const value = magnitude(account)
+  return value === null || largest <= 0n ? null : Number((value * 1000n) / largest) / 10
+}
+
 export function groupAccounts(accounts: AccountSummary[], by: Grouping): [string, AccountSummary[]][] {
   const groups = new Map<string, AccountSummary[]>()
   for (const account of accounts) {
@@ -23,12 +42,15 @@ export function AccountRow({
   account,
   groupedBy,
   detailed = false,
+  largest = 0n,
 }: {
   account: AccountSummary
   groupedBy?: Grouping | undefined
   /** En modo local la fila abre el detalle de la cuenta; en la demostración, sus movimientos. */
   detailed?: boolean
+  largest?: bigint
 }) {
+  const width = barWidth(account, largest)
   const detail = [
     groupedBy === 'producto' ? null : PRODUCT_LABEL[account.productKind],
     groupedBy === 'institucion' ? null : account.institution,
@@ -73,6 +95,11 @@ export function AccountRow({
             </span>
           ) : null}
         </span>
+        {width === null ? null : (
+          <span aria-hidden="true" className="account-bar">
+            <span className={debt ? 'bg-clay' : 'bg-brand'} style={{ width: `${width}%` }} />
+          </span>
+        )}
       </Link>
     </li>
   )
@@ -82,15 +109,23 @@ export function AccountList({
   accounts,
   groupedBy,
   detailed,
+  largest,
 }: {
   accounts: AccountSummary[]
   groupedBy?: Grouping | undefined
   detailed?: boolean
+  largest?: bigint | undefined
 }) {
   return (
     <ul className="-mx-2 divide-y divide-rule">
       {accounts.map((account) => (
-        <AccountRow key={account.id} account={account} groupedBy={groupedBy} detailed={detailed ?? false} />
+        <AccountRow
+          key={account.id}
+          account={account}
+          groupedBy={groupedBy}
+          detailed={detailed ?? false}
+          largest={largest ?? 0n}
+        />
       ))}
     </ul>
   )

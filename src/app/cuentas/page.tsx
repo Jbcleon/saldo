@@ -1,9 +1,9 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { AccountList, type Grouping, groupAccounts } from '@/components/accounts/account-list'
+import { AccountList, type Grouping, groupAccounts, largestBalance } from '@/components/accounts/account-list'
 import { buttonStyles } from '@/components/ui/button'
 import { cn } from '@/components/ui/cn'
-import { Measured } from '@/components/ui/money'
+import { isKnownZero, Measured } from '@/components/ui/money'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
 import { type AccountSummary, PRODUCT_CLASS } from '@/contracts'
@@ -14,6 +14,7 @@ export const metadata: Metadata = { title: 'Cuentas y patrimonio' }
 type SideProps = { title: string; accounts: AccountSummary[]; grouping: Grouping; detailed: boolean }
 
 function Side({ title, accounts, grouping, detailed }: SideProps) {
+  const largest = largestBalance(accounts)
   if (accounts.length === 0) return null
   return (
     <Section title={title}>
@@ -21,7 +22,7 @@ function Side({ title, accounts, grouping, detailed }: SideProps) {
         {groupAccounts(accounts, grouping).map(([name, group]) => (
           <div key={name}>
             <h3 className="text-ink-soft text-sm">{name}</h3>
-            <AccountList accounts={group} groupedBy={grouping} detailed={detailed} />
+            <AccountList accounts={group} groupedBy={grouping} detailed={detailed} largest={largest} />
           </div>
         ))}
       </div>
@@ -89,6 +90,22 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
           <div className="portfolio-heading">
             <p className="mb-2 text-ink-soft">Patrimonio</p>
             <Measured value={overview.value.netWorth} className="portfolio-amount" />
+            <dl className="portfolio-notes">
+              <div>
+                <dt>Diferencia de cambio sin realizar</dt>
+                <dd>
+                  <Measured value={overview.value.fxUnrealized} />
+                </dd>
+              </div>
+              {isKnownZero(overview.value.ufUnrealized) ? null : (
+                <div>
+                  <dt>Reajuste UF sin realizar</dt>
+                  <dd>
+                    <Measured value={overview.value.ufUnrealized} />
+                  </dd>
+                </div>
+              )}
+            </dl>
           </div>
           <div className="grid gap-10 lg:grid-cols-2">
             <Side
