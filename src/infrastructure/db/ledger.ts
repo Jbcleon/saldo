@@ -17,28 +17,42 @@ import {
   CardBasisQuerySchema,
   CardBasisSchema,
   CategorySchema,
+  type EndRecurrenceRequest,
   EntryDetailSchema,
   EntryIdSchema,
   type ErrorCode,
   ErrorCodeSchema,
   fail,
+  GOAL_RPC,
   JournalEntrySchema,
   LEDGER_RPC,
+  LOAN_RPC,
   MovementPageSchema,
   MovementQuerySchema,
   OperationBasisQuerySchema,
   OperationBasisSchema,
   OverviewBasisSchema,
   ok,
+  type PlanningBasis,
+  PlanningBasisSchema,
   PostedEntrySchema,
   QuoteBasisQuerySchema,
   QuoteBasisSchema,
+  RECURRENCE_RPC,
   REVIEW_RPC,
   RecordedQuerySchema,
+  type ResolveOccurrenceRequest,
   type Result,
   ReviewItemSchema,
   ReviewPageSchema,
   ReviewQuerySchema,
+  type SavedGoal,
+  type SavedLoanSchedule,
+  type SavedRecurrence,
+  type SaveGoalRequest,
+  type SaveRecurrenceRequest,
+  type SetLoanScheduleRequest,
+  type SetReserveRequest,
   TrendBasisSchema,
   TrendQuerySchema,
 } from '@/contracts'
@@ -70,9 +84,13 @@ const READ_RPC = {
   get_review: { request: z.strictObject({ reviewId: z.uuid() }), response: ReviewItemSchema },
   card_basis: { request: CardBasisQuerySchema, response: z.array(CardBasisSchema) },
   list_categories: { request: z.strictObject({}), response: z.array(CategorySchema) },
+  planning_basis: { request: z.strictObject({}), response: PlanningBasisSchema },
 } as const
 
-const RPC = { ...LEDGER_RPC, ...REVIEW_RPC, ...CATEGORY_RPC, ...CARD_RPC, ...READ_RPC }
+/** Sin `settle_loan_installment`: declarar pagada una cuota depende de su operación contable, que todavía no existe. */
+const PLANNING_RPC = { ...RECURRENCE_RPC, ...GOAL_RPC, set_loan_schedule: LOAN_RPC.set_loan_schedule } as const
+
+const RPC = { ...LEDGER_RPC, ...REVIEW_RPC, ...CATEGORY_RPC, ...CARD_RPC, ...PLANNING_RPC, ...READ_RPC }
 
 /** No reenvía el mensaje original: puede contener valores o nombres internos. */
 function errorCodeOf({ message, code = '' }: RpcError): ErrorCode {
@@ -83,6 +101,17 @@ function errorCodeOf({ message, code = '' }: RpcError): ErrorCode {
   return code.startsWith('22') || code.startsWith('23') ? 'invalid_input' : 'unavailable'
 }
 
+/** Planificación. No escribe asientos: `basis` es la única lectura, en una sola instantánea. */
+export interface PlanningStore {
+  basis(): Promise<Result<PlanningBasis>>
+  saveRecurrence(request: SaveRecurrenceRequest): Promise<Result<SavedRecurrence>>
+  endRecurrence(request: EndRecurrenceRequest): Promise<Result<SavedRecurrence>>
+  resolveOccurrence(request: ResolveOccurrenceRequest): Promise<Result<SavedRecurrence>>
+  saveGoal(request: SaveGoalRequest): Promise<Result<SavedGoal>>
+  setReserve(request: SetReserveRequest): Promise<Result<SavedGoal>>
+  setLoanSchedule(request: SetLoanScheduleRequest): Promise<Result<SavedLoanSchedule>>
+}
+
 type Ledger = LedgerWriter &
   ReviewWriter &
   Omit<LedgerReader, 'overview' | 'trend'> &
@@ -90,6 +119,7 @@ type Ledger = LedgerWriter &
     readonly reviews: ReviewReader & ReviewWriter
     readonly categories: CategoryStore
     readonly cards: CardStore
+    readonly planning: PlanningStore
   }
 
 /**
@@ -146,6 +176,15 @@ export function createLedger(client: RpcClient): Ledger {
       setTerms: (request) => call('set_card_terms', request),
       recordStatement: (request) => call('record_statement', request),
       setInstallmentPlan: (request) => call('set_installment_plan', request),
+    },
+    planning: {
+      basis: () => call('planning_basis', {}),
+      saveRecurrence: (request) => call('save_recurrence', request),
+      endRecurrence: (request) => call('end_recurrence', request),
+      resolveOccurrence: (request) => call('resolve_occurrence', request),
+      saveGoal: (request) => call('save_goal', request),
+      setReserve: (request) => call('set_reserve', request),
+      setLoanSchedule: (request) => call('set_loan_schedule', request),
     },
     categories: {
       list: () => call('list_categories', {}),
