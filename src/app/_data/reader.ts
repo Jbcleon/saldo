@@ -1,4 +1,6 @@
+import { readCommitments } from '@/application/commitments'
 import type { LedgerReader, SaldoSession } from '@/application/ports'
+import type { Commitments, Horizon, Result } from '@/contracts'
 import { openLocalSession } from '@/infrastructure/local/session'
 import { type Runtime, runtimeOf } from '@/infrastructure/runtime'
 import { demoReader, type Scenario } from './demo-reader'
@@ -25,4 +27,10 @@ export function getReader(params: Record<string, string | string[] | undefined> 
   const session = getSession()
   if (session) return session.reader
   return demoReader(SCENARIOS.find((scenario) => scenario === first(params.escenario)) ?? 'normal')
+}
+
+/** `null` en la demostración, que no calcula compromisos. */
+export async function getCommitments(horizon: Horizon): Promise<Result<Commitments> | null> {
+  const session = getSession()
+  return session ? readCommitments(horizon, session) : null
 }

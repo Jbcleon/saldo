@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { AccountList, type Grouping, groupAccounts, largestBalance } from '@/components/accounts/account-list'
+import { Valuations } from '@/components/accounts/valuations'
 import { buttonStyles } from '@/components/ui/button'
 import { cn } from '@/components/ui/cn'
 import { isKnownZero, Measured } from '@/components/ui/money'
@@ -119,6 +120,11 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
               )}
             </dl>
           </div>
+          {overview.value.valuations.length > 0 ? (
+            <Section title="En otra moneda">
+              <Valuations valuations={overview.value.valuations} accounts={accounts.value} />
+            </Section>
+          ) : null}
           <div className="grid gap-10 lg:grid-cols-2">
             <Side
               title="Lo que tienes"

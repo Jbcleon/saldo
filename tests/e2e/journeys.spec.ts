@@ -202,6 +202,18 @@ test('tarjeta: cupo, compra en cuotas, estado de cuenta y pago', async ({ page }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 
+test('lo que viene reúne las cuotas por fecha de vencimiento', async ({ page }) => {
+  await page.goto(`${base}/planificacion?meses=6`)
+  await expect(
+    page.getByRole('navigation', { name: 'Horizonte' }).getByRole('link', { name: '6 meses' }),
+  ).toHaveAttribute('aria-current', 'true')
+  const due = page.locator('section', { has: page.getByRole('heading', { name: /^Pagos hasta el/ }) })
+  await expect(due.getByRole('link', { name: 'Recorrido crédito' }).first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Por mes' })).toBeVisible()
+  await page.goto(base)
+  await expect(page.getByRole('link', { name: 'Ver la planificación' })).toBeVisible()
+})
+
 test('saldo inicial posterior y cierre piden confirmación', async ({ page }) => {
   await page.goto(`${base}/cuentas/nueva`)
   await page.getByLabel('Nombre').fill('Recorrido sin saldo')
@@ -220,7 +232,15 @@ test('saldo inicial posterior y cierre piden confirmación', async ({ page }) =>
 })
 
 test('las pantallas con datos guardados son accesibles y sin desborde', async ({ page }) => {
-  for (const route of ['/', '/movimientos', '/cuentas', '/registrar', '/tarjetas', '/configuracion/categorias']) {
+  for (const route of [
+    '/',
+    '/movimientos',
+    '/cuentas',
+    '/registrar',
+    '/tarjetas',
+    '/planificacion',
+    '/configuracion/categorias',
+  ]) {
     await page.goto(`${base}${route}`)
     await expect(page.getByRole('alert').filter({ hasText: 'No pudimos cargar' })).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
