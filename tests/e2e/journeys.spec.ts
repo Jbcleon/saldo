@@ -1,0 +1,264 @@
+import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process'
+import AxeBuilder from '@axe-core/playwright'
+import { expect, type Page, test } from '@playwright/test'
+
+/**
+ * Recorridos del modo local contra PostgreSQL 17, desde la interfaz. Usa su propia base (contenedor aparte) y la recrea
+ * en cada ejecución. Sin Docker se omite en el equipo, pero en CI falla.
+ */
+const PORT = 3110
+const DATABASE_URL = 'postgresql://saldo_api@127.0.0.1:55451/saldo_local'
+const base = `http://localhost:${PORT}`
+const docker = spawnSync('docker', ['info'], { stdio: 'ignore' }).status === 0
+let server: ChildProcess | undefined
+
+test.describe.configure({ mode: 'serial' })
+test.beforeEach(({ browserName: _ }, info) => {
+  test.skip(info.project.name !== 'mac', 'los recorridos se prueban una vez')
+  test.skip(!docker && !process.env.CI, 'necesita Docker')
+})
+
+test.beforeAll(async ({ browserName: _ }, info) => {
+  if (info.project.name !== 'mac' || (!docker && !process.env.CI)) return
+  test.setTimeout(240_000)
+  const env = { ...process.env, SALDO_DATA_MODE: 'local', SALDO_DATABASE_URL: DATABASE_URL }
+  execFileSync(process.execPath, ['scripts/db/local.mjs', '--reset'], { env, stdio: 'inherit' })
+  server = spawn('node_modules/.bin/next', ['start', '--port', String(PORT)], { env, stdio: 'ignore' })
+  await expect
+    .poll(
+      () =>
+        fetch(`${base}/mas`)
+          .then((response) => response.ok)
+          .catch(() => false),
+      { timeout: 30_000 },
+    )
+    .toBe(true)
+})
+
+test.afterAll(() => {
+  server?.kill()
+})
+
+async function createAccount(page: Page, name: string, kind: string, balance: string) {
+  await page.goto(`${base}/cuentas/nueva`)
+  await page.getByLabel('Nombre').fill(name)
+  await page.getByLabel('Tipo').selectOption({ label: kind })
+  await page.getByLabel('Cuánto').fill(balance)
+  await page.getByRole('button', { name: 'Crear cuenta' }).click()
+  await expect(page.getByText('Cuenta creada.')).toBeVisible()
+}
+
+/** El saldo se lee de la fila de la cuenta, tras recargar: es lo que quedó guardado. */
+async function expectBalance(page: Page, name: string, balance: string) {
+  await page.goto(`${base}/cuentas`)
+  await expect(page.locator('.account-row', { hasText: name }).locator('.amount').first()).toHaveText(balance)
+}
+
+const optionFor = (name: string) => ({ label: `${name} (CLP)` })
+
+async function register(page: Page, kind: 'gasto' | 'transferencia' | 'pago', fields: Record<string, string>) {
+  await page.goto(`${base}/registrar?tipo=${kind}`)
+  for (const [label, value] of Object.entries(fields)) {
+    const field = page.getByLabel(label, { exact: true })
+    if (['Cuenta', 'Desde', 'Hacia', 'Deuda que pagas'].includes(label)) await field.selectOption(optionFor(value))
+    else await field.fill(value)
+  }
+  await page.getByRole('button', { name: /^Registrar (gasto|transferencia|pago de deuda)$/ }).click()
+}
+
+async function openMovement(page: Page, description: string) {
+  await page.goto(`${base}/movimientos?search=${encodeURIComponent(description)}`)
+  await page.getByRole('link', { name: description, exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: description })).toBeVisible()
+}
+
+async function refund(page: Page, description: string, portion: string) {
+  await page.getByLabel('Cuenta que la recibe').selectOption(optionFor('Recorrido corriente'))
+  await page.getByLabel('Importe recibido').fill('4.000')
+  await page.getByLabel('Descripción').fill(description)
+  if (portion) {
+    await page.getByLabel(/Parte de la compra devuelta/).fill(portion)
+    await page.getByLabel('Respaldo de esa parte').fill('Nota de crédito sintética')
+  }
+  await page.getByRole('button', { name: 'Registrar devolución' }).click()
+}
+
+test('crear cuentas, gastar, transferir y pagar la tarjeta deja los saldos correctos', async ({ page }) => {
+  await createAccount(page, 'Recorrido corriente', 'Cuenta corriente', '100.000')
+  await createAccount(page, 'Recorrido ahorro', 'Ahorro', '0')
+  await createAccount(page, 'Recorrido tarjeta', 'Tarjeta de crédito', '0')
+
+  await register(page, 'gasto', { Cuenta: 'Recorrido corriente', Importe: '10.000', Descripción: 'Compra recorrido' })
+  await expect(page.getByText('Movimiento registrado.')).toBeVisible()
+  await register(page, 'transferencia', {
+    Desde: 'Recorrido corriente',
+    Hacia: 'Recorrido ahorro',
+    'Importe que sale': '20.000',
+    Descripción: 'Ahorro recorrido',
+  })
+  await expect(page.getByText('Movimiento registrado.')).toBeVisible()
+  await register(page, 'gasto', { Cuenta: 'Recorrido tarjeta', Importe: '30.000', Descripción: 'Tarjeta recorrido' })
+  await expect(page.getByText('Movimiento registrado.')).toBeVisible()
+  await expectBalance(page, 'Recorrido tarjeta', '$30.000')
+  await register(page, 'pago', {
+    Desde: 'Recorrido corriente',
+    'Deuda que pagas': 'Recorrido tarjeta',
+    'Importe que sale': '30.000',
+    Descripción: 'Pago recorrido',
+  })
+  await expect(page.getByText('Movimiento registrado.')).toBeVisible()
+
+  await expectBalance(page, 'Recorrido corriente', '$40.000')
+  await expectBalance(page, 'Recorrido ahorro', '$20.000')
+  await expectBalance(page, 'Recorrido tarjeta', '$0')
+})
+
+test('devolver y revertir corrigen sin borrar', async ({ page }) => {
+  await openMovement(page, 'Compra recorrido')
+  await refund(page, 'Devolución recorrido', '4.000')
+  await expect(page.getByText('Movimiento registrado.')).toBeVisible()
+  await expectBalance(page, 'Recorrido corriente', '$44.000')
+
+  await register(page, 'gasto', { Cuenta: 'Recorrido corriente', Importe: '5.000', Descripción: 'Error recorrido' })
+  await expect(page.getByText('Movimiento registrado.')).toBeVisible()
+  await openMovement(page, 'Error recorrido')
+  await page.getByLabel('Motivo').fill('Se registró dos veces')
+  await page.getByLabel('Confirmo que quiero revertirlo').check()
+  await page.getByRole('button', { name: 'Revertir movimiento' }).click()
+  await expect(page.getByRole('link', { name: 'Revertido: ver la reversión' })).toBeVisible()
+  await expectBalance(page, 'Recorrido corriente', '$44.000')
+})
+
+test('lo que no tiene evidencia queda en revisión y se puede descartar', async ({ page }) => {
+  await openMovement(page, 'Tarjeta recorrido')
+  await refund(page, 'Devolución sin respaldo', '')
+  await expect(page.getByText(/Quedó en la cola de revisión/)).toBeVisible()
+  await expectBalance(page, 'Recorrido corriente', '$44.000')
+
+  await page.goto(`${base}/revision`)
+  const item = page.getByRole('listitem').filter({ hasText: 'Devolución sin respaldo' })
+  await expect(item.getByText('Falta saber qué parte de la compra se devolvió.')).toBeVisible()
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  await item.getByText('Descartar', { exact: true }).click()
+  await item.getByRole('button', { name: 'Descartar definitivamente' }).click()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Devolución sin respaldo' })).toHaveCount(0)
+})
+
+test('tarjeta: cupo, compra en cuotas, estado de cuenta y pago', async ({ page }) => {
+  await createAccount(page, 'Recorrido crédito', 'Tarjeta de crédito', '0')
+  await page.goto(`${base}/tarjetas`)
+  await page
+    .locator('section', { has: page.getByRole('heading', { name: 'Recorrido crédito' }) })
+    .getByRole('link', { name: 'Ver y administrar' })
+    .click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Recorrido crédito' })).toBeVisible()
+  const card = page.url()
+  await page.getByLabel('Cupo total').fill('500.000')
+  await page.getByLabel('Día de cierre').fill('20')
+  await page.getByLabel('Día de vencimiento').fill('5')
+  await page.getByRole('button', { name: 'Guardar condiciones' }).click()
+  await expect(page.getByText('Condiciones guardadas.')).toBeVisible()
+
+  await page.goto(`${base}/registrar`)
+  await page.getByLabel('Cuenta', { exact: true }).selectOption(optionFor('Recorrido crédito'))
+  await page.getByLabel('Importe', { exact: true }).fill('100.000')
+  await page.getByLabel('Cuotas sin interés').fill('3')
+  await page.getByLabel('Descripción').fill('Cuotas recorrido')
+  await page.getByRole('button', { name: 'Registrar gasto' }).click()
+  await expect(page.getByText('Movimiento registrado.')).toBeVisible()
+
+  const figure = (label: string) => page.locator('.card-figures > div', { hasText: label }).first().locator('.amount')
+  await page.goto(card)
+  await expect(figure('Deuda')).toHaveText('$100.000')
+  await expect(figure('Cupo disponible')).toHaveText('$400.000')
+  // El primer resto va a la primera cuota.
+  await expect(page.getByRole('link', { name: 'Cuotas recorrido, cuota 1 de 3' })).toBeVisible()
+  await expect(page.getByText('$33.334').first()).toBeVisible()
+
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date())
+  const later = new Date(Date.parse(`${today}T00:00:00Z`) + 15 * 86_400_000).toISOString().slice(0, 10)
+  // Solo cuentan los pagos posteriores al cierre, así que el cierre informado es de ayer.
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+  await page.getByLabel('Fecha de cierre').fill(yesterday)
+  await page.getByLabel('Fecha de vencimiento').fill(later)
+  await page.getByLabel('Total facturado').fill('33.334')
+  await page.getByRole('button', { name: 'Guardar estado de cuenta' }).click()
+  await expect(page.getByText(/Estado de cuenta guardado/)).toBeVisible()
+  await page.goto(card)
+  await expect(page.getByText(/Pendiente de pago\./)).toBeVisible()
+
+  await register(page, 'pago', {
+    Desde: 'Recorrido corriente',
+    'Deuda que pagas': 'Recorrido crédito',
+    'Importe que sale': '33.334',
+    Descripción: 'Pago de cuota',
+  })
+  await expect(page.getByText('Movimiento registrado.')).toBeVisible()
+  await page.goto(card)
+  await expect(page.getByText(/^Pagado\. Vence/)).toBeVisible()
+  await expect(figure('Deuda')).toHaveText('$66.666')
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
+test('lo que viene reúne las cuotas por fecha de vencimiento', async ({ page }) => {
+  await page.goto(`${base}/planificacion?meses=6`)
+  await expect(
+    page.getByRole('navigation', { name: 'Horizonte' }).getByRole('link', { name: '6 meses' }),
+  ).toHaveAttribute('aria-current', 'true')
+  const due = page.locator('section', { has: page.getByRole('heading', { name: /^Pagos hasta el/ }) })
+  await expect(due.getByRole('link', { name: 'Recorrido crédito' }).first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Por mes' })).toBeVisible()
+  await page.goto(base)
+  await expect(page.getByRole('link', { name: 'Ver la planificación' })).toBeVisible()
+})
+
+test('la evolución mensual sale de lo registrado', async ({ page }) => {
+  await page.goto(`${base}/planificacion`)
+  const trend = page.locator('section', { has: page.getByRole('heading', { name: 'Evolución de los últimos meses' }) })
+  // Los datos sintéticos abren sus cuentas a principios de año, así que hay seis meses completos.
+  await expect(trend.getByRole('listitem')).toHaveCount(6)
+  // Gastos del mes en curso: 10.000 + 30.000 + 100.000 + 5.000 revertidos, menos la reversión y 4.000 devueltos.
+  await expect(trend.getByRole('listitem').last().getByText('$136.000', { exact: true })).toBeVisible()
+  await expect(trend.getByText('Evolución no disponible')).toHaveCount(0)
+})
+
+test('saldo inicial posterior y cierre piden confirmación', async ({ page }) => {
+  await page.goto(`${base}/cuentas/nueva`)
+  await page.getByLabel('Nombre').fill('Recorrido sin saldo')
+  await page.getByLabel('Saldo inicial').selectOption('unknown')
+  await page.getByRole('button', { name: 'Crear cuenta' }).click()
+  await page.getByRole('link', { name: 'Ver la cuenta' }).click()
+  await page.getByLabel(/^Saldo al/).fill('0')
+  await page.getByRole('button', { name: 'Guardar saldo inicial' }).click()
+  await expect(page.getByText(/no se puede deshacer: marca la confirmación/)).toBeVisible()
+  await page.getByLabel(/Si el saldo era cero/).check()
+  await page.getByRole('button', { name: 'Guardar saldo inicial' }).click()
+  await expect(page.getByRole('button', { name: 'Guardar saldo inicial' })).toHaveCount(0)
+  await page.getByLabel(/Confirmo que quiero cerrarla/).check()
+  await page.getByRole('button', { name: 'Cerrar cuenta' }).click()
+  await expect(page.getByText(/cerrada el/)).toBeVisible()
+})
+
+test('las pantallas con datos guardados son accesibles y sin desborde', async ({ page }) => {
+  for (const route of [
+    '/',
+    '/movimientos',
+    '/cuentas',
+    '/registrar',
+    '/tarjetas',
+    '/planificacion',
+    '/configuracion/categorias',
+  ]) {
+    await page.goto(`${base}${route}`)
+    await expect(page.getByRole('alert').filter({ hasText: 'No pudimos cargar' })).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    expect((await new AxeBuilder({ page }).analyze()).violations, route).toEqual([])
+    for (const width of [390, 834]) {
+      await page.setViewportSize({ width, height: 844 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), route).toBe(true)
+    }
+    await page.setViewportSize({ width: 1280, height: 720 })
+  }
+})

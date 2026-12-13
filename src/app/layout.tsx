@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { Shell } from '@/components/shell/shell'
 import { parseTheme, THEME_COOKIE, themeColors } from '@/components/shell/theme'
 import { ThemeColor } from '@/components/shell/theme-color'
+import { getMode } from './_data/reader'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -30,15 +31,17 @@ export async function generateViewport(): Promise<Viewport> {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // Leer la cookie deja todas las rutas en renderizado dinámico, sin HTML compartido en caché.
   const theme = await readTheme()
+  const local = getMode() === 'local'
   return (
     <html lang="es-CL" className={GeistSans.variable} data-theme={theme === 'system' ? undefined : theme}>
       <body className="font-sans antialiased">
         <ThemeColor />
         <Shell
+          space={local ? 'Espacio local' : 'Espacio de demostración'}
           banner={
             <p className="demo-banner">
               <FlaskConical aria-hidden="true" className="size-4 shrink-0" />
-              Demostración con datos sintéticos
+              {local ? 'Modo local con datos sintéticos' : 'Demostración con datos sintéticos'}
             </p>
           }
         >

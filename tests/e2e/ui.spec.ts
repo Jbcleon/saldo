@@ -62,7 +62,11 @@ test('estado de carga', async ({ page }) => {
 test('una cotización de referencia muestra su fecha y procedencia', async ({ page }) => {
   for (const path of ['/', '/cuentas']) {
     await page.goto(path)
-    await expect(page.getByText(/Cotización de referencia del 11 de diciembre de 2026: 1 USD/)).toBeVisible()
+    const note = page.getByText(/Cotización de referencia del 11 de diciembre de 2026: 1 USD/)
+    await expect(note).toBeHidden()
+    // Plegado, pero a mano con el teclado.
+    await page.locator('summary', { hasText: 'Cotización de referencia' }).first().press('Enter')
+    await expect(note.first()).toBeVisible()
   }
 })
 

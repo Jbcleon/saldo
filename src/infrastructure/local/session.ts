@@ -1,5 +1,5 @@
 import { DatabaseError, Pool } from 'pg'
-import { readOverview } from '@/application/overview'
+import { readOverview, readTrend } from '@/application/overview'
 import type { SaldoSession } from '@/application/ports'
 import { createLedger, type RpcClient } from '../db/ledger'
 import { LOCAL_SUBJECT, requireLoopback } from '../runtime'
@@ -62,7 +62,7 @@ export function openLocalSession(databaseUrl: string): SaldoSession {
     rpcOver(poolFor(requireLoopback('SALDO_DATABASE_URL', databaseUrl, ['postgresql:', 'postgres:']))),
   )
   return {
-    reader: { ...ledger, overview: () => readOverview(ledger) },
+    reader: { ...ledger, overview: () => readOverview(ledger), trend: (query) => readTrend(query, ledger) },
     ledger,
     reviews: ledger.reviews,
     categories: ledger.categories,
