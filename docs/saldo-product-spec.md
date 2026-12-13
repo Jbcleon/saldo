@@ -135,11 +135,12 @@ Responden a la auditoría independiente de la Fase 0. Están **decididas**, no i
 
 #### Reglas contables aprobadas
 
-Las tres reglas fueron aprobadas por el Product Owner el 12 de diciembre de 2026. El orden de asignación de residuos y el costo por promedio ponderado son precisiones técnicas para aplicarlas. Los casos borde están en `tests/cases`.
+El Product Owner aprobó las tres primeras reglas el 12 de diciembre de 2026 y la cuarta, al día siguiente. El orden de asignación de residuos y el costo por promedio ponderado son precisiones técnicas para aplicarlas. Los casos borde están en `tests/cases`.
 
 1. **Redondeo.** A la unidad menor, con la mitad lejos de cero (−2,5 → −3). Solo se redondea al convertir o prorratear, nunca entre pasos. Al repartir un total, cada parte recibe su cociente truncado hacia cero y las unidades restantes se asignan de a una, primero a los mayores residuos y, si hay empate, a las primeras partes. La suma siempre es exactamente el total: 100 CLP en 3 cuotas son 34, 33 y 33.
 2. **Diferencias de cambio.** Quedan fuera de los ingresos y gastos ordinarios. Una diferencia **realizada** nace al usar, convertir o pagar un saldo en otra unidad, y se registra en `fx_gain` o `fx_loss` dentro del mismo asiento. Una diferencia **no realizada** es la valorización del saldo vigente a la tasa del día: se calcula al consultar, nunca genera asientos y sin tasa válida es desconocida, no cero. El costo del saldo se mide por promedio ponderado. La diferencia entre dos conversiones de un mismo asiento también es realizada.
 3. **Categorías.** Son independientes de las cuentas contables. Reclasificar o dividir un movimiento cambia su clasificación, con auditoría, y nunca sus asientos. Una división suma exactamente el importe clasificado.
+4. **Cuota de un crédito.** El capital disminuye la deuda y no es un gasto. El interés es un gasto, separado del capital. Las comisiones y los seguros asociados se identifican por separado cuando corresponde. Aprobada el 13 de diciembre de 2026.
 
 Precisiones del contrato contable v2. El Product Owner aprobó las de UF, cotizaciones y redondeo el 13 de diciembre de 2026:
 
@@ -151,6 +152,17 @@ Precisiones del contrato contable v2. El Product Owner aprobó las de UF, cotiza
 - La cobertura de costo desconocido se conserva en el asiento y en sus reversiones. No se deduce el signo de una posición desconocida de su clase de cuenta. Un resultado cuya realización no puede medirse se informa como desconocido.
 - Cada posición resultante conserva el rango simétrico de Money: entre `−(2^63−1)` y `2^63−1`, tanto en cantidad como en costo. La escritura debe comprobarlo atómicamente para todas las cuentas, incluyendo moneda base. Los agregados usan cadenas exactas con hasta 78 dígitos enteros y escala por unidad, con cobertura explícita; exceder ese contrato genera `out_of_range`.
 - La forma histórica del asiento puede leerse, pero nuevas operaciones usan intención y cobertura explícitas. La validación financiera reconstruye la forma canónica con cuentas, clases, posiciones, devoluciones previas y publicaciones oficiales confiables. La comprobación de forma por sí sola no autoriza una escritura.
+
+#### Dinero libre
+
+Criterios aprobados por el Product Owner el 13 de diciembre de 2026:
+
+- `libre = líquido − reservado − lo comprometido que ninguna reserva cubre`, hasta un horizonte de un mes por defecto, que la persona puede cambiar.
+- Los ingresos esperados se muestran por separado y no aumentan lo libre.
+- Un gasto recurrente con tarjeta se descuenta cuando vence el estado de cuenta que lo incluye, no el día del cargo.
+- Lo reservado para una obligación se descuenta una sola vez.
+- Si pasó la fecha de un pago y nadie indicó qué ocurrió, no se descuenta: queda visible como pendiente de revisión. Mientras exista esa incertidumbre, lo libre se identifica como estimado.
+- Las proyecciones nunca generan movimientos contables por sí solas.
 
 Respaldos: frecuencia diaria, cifrado, retención configurable y restauración verificable. Objetivos: RPO de 24 horas y RTO de 4 horas. **No alcanzados** hasta ensayarlos.
 
@@ -176,7 +188,7 @@ El alcance avanzado es el objetivo de producto, no una promesa temporal. Prioriz
 | 3 | Gmail incremental, conciliación, reglas, revisión; planificación, presupuestos, metas, patrimonio e indicadores | `feat/automation`, `feat/reconciliation`, `feat/planning-portfolio` |
 | 4 | OCR/OFX/portapapeles/Atajos y capacidades avanzadas restantes; PWA, backups, QA, rendimiento y release | `feat/import-channels`, `feat/pwa-release`, `feat/quality` |
 
-Planificación, contratos propuestos: recurrencias, calendarios de créditos, metas con reservas y la lectura única para calcular lo comprometido y lo libre (`src/contracts/{recurrences,loans,goals,planning}.ts`). Nada de eso genera asientos. Las ocurrencias se calculan, no se guardan; un movimiento se vincula con una solo por decisión de la persona; una recurrencia pagada con tarjeta se cuenta en el estado de cuenta y no en su fecha; y lo que una reserva ya aparta para una obligación no se descuenta otra vez. Los ingresos esperados se informan y no aumentan lo libre. Una fecha pasada sin resolver tampoco se resta, porque puede estar pagada y sin vincular: se pregunta y el total queda estimado. El horizonte predeterminado es un mes. El cálculo existe en `src/domain/planning`, sin persistencia ni pantallas, así que el resumen sigue mostrando `committed` y `free` como desconocidos. Falta decidir cómo registrar el interés de la cuota de un crédito.
+Planificación, contratos propuestos: recurrencias, calendarios de créditos, metas con reservas y la lectura única para calcular lo comprometido y lo libre (`src/contracts/{recurrences,loans,goals,planning}.ts`). Nada de eso genera asientos. Las ocurrencias se calculan, no se guardan; un movimiento se vincula con una solo por decisión de la persona; una recurrencia pagada con tarjeta se cuenta en el estado de cuenta y no en su fecha; y lo que una reserva ya aparta para una obligación no se descuenta otra vez. Rigen los criterios de la sección 5. El cálculo existe en `src/domain/planning`, sin persistencia ni pantallas, así que el resumen sigue mostrando `committed` y `free` como desconocidos.
 
 Contratos de la ola 2, fijados y todavía sin implementar en la base: lectura y resolución de la cola de revisión, apertura posterior, cierre de cuentas, categorías y datos para calcular el resumen. Dos límites que rigen mientras no se decida otra cosa: solo se cierra una cuenta con saldo conocido y en cero, y una cuenta en otra unidad con saldo ya registrado no admite una apertura posterior, porque el costo de lo que salió no se puede reconstruir.
 
