@@ -1,6 +1,6 @@
 import { DatabaseError, Pool } from 'pg'
+import { readOverview } from '@/application/overview'
 import type { SaldoSession } from '@/application/ports'
-import { fail } from '@/contracts'
 import { createLedger, type RpcClient } from '../db/ledger'
 import { LOCAL_SUBJECT, requireLoopback } from '../runtime'
 
@@ -62,8 +62,8 @@ export function openLocalSession(databaseUrl: string): SaldoSession {
     rpcOver(poolFor(requireLoopback('SALDO_DATABASE_URL', databaseUrl, ['postgresql:', 'postgres:']))),
   )
   return {
-    // `overview` es un cálculo de la aplicación sobre `overviewBasis`. Hasta que exista no se simula.
-    reader: { ...ledger, overview: async () => fail('unavailable', 'overview') },
+    // `overview` es un cálculo de la aplicación sobre una sola lectura de la base.
+    reader: { ...ledger, overview: () => readOverview(ledger) },
     ledger,
     reviews: ledger.reviews,
     categories: ledger.categories,
