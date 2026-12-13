@@ -8,6 +8,8 @@ export const ERROR_CODES = [
   'unit_mismatch',
   'fx_quote_missing',
   'fx_mismatch',
+  /** Falta evidencia para confirmar; el caso de uso debe crear un elemento de revisión sin escribir el ledger. */
+  'review_required',
   /** La división de un movimiento no suma exactamente su importe. */
   'split_mismatch',
   /** También cuando la cuenta o el asiento existe pero es de otro propietario. */

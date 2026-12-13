@@ -11,8 +11,11 @@ import type {
   Overview,
   PostEntryRequest,
   PostedEntry,
+  QueuedReview,
+  RecordedQuery,
   Result,
   ReverseEntryRequest,
+  ReviewOperationRequest,
 } from '@/contracts'
 
 /**
@@ -31,6 +34,16 @@ export interface LedgerReader {
   entry(id: JournalEntry['id']): Promise<Result<JournalEntry>>
   /** `not_found` si falta alguna cuenta o el asiento, o si son de otro propietario. */
   operationBasis(query: OperationBasisQuery): Promise<Result<OperationBasis>>
+  /**
+   * Asiento ya registrado con esa clave, con `outcome: 'replayed'`, o `null`. Usa la misma huella que
+   * `LedgerWriter.post`: si la clave existe con otro contenido, falla con `idempotency_conflict`.
+   */
+  recorded(query: RecordedQuery): Promise<Result<PostedEntry | null>>
   movements(query: MovementQuery): Promise<Result<MovementPage>>
   overview(): Promise<Result<Overview>>
+}
+
+/** No escribe partidas. Una reejecución de la misma intención devuelve la revisión original. */
+export interface ReviewWriter {
+  enqueue(request: ReviewOperationRequest): Promise<Result<QueuedReview>>
 }

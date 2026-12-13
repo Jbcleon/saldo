@@ -19,6 +19,16 @@ export const MoneySchema = z
   .refine((money) => UNITS[money.unit]?.scale === money.scale, { message: 'scale_mismatch', path: ['scale'] })
 export type Money = z.infer<typeof MoneySchema>
 
+/** Agregado exacto, hasta 78 dígitos enteros. No es un importe admitido en una partida o posición. */
+export const AggregateMoneySchema = z
+  .strictObject({
+    unit: z.enum(UNIT_CODES),
+    scale: z.number().int().min(0).max(12),
+    minor: z.string().regex(/^(0|-?[1-9]\d{0,77})$/),
+  })
+  .refine((value) => UNITS[value.unit].scale === value.scale, { message: 'scale_mismatch', path: ['scale'] })
+export type AggregateMoney = z.infer<typeof AggregateMoneySchema>
+
 export const PositiveMoneySchema = MoneySchema.refine((money) => /^[1-9]/.test(money.minor), {
   message: 'must_be_positive',
   path: ['minor'],
@@ -38,7 +48,9 @@ export function toDecimalString({ minor, scale }: Money): string {
 
 /**
  * Cotización: 1 `base` = `rate` `quote`. Se guarda siempre junto a la cantidad original.
- * `source` indica la procedencia: `operation` es la tasa efectiva de la operación, no una de mercado.
+ * `source` indica la procedencia: `operation` es la tasa efectiva de la operación, no una de mercado. Con `reference` está
+ * documentada, y entonces tiene prioridad sobre la oficial. Una oficial anterior al hecho es una cotización de
+ * referencia: se reconoce porque `date` es anterior a la fecha del asiento, y conserva su procedencia.
  */
 export const FxQuoteSchema = z
   .strictObject({
@@ -48,6 +60,8 @@ export const FxQuoteSchema = z
     date: CalendarDateSchema,
     source: z.enum(['operation', 'official', 'manual']),
     reference: z.string().max(200).nullable(),
+    /** Fuente oficial reconocida por una política temporal del dominio. */
+    provider: z.enum(['sii_uf', 'bcch_fx']).optional(),
   })
   .refine((fx) => fx.base !== fx.quote, { message: 'same_unit', path: ['quote'] })
 export type FxQuote = z.infer<typeof FxQuoteSchema>

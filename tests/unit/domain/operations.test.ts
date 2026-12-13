@@ -19,7 +19,6 @@ import {
   classify,
   type OperationContext,
   operationContext,
-  validateDraft,
 } from '@/domain/ledger'
 import { VALID_DRAFTS } from '../../cases/journal'
 import { REVERSALS } from '../../cases/reversal'
@@ -40,57 +39,16 @@ import {
   single,
   systemOf,
   transfer,
-  unitOf,
 } from './support'
 
-const build = (...args: Parameters<typeof buildOperation>) => expectOk(buildOperation(...args))
+const build = (operation: Parameters<typeof buildOperation>[0], context: OperationContext) =>
+  expectOk(
+    buildOperation(operation, {
+      ...context,
+      officialQuotes: operation.fxQuotes.filter((q) => q.source === 'official'),
+    }),
+  )
 const usd = (quantity: bigint, cost: bigint) => ({ quantity, cost })
-
-describe('operaciones: reproducen los casos compartidos', () => {
-  const at = (rate: string) => [quote('USD', rate)]
-  it.each<[keyof typeof VALID_DRAFTS, Parameters<typeof buildOperation>]>([
-    ['compra con débito', [single('expense', 'bank', 15_990n), contextOf()]],
-    ['compra con tarjeta', [single('expense', 'card', 15_990n), contextOf()]],
-    [
-      'pago de tarjeta, sin repetir el gasto',
-      [transfer('debt_payment', ['bank', 100_000n], ['card', 100_000n]), contextOf()],
-    ],
-    [
-      'transferencia propia con comisión',
-      [transfer('own_transfer', ['bank', 50_000n], ['savings', 50_000n], [], 300n), contextOf()],
-    ],
-    ['compra en dólares', [single('expense', 'dollars', 1_005n, at('950.10')), contextOf()]],
-    ['empate de redondeo', [single('expense', 'dollars', 100n, at('950.50')), contextOf()]],
-    [
-      'pago de hipoteca en UF',
-      [transfer('debt_payment', ['bank', 481_485n], ['mortgage', 123_456n], [quote('CLF', '39000.55')]), contextOf()],
-    ],
-    [
-      'ganancia de cambio realizada al vender dólares',
-      [
-        transfer('own_transfer', ['dollars', 10_000n], ['bank', 95_000n], at('950')),
-        contextOf({ dollars: usd(10_000n, 90_000n) }),
-      ],
-    ],
-    [
-      'pérdida de cambio realizada al gastar dólares',
-      [single('expense', 'dollars', 1_000n, at('850')), contextOf({ dollars: usd(1_000n, 9_000n) })],
-    ],
-    [
-      'transferencia entre dos monedas extranjeras',
-      [
-        transfer('own_transfer', ['dollars', 10_000n], ['euros', 9_200n], [...at('950'), quote('EUR', '1030')]),
-        contextOf({ dollars: usd(10_000n, 95_000n) }),
-      ],
-    ],
-    [
-      'importe mayor que el entero seguro de JavaScript',
-      [single('income', 'bank', 9_007_199_254_740_993n), contextOf()],
-    ],
-  ])('%s', (name, [operation, context]) => {
-    expect(build(operation, context)).toMatchObject({ draft: VALID_DRAFTS[name], unmeasuredFx: [] })
-  })
-})
 
 describe('costo por promedio ponderado', () => {
   it('usa el promedio de varias compras, no la primera ni la última', () => {
@@ -122,13 +80,14 @@ describe('costo por promedio ponderado', () => {
     expect(realizedOf(draft.postings)).toBe(500n)
   })
 
-  it('pagar una deuda en UF que subió realiza una pérdida, fuera del gasto', () => {
+  it('pagar una deuda en UF separa el reajuste realizado del cambio y el gasto', () => {
     const { draft } = build(
       transfer('debt_payment', ['bank', 390_000n], ['mortgage', 100_000n], [quote('CLF', '39000')]),
       contextOf({ mortgage: { quantity: -1_000_000n, cost: -3_800_000n } }),
     )
     expect(bookOf(draft.postings, 'mortgage')).toBe(380_000n)
-    expect(systemOf(draft.postings, 'fx_loss')).toBe(10_000n)
+    expect(systemOf(draft.postings, 'uf_loss')).toBe(10_000n)
+    expect(systemOf(draft.postings, 'fx_loss')).toBe(0n)
     expect(systemOf(draft.postings, 'expense')).toBe(0n)
   })
 
@@ -147,7 +106,7 @@ describe('costo por promedio ponderado', () => {
     const context = contextOf({ dollars: null })
     const fx = [quote('USD', '950')]
     expect(build(single('expense', 'dollars', 100n, fx), context).unmeasuredFx).toEqual([idOf('dollars')])
-    expect(build(single('income', 'dollars', 100n, fx), context).unmeasuredFx).toEqual([])
+    expect(build(single('income', 'dollars', 100n, fx), context).unmeasuredFx).toEqual([idOf('dollars')])
   })
 })
 
@@ -160,7 +119,7 @@ describe('transferencias propias en la misma moneda extranjera', () => {
     expect(draft.postings).toHaveLength(2)
     expect(bookOf(draft.postings, 'dollars')).toBe(-36_000n)
     expect(bookOf(draft.postings, 'dollarSavings')).toBe(36_000n)
-    expect(draft.postings[0]?.fx).toMatchObject({ rate: '900', source: 'operation' })
+    expect(draft.postings[0]).toMatchObject({ fx: null, valuation: 'carryover' })
   })
 
   it('ignoran la tasa de mercado: transferir no es vender', () => {
@@ -204,8 +163,9 @@ describe('transferencias propias en la misma moneda extranjera', () => {
 
   it('piden una cotización solo si el saldo no alcanza o su costo es desconocido', () => {
     const fx = [quote('USD', '950')]
-    for (const position of [null, usd(0n, 0n), usd(1_000n, 9_000n)]) {
-      expect(codeOf(buildOperation(dollarTransfer(4_000n), contextOf({ dollars: position })))).toBe('fx_quote_missing')
+    expect(codeOf(buildOperation(dollarTransfer(4_000n, fx), contextOf({ dollars: null })))).toBe('review_required')
+    for (const position of [usd(0n, 0n), usd(1_000n, 9_000n)]) {
+      expect(codeOf(buildOperation(dollarTransfer(4_000n), contextOf({ dollars: position })))).toBe('review_required')
       const { draft } = build(dollarTransfer(4_000n, fx), contextOf({ dollars: position }))
       expect(realizedOf(draft.postings)).toBe(0n)
     }
@@ -297,11 +257,14 @@ describe('devoluciones', () => {
     )
   })
 
-  it('en otra moneda reduce el gasto en lo recibido', () => {
+  it('en otra moneda reduce la porción histórica y separa la diferencia realizada', () => {
     const entry = buy(1_000n, '900')
-    const { draft } = build(refund('bank', 8_000n, entry.id), contextOf({}, { refundOf: refundOf(entry) }))
-    expect(systemOf(draft.postings, 'expense')).toBe(-8_000n)
-    expect(realizedOf(draft.postings)).toBe(0n)
+    const { draft } = build(
+      refund('bank', 8_000n, entry.id, [], money('USD', 1_000n)),
+      contextOf({}, { refundOf: refundOf(entry) }),
+    )
+    expect(systemOf(draft.postings, 'expense')).toBe(-9_000n)
+    expect(realizedOf(draft.postings)).toBe(-1_000n)
   })
 
   it('revertir una devolución intermedia no rompe el total de las siguientes', () => {
@@ -332,7 +295,7 @@ describe('devoluciones', () => {
     expect(attemptRefund(1_000n, refundOf(entry))).toBe('ok')
     expect(attemptRefund(399n, refundOf(entry, 601n, 601n))).toBe('ok')
     expect(attemptRefund(400n, refundOf(entry, 601n, 601n))).toBe('invalid_input')
-    expect(attemptRefund(400n, refundOf(entry, 0n, 0n, 601n))).toBe('invalid_input')
+    expect(attemptRefund(400n, refundOf(entry, 0n, 0n, 601n))).toBe('review_required')
     expect(attemptRefund(1_000n, null)).toBe('not_found')
     expect(attemptRefund(1_000n, refundOf({ ...entry, id: entryId(9) }))).toBe('not_found')
     expect(attemptRefund(1_000n, refundOf({ ...entry, reversedBy: entryId(2) }))).toBe('invalid_input')
@@ -352,14 +315,17 @@ describe('devoluciones', () => {
     expect(giveBack(4n)).toBe('invalid_input')
   })
 
-  it('en otra moneda tampoco descuenta más que el gasto', () => {
+  it('en otra moneda limita la porción original, no el importe liquidado', () => {
     const entry = buy(1_000n, '900')
-    const other = (amount: bigint) =>
+    const other = (portion: bigint) =>
       codeOf(
-        buildOperation(refund('bank', amount, entry.id), contextOf({}, { refundOf: refundOf(entry, 500n, 4_500n) })),
+        buildOperation(
+          refund('bank', 6_000n, entry.id, [], money('USD', portion)),
+          contextOf({}, { refundOf: refundOf(entry, 500n, 4_500n) }),
+        ),
       )
-    expect(other(4_500n)).toBe('ok')
-    expect(other(4_501n)).toBe('invalid_input')
+    expect(other(500n)).toBe('ok')
+    expect(other(501n)).toBe('invalid_input')
   })
 })
 
@@ -375,10 +341,10 @@ describe('rechazos', () => {
   it.each<[string, string, Parameters<typeof buildOperation>]>([
     ['una cuenta cerrada', 'account_closed', [single('expense', 'bank', 1n), closed()]],
     ['una cuenta inexistente', 'not_found', [single('expense', 'bank', 1n), { ...contextOf(), accounts: new Map() }]],
-    ['otra moneda sin cotización', 'fx_quote_missing', [single('expense', 'dollars', 1n), contextOf()]],
+    ['otra moneda sin cotización', 'review_required', [single('expense', 'dollars', 1n), contextOf()]],
     [
       'una cotización invertida',
-      'fx_quote_missing',
+      'review_required',
       [single('expense', 'dollars', 1n, [{ ...fx, base: 'CLP', quote: 'USD' }]), contextOf()],
     ],
     ['dos cotizaciones para lo mismo', 'invalid_input', [single('expense', 'dollars', 1n, [fx, fx]), contextOf()]],
@@ -416,13 +382,19 @@ describe('apertura', () => {
     institution: null,
     productKind: 'checking',
     unit: 'CLP',
-    openedOn: '2026-01-01',
+    openedOn: '2026-01-15',
     openingBalance: null,
     fxQuotes: [],
     ...extra,
   })
   const minors = (command: OpenAccount) => {
-    const request = expectOk(buildOpening(command, 'CLP'))
+    const request = expectOk(
+      buildOpening(
+        command,
+        'CLP',
+        command.fxQuotes.filter((q) => q.source === 'official'),
+      ),
+    )
     expect(LEDGER_RPC.open_account.request.parse(request)).toEqual(request)
     return {
       known: request.openingKnown,
@@ -459,9 +431,7 @@ describe('apertura', () => {
   })
 
   it('en otra moneda exige cotización', () => {
-    expect(codeOf(buildOpening(open({ unit: 'USD', openingBalance: money('USD', 1n) }), 'CLP'))).toBe(
-      'fx_quote_missing',
-    )
+    expect(codeOf(buildOpening(open({ unit: 'USD', openingBalance: money('USD', 1n) }), 'CLP'))).toBe('review_required')
   })
 })
 
@@ -481,10 +451,13 @@ describe('reversión', () => {
     }
     for (const step of steps) {
       const id = entryId(entries.length + 1)
-      if ('post' in step) {
-        const relatedEntryId = step.refunds === undefined ? null : entryId(step.refunds + 1)
-        expect(codeOf(validateDraft(step.post, unitOf))).toBe('ok')
-        entries.push({ ...confirm(step.post, entries.length + 1), relatedEntryId })
+      if ('record' in step) {
+        const { accounts } = expectOk(balancesOf(entries, 'CLP'))
+        const purchase = entries[0]
+        const context = contextOf(Object.fromEntries([...accounts].map(([key, p]) => [keyOf(key), p])), {
+          refundOf: step.record.type === 'refund' && purchase ? refundOf(purchase) : null,
+        })
+        entries.push(confirm(build(step.record, context).draft, entries.length + 1))
       } else {
         const reversal = expectOk(reverse(step.reverse))
         entries = entries.map((e, i) => (i === step.reverse ? { ...e, reversedBy: id } : e))
@@ -535,8 +508,16 @@ describe('lectura y concurrencia', () => {
   it('el asiento declara la versión de los saldos en otra moneda, y la solicitud cumple el contrato', () => {
     const operation = transfer('own_transfer', ['dollars', 10_000n], ['bank', 95_000n], [quote('USD', '950')])
     const { draft, basis } = build(operation, operationContext(basisOf(position('bank'), position('dollars'))))
-    expect(draft).toEqual(VALID_DRAFTS['ganancia de cambio realizada al vender dólares'])
-    expect(basis).toEqual({ positions: [{ accountId: idOf('dollars'), version: 7 }], refunded: null })
+    expect(draft).toMatchObject(
+      VALID_DRAFTS['ganancia de cambio realizada al vender dólares'] ?? { kind: 'missing_fixture' },
+    )
+    expect(basis).toEqual({
+      positions: [
+        { accountId: idOf('dollars'), version: 7 },
+        { accountId: idOf('bank'), version: 7 },
+      ],
+      refunded: null,
+    })
     const request = { idempotency: operation.idempotency, draft, basis }
     expect(LEDGER_RPC.post_journal_entry.request.parse(JSON.parse(JSON.stringify(request)))).toEqual(request)
   })

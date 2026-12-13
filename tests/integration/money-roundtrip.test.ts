@@ -1,10 +1,22 @@
 import { Client } from 'pg'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { MoneySchema, money } from '@/contracts'
+import { AggregateMoneySchema, MoneySchema, money } from '@/contracts'
+import { aggregateOf } from '@/domain/money'
 import { requireLocalTarget } from '../support/targets'
 
 const client = new Client({
   connectionString: requireLocalTarget('SALDO_TEST_DATABASE_URL', ['postgresql:', 'postgres:']),
+})
+
+it.each([2n * (2n ** 63n - 1n), -(10n ** 77n)])('conserva el agregado %s como numeric y texto JSON', async (minor) => {
+  const sent = aggregateOf('CLP', minor)
+  const { rows } = await client.query(
+    `select jsonb_build_object('unit', r->>'unit', 'scale', (r->>'scale')::smallint,
+      'minor', ((r->>'minor')::numeric(78,0))::text)::text as received
+     from (select $1::jsonb as r) as request`,
+    [JSON.stringify(sent)],
+  )
+  expect(AggregateMoneySchema.parse(JSON.parse(rows[0].received))).toEqual(sent)
 })
 beforeAll(() => client.connect())
 afterAll(() => client.end())

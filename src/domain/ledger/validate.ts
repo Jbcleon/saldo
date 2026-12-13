@@ -12,7 +12,8 @@ import { convert, minorOf } from '../money/money'
 
 export type UnitOf = (ref: Exclude<AccountRef, { kind: 'system' }>) => UnitCode | undefined
 
-const FX_ROLES: readonly SystemAccountRole[] = ['fx_gain', 'fx_loss']
+const FX_ROLES: readonly SystemAccountRole[] = ['fx_gain', 'fx_loss', 'uf_gain', 'uf_loss']
+const ROUNDING_ROLES: readonly SystemAccountRole[] = ['rounding_gain', 'rounding_loss']
 
 /** Operaciones con dos valorizaciones que pueden diferir aunque no haya un ajuste de costo. */
 const TWO_SIDED: readonly JournalDraft['kind'][] = ['own_transfer', 'debt_payment', 'refund']
@@ -20,7 +21,8 @@ const TWO_SIDED: readonly JournalDraft['kind'][] = ['own_transfer', 'debt_paymen
 export const isCostAdjustment = (posting: Posting, bookUnit: UnitCode) =>
   posting.fx === null && posting.amount.unit !== bookUnit && minorOf(posting.amount) === 0n
 
-const isFxDifference = ({ account }: Posting) => account.kind === 'system' && FX_ROLES.includes(account.role)
+const hasRole = ({ account }: Posting, roles: readonly SystemAccountRole[]) =>
+  account.kind === 'system' && roles.includes(account.role)
 
 function checkPosting(posting: Posting, draft: JournalDraft, unitOf: UnitOf) {
   const { account, amount, bookAmount, fx } = posting
@@ -37,6 +39,10 @@ function checkPosting(posting: Posting, draft: JournalDraft, unitOf: UnitOf) {
 
   if (amount.unit === draft.bookUnit) {
     if (fx !== null || amount.minor !== bookAmount.minor) throw new Fault('fx_mismatch', 'same_unit')
+  } else if (posting.valuation === 'carryover') {
+    if (draft.kind !== 'own_transfer' || fx !== null || account.kind !== 'account' || minorOf(amount) === 0n) {
+      throw new Fault('invalid_input', 'carryover')
+    }
   } else if (fx !== null) {
     if (fx.quote !== draft.bookUnit || convert(amount, fx).minor !== bookAmount.minor) {
       throw new Fault('fx_mismatch', `${amount.unit}/${draft.bookUnit}`)
@@ -48,22 +54,32 @@ function checkPosting(posting: Posting, draft: JournalDraft, unitOf: UnitOf) {
 
 /**
  * Cada ajuste de costo acompaña a un movimiento de la misma cuenta y tiene su contrapartida exacta en `fx_gain` o
- * `fx_loss`. Sin ese movimiento sería una diferencia no realizada, que no se contabiliza.
+ * `fx_loss`, o en las de UF. Sin ese movimiento sería una diferencia no realizada, que no se contabiliza.
  */
-function checkFxDifferences({ kind, bookUnit, postings }: JournalDraft) {
-  const differences = postings.filter(isFxDifference)
-  for (const { account, bookAmount } of differences) {
-    const isGain = account.kind === 'system' && account.role === 'fx_gain'
+function checkFxDifferences({ kind, bookUnit, postings, intent }: JournalDraft) {
+  // El redondeo nunca es la contrapartida de un ajuste de costo: ese es un resultado económico.
+  const differences = postings.filter((posting) => hasRole(posting, FX_ROLES))
+  const rounding = postings.filter((posting) => hasRole(posting, ROUNDING_ROLES))
+  for (const { account, bookAmount } of [...differences, ...rounding]) {
+    const isGain = account.kind === 'system' && account.role.endsWith('_gain')
     if (isGain ? minorOf(bookAmount) >= 0n : minorOf(bookAmount) <= 0n) throw new Fault('fx_mismatch', 'fx_sign')
   }
   for (const adjustment of postings.filter((posting) => isCostAdjustment(posting, bookUnit))) {
     const id = adjustment.account.kind === 'account' ? adjustment.account.id : undefined
-    const moved = postings.some((p) => p.fx !== null && p.account.kind === 'account' && p.account.id === id)
+    const moved = postings.some(
+      (p) => (p.fx !== null || p.valuation === 'carryover') && p.account.kind === 'account' && p.account.id === id,
+    )
     const counterpart = differences.findIndex((d) => minorOf(d.bookAmount) === -minorOf(adjustment.bookAmount))
     if (!moved || counterpart === -1) throw new Fault('fx_mismatch', 'cost_adjustment')
     differences.splice(counterpart, 1)
   }
-  const allowed = TWO_SIDED.includes(kind) && postings.some((posting) => posting.fx !== null)
+  const historicalForeign =
+    kind === 'refund' &&
+    intent?.type === 'refund' &&
+    intent.historicalPortion !== null &&
+    intent.historicalPortion.amount.unit !== bookUnit
+  const allowed = TWO_SIDED.includes(kind) && (postings.some((posting) => posting.fx !== null) || historicalForeign)
+  if (rounding.length > 0 && !postings.some(({ fx }) => fx?.base === 'CLF')) throw new Fault('fx_mismatch', 'rounding')
   if (differences.length > 0 && !allowed) throw new Fault('fx_mismatch', 'fx_difference')
 }
 
@@ -77,6 +93,6 @@ export function assertDraft(draft: JournalDraft, unitOf: UnitOf): JournalDraft {
   return draft
 }
 
-/** Invariantes del asiento. PostgreSQL las vuelve a comprobar con los mismos casos. */
-export const validateDraft = (draft: JournalDraft, unitOf: UnitOf): Result<JournalDraft> =>
+/** Solo estructura, unidades y suma: no comprueba el costo ni autoriza escrituras. Útil para leer casos históricos. */
+export const validateDraftStructure = (draft: JournalDraft, unitOf: UnitOf): Result<JournalDraft> =>
   attempt(() => assertDraft(draft, unitOf))

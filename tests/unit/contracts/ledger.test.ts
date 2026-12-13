@@ -7,7 +7,9 @@ import {
   money,
   OpenAccountSchema,
 } from '@/contracts'
+import { buildOperation } from '@/domain/ledger'
 import { ACCOUNTS, INVALID_DRAFTS, VALID_DRAFTS } from '../../cases/journal'
+import { contextOf, expectOk, single } from '../domain/support'
 
 const bookTotal = (draft: (typeof VALID_DRAFTS)[string]) =>
   draft.postings.reduce((sum, posting) => sum + BigInt(posting.bookAmount.minor), 0n)
@@ -27,7 +29,7 @@ describe('casos dorados', () => {
 
 describe('frontera de comandos', () => {
   const key = { source: 'manual', connectionId: null, reference: 'r-1' }
-  const draft = VALID_DRAFTS['compra con débito']
+  const draft = expectOk(buildOperation(single('expense', 'bank', 15990n), contextOf())).draft
 
   it('no acepta propietario, identificadores ni saldos del cliente', () => {
     const { request } = LEDGER_RPC.post_journal_entry
@@ -44,7 +46,24 @@ describe('frontera de comandos', () => {
     const zero = money('CLP', 0n)
     const refunded = { amount: zero, book: zero, otherBook: zero }
     const accepts = (kind: string, basis?: unknown) =>
-      request.safeParse({ idempotency: key, draft: { ...draft, kind }, basis }).success
+      request.safeParse({
+        idempotency: key,
+        draft: {
+          ...draft,
+          kind,
+          relatedEntryId: kind === 'refund' ? '00000000-0000-4000-8000-000000000099' : null,
+          intent:
+            kind === 'refund'
+              ? {
+                  ...draft.intent,
+                  type: 'refund',
+                  relatedEntryId: '00000000-0000-4000-8000-000000000099',
+                  historicalPortion: { amount: money('CLP', 1n), reference: 'Evidencia sintética' },
+                }
+              : draft.intent,
+        },
+        basis,
+      }).success
     expect(accepts('expense')).toBe(false)
     expect(accepts('expense', { positions: [position], refunded: null })).toBe(true)
     expect(accepts('expense', { positions: [position, position], refunded: null })).toBe(false)

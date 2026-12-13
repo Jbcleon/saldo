@@ -1,4 +1,13 @@
-import { type CalendarDate, type FxQuote, type Money, MoneySchema, UNITS, type UnitCode } from '@/contracts'
+import {
+  type AggregateMoney,
+  AggregateMoneySchema,
+  type CalendarDate,
+  type FxQuote,
+  type Money,
+  MoneySchema,
+  UNITS,
+  type UnitCode,
+} from '@/contracts'
 import { Fault } from '../fault'
 import { allocate, divideRounded } from './rounding'
 
@@ -13,6 +22,12 @@ export function moneyOf(unit: UnitCode, minor: bigint): Money {
   return parsed.data
 }
 
+export function aggregateOf(unit: UnitCode, minor: bigint): AggregateMoney {
+  const parsed = AggregateMoneySchema.safeParse({ unit, scale: UNITS[unit].scale, minor: minor.toString() })
+  if (!parsed.success) throw new Fault('out_of_range', 'aggregate')
+  return parsed.data
+}
+
 export const negate = (money: Money) => moneyOf(money.unit, -minorOf(money))
 
 const power = (exponent: number) => 10n ** BigInt(exponent)
@@ -24,6 +39,18 @@ export function convert(amount: Money, fx: FxQuote): Money {
   const num = minorOf(amount) * BigInt(integer + decimals) * power(UNITS[fx.quote].scale)
   const den = power(decimals.length) * power(amount.scale)
   return moneyOf(fx.quote, divideRounded(num, den))
+}
+
+/**
+ * Indica si `base` es la cantidad representable más cercana a `paid` con esa cotización y la regla de redondeo vigente.
+ * Es una comprobación exacta, sin tolerancia fija: la diferencia admisible resulta de las escalas y de la tasa. No
+ * invierte la tasa para registrar nada.
+ */
+export function isNearest(base: Money, paid: Money, fx: FxQuote): boolean {
+  if (fx.base !== base.unit || fx.quote !== paid.unit) throw new Fault('fx_mismatch', `${base.unit}/${paid.unit}`)
+  const [integer = '0', decimals = ''] = fx.rate.split('.')
+  const num = minorOf(paid) * power(decimals.length) * power(base.scale)
+  return divideRounded(num, BigInt(integer + decimals) * power(paid.scale)) === minorOf(base)
 }
 
 /**

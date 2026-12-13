@@ -1,5 +1,6 @@
 import { type AccountPosition, type Posting, PRODUCT_CLASS, type UnitCode } from '@/contracts'
-import { minorOf } from '../money/money'
+import { Fault } from '../fault'
+import { minorOf, moneyOf } from '../money/money'
 import { abs, divideRounded } from '../money/rounding'
 
 /**
@@ -14,6 +15,22 @@ export const addPosting = (position: Position, posting: Pick<Posting, 'amount' |
   quantity: position.quantity + minorOf(posting.amount),
   cost: position.cost + minorOf(posting.bookAmount),
 })
+
+/** Comprueba el estado final, después de todos los ajustes; los estados intermedios no son posiciones confirmadas. */
+export function assertPosition(position: Position, unit: UnitCode, bookUnit: UnitCode, known = true): Position {
+  moneyOf(unit, position.quantity)
+  moneyOf(bookUnit, position.cost)
+  if (unit === bookUnit && position.quantity !== position.cost) throw new Fault('invalid_input', 'same_unit_cost')
+  if (
+    known &&
+    (position.quantity === 0n
+      ? position.cost !== 0n
+      : position.cost !== 0n && position.quantity > 0n !== position.cost > 0n)
+  ) {
+    throw new Fault('invalid_input', 'cost_sign')
+  }
+  return position
+}
 
 const reduces = (position: Position, quantity: bigint) =>
   position.quantity !== 0n && quantity !== 0n && position.quantity > 0n !== quantity > 0n
@@ -39,6 +56,8 @@ export type AccountState = {
   readonly version: number
   /** `null` si el saldo de apertura es desconocido: el costo no se puede medir. */
   readonly position: Position | null
+  /** Suma registrada, incluso si falta la apertura. Necesaria para comprobar límites de las filas acumuladas. */
+  readonly recorded?: Position
 }
 
 export const accountStateOf = (account: AccountPosition): AccountState => ({
@@ -47,4 +66,5 @@ export const accountStateOf = (account: AccountPosition): AccountState => ({
   status: account.status,
   version: account.version,
   position: account.openingKnown ? { quantity: minorOf(account.quantity), cost: minorOf(account.cost) } : null,
+  recorded: { quantity: minorOf(account.quantity), cost: minorOf(account.cost) },
 })
