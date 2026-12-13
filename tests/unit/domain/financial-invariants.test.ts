@@ -381,9 +381,20 @@ it('el arrastre BCCh solo admite fines de semana y conserva fecha y advertencia'
   }
   expect(quoteApplicability(fx, '2026-01-18')).toBe('reference')
   expect(() => quoteApplicability(fx, '2026-01-19')).toThrow()
-  const value = expectOk(valuate({ quantity: 100n, cost: 850n }, 'USD', 'CLP', fx, '2026-01-18', [fx]))
-  expect(value.value).toMatchObject({ state: 'estimated', reasons: ['reference_quote'] })
-  expect(value.quote).toEqual({ quote: fx, role: 'reference' })
+  expect(() => quoteApplicability({ ...fx, quote: 'EUR' }, '2026-01-18')).toThrow()
+  for (const on of ['2026-01-17', '2026-01-18']) {
+    const value = expectOk(valuate({ quantity: 100n, cost: 850n }, 'USD', 'CLP', fx, on, [fx]))
+    const estimated = (minor: bigint) => ({
+      state: 'estimated',
+      value: money('CLP', minor),
+      reasons: ['reference_quote'],
+    })
+    expect(value.value).toEqual(estimated(900n))
+    expect(value.unrealized).toEqual(estimated(50n))
+    expect(value.fxUnrealized).toEqual(estimated(50n))
+    expect(value.ufUnrealized).toEqual({ state: 'known', value: money('CLP', 0n) })
+    expect(value.quote).toEqual({ quote: fx, role: 'reference' })
+  }
   expect(expectOk(valuate({ quantity: 100n, cost: 850n }, 'USD', 'CLP', fx, '2026-01-15', [fx]))).toMatchObject({
     value: { state: 'unknown' },
     quote: null,
@@ -460,6 +471,22 @@ it('la cotización declarada como oficial coincide en tasa, fecha y referencia c
   )
 })
 
+it('solo el dólar observado se arrastra al fin de semana, también al valorizar', () => {
+  const fx = {
+    ...quote('EUR', '1000'),
+    source: 'official' as const,
+    provider: 'bcch_fx' as const,
+    reference: 'Publicación sintética',
+    date: '2026-01-16',
+  }
+  const on = (date: string) => expectOk(valuate({ quantity: 100n, cost: 900n }, 'EUR', 'CLP', fx, date, [fx]))
+  expect(on('2026-01-16')).toMatchObject({ value: { state: 'known' }, quote: { role: 'current' } })
+  for (const date of ['2026-01-17', '2026-01-18']) {
+    const missing = { state: 'unknown', reasons: ['source_outdated'] }
+    expect(on(date)).toMatchObject({ value: missing, unrealized: missing, fxUnrealized: missing, quote: null })
+  }
+})
+
 it('una publicación del BCCh que no es de viernes no se arrastra', () => {
   const thursday = {
     ...quote('USD', '900'),
@@ -501,6 +528,21 @@ describe('redondeo de pagos en UF', () => {
         const scaled = BigInt(uf.replace('.', ''))
         expect(2n * (rounding < 0n ? -rounding : rounding) * 1_000_000n <= scaled + 1_000_000n).toBe(true)
         for (const other of [units - 1n, units + 1n]) expect(codeOf(pay(pesos, other, uf))).toBe('review_required')
+      }),
+      { numRuns: 1000 },
+    )
+  })
+
+  it('con cualquier valor de la UF, acepta solo la cantidad más cercana aunque otra coincida en pesos', () => {
+    const anyRate = fc
+      .integer({ min: 1, max: 2_000_000 })
+      .map((n) => `${Math.trunc(n / 100)}.${`${n % 100}`.padStart(2, '0')}`)
+    fc.assert(
+      fc.property(fc.bigInt({ min: 1n, max: 1_000n }), anyRate, (pesos, uf) => {
+        const units = nearest(pesos, uf)
+        for (const declared of [units - 1n, units, units + 1n].filter((n) => n > 0n)) {
+          expect(codeOf(pay(pesos, declared, uf))).toBe(declared === units ? 'ok' : 'review_required')
+        }
       }),
       { numRuns: 1000 },
     )

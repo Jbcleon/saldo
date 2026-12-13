@@ -290,16 +290,20 @@ function recordTransfer(entry: EntryBuilder, operation: Transfer, bookUnit: Unit
   const sent = from.unit === bookUnit ? out : minorOf(convert(amountOut, entry.quoteFor(from.unit)))
   const received = entry.move(toAccountId, minorOf(amountIn))
   if (charge > 0n) entry.system('fees', total - sent)
+  // En el pago en pesos de una deuda en UF, los UF deben ser los más cercanos a los pesos pagados, aunque ambos importes
+  // ya coincidan en pesos. Cualquier otra diferencia puede ser un interés, una comisión o un pago incompleto.
+  if (type === 'debt_payment' && from.unit === bookUnit && to.unit === 'CLF') {
+    if (!isNearest(amountIn, amountOut, entry.quoteFor('CLF'))) {
+      throw new Fault('review_required', 'uf_settlement_difference')
+    }
+    entry.rounding(sent - received)
+    return entry.build()
+  }
+  // Los demás traspasos entre pesos y UF exigen coincidencia exacta.
   if (
     ((from.unit === 'CLF' && to.unit === bookUnit) || (to.unit === 'CLF' && from.unit === bookUnit)) &&
     sent !== received
   ) {
-    // Solo el pago en pesos de una deuda en UF se resuelve, y solo si los UF son los más cercanos a los pesos pagados.
-    // Cualquier otra diferencia puede ser un interés, una comisión o un pago incompleto.
-    if (type === 'debt_payment' && to.unit === 'CLF' && isNearest(amountIn, amountOut, entry.quoteFor('CLF'))) {
-      entry.rounding(sent - received)
-      return entry.build()
-    }
     throw new Fault('review_required', 'uf_settlement_difference')
   }
   entry.difference(sent - received)

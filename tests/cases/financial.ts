@@ -153,9 +153,10 @@ const official: FxQuote = {
   provider: 'bcch_fx',
   reference: 'Dólar observado sintético',
 }
+const officialEuro: FxQuote = { ...official, base: 'EUR', rate: '1000', reference: 'Publicación EUR sintética' }
 const documented: FxQuote = { ...fx, rate: '905', reference: 'Comprobante sintético' }
-const spend = (fxQuotes: FxQuote[], occurredOn = '2026-01-15') => ({
-  ...single('expense', 'dollars', 10_000n, fxQuotes),
+const spend = (fxQuotes: FxQuote[], occurredOn = '2026-01-15', key: 'dollars' | 'euros' = 'dollars') => ({
+  ...single('expense', key, 10_000n, fxQuotes),
   occurredOn,
   postedOn: '2026-01-19',
 })
@@ -264,6 +265,14 @@ export const FINANCIAL_CASES: FinancialCase[] = [
   rejected('una liquidación en UF incompleta', 'review_required', payUf(1_000_000n, 256_408n), {
     mortgage: [-256_408n, -1_000_005n],
   }),
+  // 1 ÷ 5.000 = 0,0002 UF. Con 0,0001 UF la conversión también da 1 peso, pero no es la cantidad más cercana.
+  rejected(
+    'una cantidad de UF que no es la más cercana, aunque coincida en pesos',
+    'review_required',
+    payUf(1n, 1n, '5000'),
+    { mortgage: [-1n, -1n] },
+  ),
+  paid('la cantidad de UF más cercana con un valor bajo', payUf(1n, 2n, '5000'), { uf: 0n, rounding: 0n }),
   rejected('un interés incluido en el pago en UF', 'review_required', payUf(1_000_500n, 256_407n)),
   valued('la tasa efectiva documentada tiene prioridad sobre la oficial', spend([official, documented]), 90_500n),
   valued('la oficial tiene prioridad sobre una tasa sin documentar', spend([fx, official]), 91_000n),
@@ -276,6 +285,25 @@ export const FINANCIAL_CASES: FinancialCase[] = [
     'el dólar observado del viernes vale el domingo',
     spend([{ ...official, date: '2026-01-16' }], '2026-01-18'),
     91_000n,
+  ),
+  valued(
+    'una publicación oficial en euros vale en su fecha',
+    spend([{ ...officialEuro, date: '2026-01-16' }], '2026-01-16', 'euros'),
+    100_000n,
+  ),
+  ...(['2026-01-17', '2026-01-18'] as const).map((on) =>
+    rejected(
+      `una publicación en euros del viernes no vale el fin de semana: ${on}`,
+      'review_required',
+      spend([{ ...officialEuro, date: '2026-01-16' }], on, 'euros'),
+    ),
+  ),
+  ...(['operation', 'manual'] as const).map((source) =>
+    rejected(
+      `una tasa del viernes que no es oficial no vale el domingo: ${source}`,
+      'review_required',
+      spend([{ ...documented, source, date: '2026-01-16' }], '2026-01-18'),
+    ),
   ),
   rejected(
     'el dólar observado del viernes no vale el lunes',

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { CalendarDateSchema, FxQuoteSchema, RecordOperationSchema, ReverseEntryRequestSchema } from '@/contracts'
+import {
+  CalendarDateSchema,
+  FxQuoteSchema,
+  InstantSchema,
+  RecordOperationSchema,
+  ReverseEntryRequestSchema,
+} from '@/contracts'
 import { entryId, quote, single } from '../../cases/operations'
 
 describe('fecha civil', () => {
@@ -32,4 +38,17 @@ describe('fecha civil', () => {
     expect(year('2026').map((r) => r.success)).toEqual([true, true, true, true])
     expect(year('0000').map((r) => r.success)).toEqual([false, false, false, false])
   })
+})
+
+describe('instante UTC', () => {
+  it.each(['0001-01-01T00:00:00Z', '2026-01-15T12:30:00.123Z'])('acepta %s', (instant) => {
+    expect(InstantSchema.parse(instant)).toBe(instant)
+  })
+
+  it.each(['0000-01-01T00:00:00Z', '0000-12-31T23:59:59.999Z', '2026-01-15T00:00:00-03:00', '2026-01-15'])(
+    'rechaza %s',
+    (instant) => {
+      expect(InstantSchema.safeParse(instant).success).toBe(false)
+    },
+  )
 })
