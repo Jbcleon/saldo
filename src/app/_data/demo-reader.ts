@@ -98,7 +98,14 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
           netWorth: unknown,
           fxUnrealized: unknown,
           ufUnrealized: unknown,
-          month: { ...month, income: unknown, expense: unknown, fxRealized: unknown, ufRealized: unknown },
+          month: {
+            ...month,
+            income: unknown,
+            expense: unknown,
+            fxRealized: unknown,
+            ufRealized: unknown,
+            ufRounding: unknown,
+          },
           reviewCount: 0,
         })
       }
@@ -127,6 +134,7 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
           expense: known(-monthTotal((m) => m.kind === 'expense' || m.kind === 'refund')),
           fxRealized: known(0n),
           ufRealized: known(0n),
+          ufRounding: known(0n),
         },
         reviewCount: movements.filter((m) => m.status === 'needs_review').length,
       })

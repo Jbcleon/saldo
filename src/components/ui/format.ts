@@ -44,6 +44,7 @@ export const GAP_LABEL: Record<GapReason, string> = {
   fx_missing: 'falta un tipo de cambio',
   pending_review: 'hay movimientos por revisar',
   source_outdated: 'hay datos desactualizados',
+  reference_quote: 'se usa una cotización de referencia anterior',
   not_tracked: 'no se registra todavía',
 }
 

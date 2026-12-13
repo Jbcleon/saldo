@@ -52,6 +52,14 @@ export function MonthFlow({ month }: { month: Overview['month'] }) {
             </dd>
           </>
         )}
+        {isKnownZero(month.ufRounding) ? null : (
+          <>
+            <dt className="mt-3 text-ink-soft">Redondeo de pagos en UF</dt>
+            <dd className="mt-1">
+              <Measured value={month.ufRounding} />
+            </dd>
+          </>
+        )}
       </dl>
     </div>
   )
