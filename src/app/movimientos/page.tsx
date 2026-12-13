@@ -6,7 +6,7 @@ import { buttonStyles } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
 import { type MovementQuery, MovementQuerySchema } from '@/contracts'
-import { first, getReader, type SearchParams } from '../_data/reader'
+import { first, getMode, getReader, type SearchParams } from '../_data/reader'
 
 export const metadata: Metadata = { title: 'Movimientos' }
 
@@ -27,6 +27,7 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
   const params = await searchParams
   const reader = getReader(params)
   const query = parseQuery(params)
+  const local = getMode() === 'local'
   const [page, accounts] = await Promise.all([reader.movements(query), reader.accounts()])
 
   if (!page.ok || !accounts.ok) {
@@ -54,7 +55,13 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
       {query.status === 'needs_review' && page.value.items.length > 0 ? (
         <div className="pb-6">
           <Notice tone="warning" title="Estos movimientos necesitan tu revisión">
-            Todavía no se pueden confirmar ni corregir desde aquí. No cuentan en tus saldos.
+            {local ? (
+              <Link href="/revision" className="text-brand underline underline-offset-4">
+                Resolverlos en la cola de revisión
+              </Link>
+            ) : (
+              'Todavía no se pueden confirmar ni corregir desde aquí. No cuentan en tus saldos.'
+            )}
           </Notice>
         </div>
       ) : null}
@@ -72,7 +79,7 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
               ? '1 movimiento en esta página'
               : `${page.value.items.length} movimientos en esta página`}
           </p>
-          <MovementList items={page.value.items} compact />
+          <MovementList items={page.value.items} compact linked={local} />
         </>
       )}
 

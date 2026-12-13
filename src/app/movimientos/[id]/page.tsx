@@ -1,0 +1,217 @@
+import { randomUUID } from 'node:crypto'
+import type { Metadata } from 'next'
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { ActionForm } from '@/components/forms/action-form'
+import { AmountField, Field, Select } from '@/components/forms/fields'
+import { AccountOptions } from '@/components/forms/operation-form'
+import { formatFullDay } from '@/components/ui/format'
+import { Amount } from '@/components/ui/money'
+import { PageHeader, Section } from '@/components/ui/page-header'
+import { LoadError, Notice } from '@/components/ui/states'
+import { type AccountSummary, type Category, type EntryDetail, EntryIdSchema, type JournalEntry } from '@/contracts'
+import { movementOf } from '@/domain/ledger'
+import { getSession } from '../../_data/reader'
+import * as actions from '../../_forms/actions'
+import { todayInChile } from '../../_forms/parse'
+
+export const metadata: Metadata = { title: 'Movimiento' }
+
+const KIND_LABEL: Record<JournalEntry['kind'], string> = {
+  opening: 'Saldo inicial',
+  expense: 'Gasto',
+  income: 'Ingreso',
+  own_transfer: 'Transferencia propia',
+  debt_payment: 'Pago de deuda',
+  refund: 'Devolución',
+  reversal: 'Reversión',
+}
+
+const isClassifiable = (kind: JournalEntry['kind']) => kind === 'expense' || kind === 'income' || kind === 'refund'
+
+function Classification({ detail, categories }: { detail: EntryDetail; categories: Category[] }) {
+  const { entry, splits } = detail
+  const { amount } = movementOf(entry)
+  const names = new Map(categories.map((c) => [c.id, c.name]))
+  const label = (c: Category) => (c.parentId ? `${names.get(c.parentId)}, ${c.name}` : c.name)
+  const active = categories.filter((c) => !c.archived || splits.some((s) => s.categoryId === c.id))
+  if (active.length === 0) {
+    return (
+      <Notice title="Todavía no hay categorías">
+        <Link href="/configuracion/categorias" className="text-brand underline underline-offset-4">
+          Crear una categoría
+        </Link>
+      </Notice>
+    )
+  }
+  const rows = Math.min(Math.max(splits.length + 1, 3), 50)
+  return (
+    <ActionForm action={actions.classifyEntry} reference={randomUUID()} submitLabel="Guardar categoría">
+      <input type="hidden" name="entryId" value={entry.id} />
+      <p className="field-wide text-ink-soft text-sm">
+        Para dividir <Amount value={amount} />, escribe el importe de cada parte. Con una sola categoría puedes dejarlo
+        vacío.
+      </p>
+      {Array.from({ length: rows }, (_, i) => (
+        <fieldset key={splits[i]?.categoryId ?? `nueva-${i}`} className="split-row">
+          <legend className="sr-only">Parte {i + 1}</legend>
+          <Select label={`Categoría ${i + 1}`} name="categoryId" defaultValue={splits[i]?.categoryId ?? ''}>
+            <option value="">Ninguna</option>
+            {active.map((category) => (
+              <option key={category.id} value={category.id}>
+                {label(category)}
+              </option>
+            ))}
+          </Select>
+          <AmountField
+            label={`Importe ${i + 1}`}
+            name="splitAmount"
+            defaultValue={splits[i] ? editable(splits[i].amount) : ''}
+          />
+        </fieldset>
+      ))}
+    </ActionForm>
+  )
+}
+
+const editable = ({ minor, scale }: { minor: string; scale: number }) => {
+  const digits = minor.padStart(scale + 1, '0')
+  return scale ? `${digits.slice(0, -scale)},${digits.slice(-scale)}` : digits
+}
+
+function Refund({ entry, accounts }: { entry: JournalEntry; accounts: AccountSummary[] }) {
+  const { amount } = movementOf(entry)
+  return (
+    <ActionForm action={actions.createOperation} reference={randomUUID()} submitLabel="Registrar devolución">
+      <input type="hidden" name="type" value="refund" />
+      <input type="hidden" name="relatedEntryId" value={entry.id} />
+      <input type="hidden" name="portionUnit" value={amount.unit} />
+      <Select label="Cuenta que la recibe" name="accountId" required>
+        <AccountOptions accounts={accounts} />
+      </Select>
+      <AmountField label="Importe recibido" name="amount" required />
+      <Field label="Fecha" name="occurredOn" type="date" defaultValue={todayInChile()} required />
+      <Field
+        label="Descripción"
+        name="description"
+        maxLength={120}
+        defaultValue={`Devolución: ${entry.description}`.slice(0, 120)}
+        required
+      />
+      <AmountField
+        label={`Parte de la compra devuelta (${amount.unit === 'CLF' ? 'UF' : amount.unit})`}
+        name="portionAmount"
+        hint="Sin este dato queda en la cola de revisión."
+      />
+      <Field
+        label="Respaldo de esa parte"
+        name="portionReference"
+        maxLength={120}
+        hint="Por ejemplo, la nota de crédito."
+      />
+      {accounts.some((a) => a.unit !== 'CLP') ? (
+        <AmountField label="Tasa en pesos" name="rate" hint="Opcional. Solo si tienes la tasa real." />
+      ) : null}
+    </ActionForm>
+  )
+}
+
+export default async function EntryPage({ params }: { params: Promise<{ id: string }> }) {
+  const session = getSession()
+  const id = EntryIdSchema.safeParse((await params).id)
+  if (!session || !id.success) notFound()
+  const [detail, accounts, categories] = await Promise.all([
+    session.reader.entryDetail(id.data),
+    session.reader.accounts(),
+    session.categories.list(),
+  ])
+  if (!detail.ok && detail.error.code === 'not_found') notFound()
+  if (!detail.ok || !accounts.ok || !categories.ok) {
+    return (
+      <>
+        <PageHeader title="Movimiento" />
+        <LoadError />
+      </>
+    )
+  }
+  const { entry } = detail.value
+  const names = new Map<string, string>(accounts.value.map((a) => [a.id, a.name]))
+  const reversible = entry.reversedBy === null && entry.kind !== 'reversal'
+  return (
+    <>
+      <PageHeader title={entry.description} lead={`${KIND_LABEL[entry.kind]} del ${formatFullDay(entry.occurredOn)}`} />
+      <div className="stack">
+        <Section title="Detalle">
+          <dl className="facts">
+            {entry.postings.map((posting, i) =>
+              posting.account.kind === 'account' ? (
+                // biome-ignore lint/suspicious/noArrayIndexKey: las partidas de un asiento no cambian de orden.
+                <div key={i}>
+                  <dt>{names.get(posting.account.id) ?? 'Cuenta'}</dt>
+                  <dd className="text-lg">
+                    <Amount value={posting.amount} sign />
+                  </dd>
+                </div>
+              ) : null,
+            )}
+            <div>
+              <dt>Fecha contable</dt>
+              <dd>{formatFullDay(entry.postedOn)}</dd>
+            </div>
+          </dl>
+          {entry.reversedBy ? (
+            <p className="mt-4">
+              <Link href={`/movimientos/${entry.reversedBy}`} className="text-brand underline underline-offset-4">
+                Revertido: ver la reversión
+              </Link>
+            </p>
+          ) : null}
+          {entry.reverses ? (
+            <p className="mt-4">
+              <Link href={`/movimientos/${entry.reverses}`} className="text-brand underline underline-offset-4">
+                Ver el movimiento original
+              </Link>
+            </p>
+          ) : null}
+        </Section>
+        {isClassifiable(entry.kind) && reversible ? (
+          <Section title="Categoría">
+            <Classification detail={detail.value} categories={categories.value} />
+          </Section>
+        ) : null}
+        {entry.kind === 'expense' && reversible ? (
+          <Section title="Devolución">
+            <Refund entry={entry} accounts={accounts.value.filter((a) => a.status === 'open')} />
+          </Section>
+        ) : null}
+        {reversible ? (
+          <Section title="Revertir">
+            <p className="mb-4 max-w-prose text-ink-soft text-sm">
+              Se crea un movimiento contrario. El original no se borra.
+            </p>
+            <ActionForm
+              action={actions.reverseEntry}
+              reference={randomUUID()}
+              submitLabel="Revertir movimiento"
+              variant="secondary"
+            >
+              <input type="hidden" name="entryId" value={entry.id} />
+              <Field label="Motivo" name="reason" maxLength={120} required />
+              <Field
+                label="Fecha de la reversión"
+                name="reversedOn"
+                type="date"
+                defaultValue={todayInChile()}
+                required
+              />
+              <label className="check-row field-wide">
+                <input type="checkbox" name="confirm" required />
+                Confirmo que quiero revertirlo
+              </label>
+            </ActionForm>
+          </Section>
+        ) : null}
+      </div>
+    </>
+  )
+}

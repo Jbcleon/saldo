@@ -1,16 +1,19 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { AccountList, type Grouping, groupAccounts } from '@/components/accounts/account-list'
+import { buttonStyles } from '@/components/ui/button'
 import { cn } from '@/components/ui/cn'
 import { Measured } from '@/components/ui/money'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
 import { type AccountSummary, PRODUCT_CLASS } from '@/contracts'
-import { first, getReader, type SearchParams } from '../_data/reader'
+import { first, getMode, getReader, type SearchParams } from '../_data/reader'
 
 export const metadata: Metadata = { title: 'Cuentas y patrimonio' }
 
-function Side({ title, accounts, grouping }: { title: string; accounts: AccountSummary[]; grouping: Grouping }) {
+type SideProps = { title: string; accounts: AccountSummary[]; grouping: Grouping; detailed: boolean }
+
+function Side({ title, accounts, grouping, detailed }: SideProps) {
   if (accounts.length === 0) return null
   return (
     <Section title={title}>
@@ -18,7 +21,7 @@ function Side({ title, accounts, grouping }: { title: string; accounts: AccountS
         {groupAccounts(accounts, grouping).map(([name, group]) => (
           <div key={name}>
             <h3 className="text-ink-soft text-sm">{name}</h3>
-            <AccountList accounts={group} groupedBy={grouping} />
+            <AccountList accounts={group} groupedBy={grouping} detailed={detailed} />
           </div>
         ))}
       </div>
@@ -30,6 +33,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
   const params = await searchParams
   const grouping: Grouping = first(params.agrupar) === 'producto' ? 'producto' : 'institucion'
   const reader = getReader(params)
+  const local = getMode() === 'local'
   const [accounts, overview] = await Promise.all([reader.accounts(), reader.overview()])
 
   if (!accounts.ok || !overview.ok) {
@@ -68,12 +72,17 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
             ))}
           </nav>
         ) : null}
+        {local ? (
+          <Link href="/cuentas/nueva" className={buttonStyles({ variant: 'primary' })}>
+            Agregar cuenta
+          </Link>
+        ) : null}
       </PageHeader>
 
       {accounts.value.length === 0 ? (
         <Notice title="Todavía no tienes cuentas">
-          Cuando puedas agregar una, partirá desde su saldo inicial. Si no lo conoces, quedará como desconocido, no como
-          cero.
+          {local ? 'Agrega una: partirá' : 'Cuando puedas agregar una, partirá'} desde su saldo inicial. Si no lo
+          conoces, quedará como desconocido, no como cero.
         </Notice>
       ) : (
         <div className="space-y-10">
@@ -82,8 +91,13 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
             <Measured value={overview.value.netWorth} className="portfolio-amount" />
           </div>
           <div className="grid gap-10 lg:grid-cols-2">
-            <Side title="Lo que tienes" accounts={accounts.value.filter((a) => !isDebt(a))} grouping={grouping} />
-            <Side title="Lo que debes" accounts={accounts.value.filter(isDebt)} grouping={grouping} />
+            <Side
+              title="Lo que tienes"
+              accounts={accounts.value.filter((a) => !isDebt(a))}
+              grouping={grouping}
+              detailed={local}
+            />
+            <Side title="Lo que debes" accounts={accounts.value.filter(isDebt)} grouping={grouping} detailed={local} />
           </div>
         </div>
       )}

@@ -1,14 +1,66 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
+import { OPERATION_TYPES, OperationForm, type OperationKind } from '@/components/forms/operation-form'
+import { buttonStyles } from '@/components/ui/button'
+import { cn } from '@/components/ui/cn'
+import { PageHeader } from '@/components/ui/page-header'
+import { LoadError, Notice } from '@/components/ui/states'
 import { Unavailable } from '@/components/ui/unavailable'
+import { first, getSession, type SearchParams } from '../_data/reader'
+import * as actions from '../_forms/actions'
+import { todayInChile } from '../_forms/parse'
 
-export const metadata: Metadata = { title: 'Registrar o importar' }
+export const metadata: Metadata = { title: 'Registrar' }
 
-export default function RegisterPage() {
+export default async function RegisterPage({ searchParams }: { searchParams: SearchParams }) {
+  const session = getSession()
+  if (!session) {
+    return (
+      <Unavailable
+        title="Registrar o importar"
+        meanwhile="Todavía no se puede guardar nada. Esta demostración es de solo lectura."
+        planned={['Registrar un gasto, ingreso o transferencia.', 'Importar una cartola con vista previa.']}
+      />
+    )
+  }
+  const requested = first((await searchParams).tipo)
+  const kind: OperationKind = requested && requested in OPERATION_TYPES ? (requested as OperationKind) : 'gasto'
+  const accounts = await session.reader.accounts()
+  if (!accounts.ok) {
+    return (
+      <>
+        <PageHeader title="Registrar" />
+        <LoadError />
+      </>
+    )
+  }
+  const open = accounts.value.filter((account) => account.status === 'open')
   return (
-    <Unavailable
-      title="Registrar o importar"
-      meanwhile="Todavía no se puede guardar nada. Esta demostración es de solo lectura."
-      planned={['Registrar un gasto, ingreso o transferencia.', 'Importar una cartola con vista previa.']}
-    />
+    <>
+      <PageHeader title="Registrar" lead="Un movimiento a la vez. El motor calcula los saldos." />
+      {open.length === 0 ? (
+        <Notice title="Primero necesitas una cuenta">
+          <Link href="/cuentas/nueva" className={cn(buttonStyles({ variant: 'primary' }), 'mt-2')}>
+            Agregar cuenta
+          </Link>
+        </Notice>
+      ) : (
+        <>
+          <nav aria-label="Tipo de movimiento" className="choice-row">
+            {Object.entries(OPERATION_TYPES).map(([value, { label }]) => (
+              <Link
+                key={value}
+                href={`/registrar?tipo=${value}`}
+                aria-current={kind === value ? 'true' : undefined}
+                className={cn(buttonStyles(), kind === value && 'border-brand bg-tint text-brand')}
+              >
+                {label}
+              </Link>
+            ))}
+          </nav>
+          <OperationForm kind={kind} accounts={open} today={todayInChile()} action={actions.createOperation} />
+        </>
+      )}
+    </>
   )
 }
