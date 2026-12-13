@@ -29,6 +29,19 @@ let owners: Record<'ana' | 'beto', string>
 let bank: AccountId
 let entryId: EntryId
 let categoryId: CategoryId
+let card: AccountId
+let purchase: EntryId
+const cardTerms = () => ({
+  ...{ idempotency: manual(), accountId: card, effectiveFrom: '2026-01-01' },
+  ...{ creditLimit: money('CLP', 1_000_000n), closingDay: 20, dueDay: 5 },
+})
+const cardStatement = () => ({
+  ...{ idempotency: manual(), accountId: card, closingOn: '2026-01-20', dueOn: '2026-02-05' },
+  ...{ total: money('CLP', 1_000n), minimum: null },
+})
+const cardPlan = () => ({
+  ...{ idempotency: manual(), entryId: purchase, count: 3, interest: 'none' as const, firstClosingOn: '2026-02-20' },
+})
 
 const expense = (accountId: AccountId) => clpSingle('expense', accountId, 1_000n)
 
@@ -52,6 +65,11 @@ beforeAll(async () => {
   unwrap(await db.ledger(ANA).enqueue({ operation: expense(bank), reason: 'fx_missing' }))
   const dismissed = unwrap(await db.ledger(ANA).enqueue({ operation: expense(bank), reason: 'fx_missing' }))
   unwrap(await db.ledger(ANA).resolve({ action: 'dismiss', reviewId: dismissed.reviewId, note: null }))
+  card = await openAccount(db.ledger(ANA), 'credit_card', 'CLP')
+  purchase = unwrap(await post(db.ledger(ANA), expense(card))).entryId
+  unwrap(await db.ledger(ANA).cards.setTerms(cardTerms()))
+  unwrap(await db.ledger(ANA).cards.recordStatement(cardStatement()))
+  unwrap(await db.ledger(ANA).cards.setInstallmentPlan(cardPlan()))
   const unopened = await openAccount(db.ledger(ANA), 'cash', 'CLP', false)
   unwrap(await db.ledger(ANA).recordOpening({ idempotency: manual(), accountId: unopened, opening: null }))
   await db.admin.query(`insert into public.connections (owner_id, source, label) values ($1, 'file', 'Cartola')`, [
@@ -63,10 +81,13 @@ afterAll(() => db.drop())
 const OWNED = [
   'accounts',
   'audit_events',
+  'card_statements',
+  'card_terms',
   'categories',
   'classification_splits',
   'classifications',
   'connections',
+  'installment_plans',
   'journal_entries',
   'opening_declarations',
   'postings',
@@ -209,6 +230,11 @@ describe('comandos y consultas', () => {
     ).toEqual(notFound)
     expect(await beto.classify({ idempotency: manual(), entryId, splits: [] })).toEqual(notFound)
     expect(await beto.entryDetail(entryId)).toEqual(notFound)
+    expect(await beto.cards.basis({ accountId: card })).toEqual(notFound)
+    expect(await beto.cards.setTerms(cardTerms())).toEqual(notFound)
+    expect(await beto.cards.recordStatement(cardStatement())).toEqual(notFound)
+    expect(await beto.cards.setInstallmentPlan(cardPlan())).toEqual(notFound)
+    expect(unwrap(await beto.cards.basis({ accountId: null }))).toEqual([])
     expect(await beto.account(bank)).toEqual(notFound)
     const idempotency = manual()
     expect(await beto.recordOpening({ idempotency, accountId: bank, opening: null })).toEqual(notFound)
@@ -259,6 +285,10 @@ describe('comandos y consultas', () => {
         () => ledger.overviewBasis(),
         () => ledger.recordOpening({ idempotency: manual(), accountId: bank, opening: null }),
         () => ledger.closeAccount({ idempotency: manual(), accountId: bank, closedOn: '2026-12-01' }),
+        () => ledger.cards.basis({ accountId: null }),
+        () => ledger.cards.setTerms(cardTerms()),
+        () => ledger.cards.recordStatement(cardStatement()),
+        () => ledger.cards.setInstallmentPlan(cardPlan()),
         () => ledger.categories.list(),
         () => ledger.categories.create({ name: 'x', parentId: null }),
         () => ledger.categories.rename({ categoryId, name: 'x' }),

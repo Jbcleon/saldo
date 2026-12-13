@@ -62,11 +62,11 @@ export function openLocalSession(databaseUrl: string): SaldoSession {
     rpcOver(poolFor(requireLoopback('SALDO_DATABASE_URL', databaseUrl, ['postgresql:', 'postgres:']))),
   )
   return {
-    // `overview` es un cálculo de la aplicación sobre una sola lectura de la base.
     reader: { ...ledger, overview: () => readOverview(ledger) },
     ledger,
     reviews: ledger.reviews,
     categories: ledger.categories,
+    cards: ledger.cards,
   }
 }
 
