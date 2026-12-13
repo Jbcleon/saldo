@@ -26,7 +26,3 @@ export function parseRate(text: string): string | null {
   const rate = decimals ? `${whole}.${decimals}` : whole
   return /[1-9]/.test(rate) ? rate : null
 }
-
-/** Fecha civil de hoy en Chile. */
-export const todayInChile = (now = new Date()) =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(now)

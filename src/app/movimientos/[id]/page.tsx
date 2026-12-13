@@ -2,18 +2,25 @@ import { randomUUID } from 'node:crypto'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { civilDate } from '@/application/dates'
+import { entryOptions } from '@/application/entries'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field, Select } from '@/components/forms/fields'
-import { AccountOptions } from '@/components/forms/operation-form'
+import { AccountOptions, categoryLabel } from '@/components/forms/operation-form'
 import { formatFullDay } from '@/components/ui/format'
 import { Amount } from '@/components/ui/money'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
-import { type AccountSummary, type Category, type EntryDetail, EntryIdSchema, type JournalEntry } from '@/contracts'
-import { movementOf } from '@/domain/ledger'
+import {
+  type AccountSummary,
+  type Category,
+  type EntryDetail,
+  EntryIdSchema,
+  type JournalEntry,
+  type Money,
+} from '@/contracts'
 import { getSession } from '../../_data/reader'
 import * as actions from '../../_forms/actions'
-import { todayInChile } from '../../_forms/parse'
 
 export const metadata: Metadata = { title: 'Movimiento' }
 
@@ -27,13 +34,10 @@ const KIND_LABEL: Record<JournalEntry['kind'], string> = {
   reversal: 'Reversión',
 }
 
-const isClassifiable = (kind: JournalEntry['kind']) => kind === 'expense' || kind === 'income' || kind === 'refund'
+type Classifying = { detail: EntryDetail; categories: Category[]; amount: Money }
 
-function Classification({ detail, categories }: { detail: EntryDetail; categories: Category[] }) {
+function Classification({ detail, categories, amount }: Classifying) {
   const { entry, splits } = detail
-  const { amount } = movementOf(entry)
-  const names = new Map(categories.map((c) => [c.id, c.name]))
-  const label = (c: Category) => (c.parentId ? `${names.get(c.parentId)}, ${c.name}` : c.name)
   const active = categories.filter((c) => !c.archived || splits.some((s) => s.categoryId === c.id))
   if (active.length === 0) {
     return (
@@ -59,7 +63,7 @@ function Classification({ detail, categories }: { detail: EntryDetail; categorie
             <option value="">Ninguna</option>
             {active.map((category) => (
               <option key={category.id} value={category.id}>
-                {label(category)}
+                {categoryLabel(category, categories)}
               </option>
             ))}
           </Select>
@@ -79,18 +83,29 @@ const editable = ({ minor, scale }: { minor: string; scale: number }) => {
   return scale ? `${digits.slice(0, -scale)},${digits.slice(-scale)}` : digits
 }
 
-function Refund({ entry, accounts }: { entry: JournalEntry; accounts: AccountSummary[] }) {
-  const { amount } = movementOf(entry)
+type Refunding = { entry: JournalEntry; accounts: AccountSummary[]; amount: Money }
+
+function Refund({ entry, accounts, amount }: Refunding) {
   return (
     <ActionForm action={actions.createOperation} reference={randomUUID()} submitLabel="Registrar devolución">
       <input type="hidden" name="type" value="refund" />
       <input type="hidden" name="relatedEntryId" value={entry.id} />
       <input type="hidden" name="portionUnit" value={amount.unit} />
+      <p className="field-wide text-ink-soft text-sm">
+        Queda por devolver <Amount value={amount} />.
+      </p>
       <Select label="Cuenta que la recibe" name="accountId" required>
         <AccountOptions accounts={accounts} />
       </Select>
       <AmountField label="Importe recibido" name="amount" required />
-      <Field label="Fecha" name="occurredOn" type="date" defaultValue={todayInChile()} required />
+      <Field
+        label="Fecha"
+        name="occurredOn"
+        type="date"
+        defaultValue={civilDate(new Date())}
+        max={civilDate(new Date())}
+        required
+      />
       <Field
         label="Descripción"
         name="description"
@@ -136,7 +151,7 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
   }
   const { entry } = detail.value
   const names = new Map<string, string>(accounts.value.map((a) => [a.id, a.name]))
-  const reversible = entry.reversedBy === null && entry.kind !== 'reversal'
+  const { classifiable, refundable, reversible } = entryOptions(detail.value)
   return (
     <>
       <PageHeader title={entry.description} lead={`${KIND_LABEL[entry.kind]} del ${formatFullDay(entry.occurredOn)}`} />
@@ -174,14 +189,18 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
             </p>
           ) : null}
         </Section>
-        {isClassifiable(entry.kind) && reversible ? (
+        {classifiable && entry.reversedBy === null ? (
           <Section title="Categoría">
-            <Classification detail={detail.value} categories={categories.value} />
+            <Classification detail={detail.value} categories={categories.value} amount={classifiable} />
           </Section>
         ) : null}
-        {entry.kind === 'expense' && reversible ? (
+        {refundable ? (
           <Section title="Devolución">
-            <Refund entry={entry} accounts={accounts.value.filter((a) => a.status === 'open')} />
+            <Refund
+              entry={entry}
+              accounts={accounts.value.filter((account) => account.status === 'open')}
+              amount={refundable}
+            />
           </Section>
         ) : null}
         {reversible ? (
@@ -201,7 +220,8 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
                 label="Fecha de la reversión"
                 name="reversedOn"
                 type="date"
-                defaultValue={todayInChile()}
+                defaultValue={civilDate(new Date())}
+                max={civilDate(new Date())}
                 required
               />
               <label className="check-row field-wide">

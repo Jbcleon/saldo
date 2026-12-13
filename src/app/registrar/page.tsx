@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { civilDate } from '@/application/dates'
 import { OPERATION_TYPES, OperationForm, type OperationKind } from '@/components/forms/operation-form'
 import { buttonStyles } from '@/components/ui/button'
 import { cn } from '@/components/ui/cn'
@@ -8,7 +9,6 @@ import { LoadError, Notice } from '@/components/ui/states'
 import { Unavailable } from '@/components/ui/unavailable'
 import { first, getSession, type SearchParams } from '../_data/reader'
 import * as actions from '../_forms/actions'
-import { todayInChile } from '../_forms/parse'
 
 export const metadata: Metadata = { title: 'Registrar' }
 
@@ -25,8 +25,8 @@ export default async function RegisterPage({ searchParams }: { searchParams: Sea
   }
   const requested = first((await searchParams).tipo)
   const kind: OperationKind = requested && requested in OPERATION_TYPES ? (requested as OperationKind) : 'gasto'
-  const accounts = await session.reader.accounts()
-  if (!accounts.ok) {
+  const [accounts, categories] = await Promise.all([session.reader.accounts(), session.categories.list()])
+  if (!accounts.ok || !categories.ok) {
     return (
       <>
         <PageHeader title="Registrar" />
@@ -58,7 +58,13 @@ export default async function RegisterPage({ searchParams }: { searchParams: Sea
               </Link>
             ))}
           </nav>
-          <OperationForm kind={kind} accounts={open} today={todayInChile()} action={actions.createOperation} />
+          <OperationForm
+            kind={kind}
+            accounts={open}
+            categories={categories.value}
+            today={civilDate(new Date())}
+            action={actions.createOperation}
+          />
         </>
       )}
     </>

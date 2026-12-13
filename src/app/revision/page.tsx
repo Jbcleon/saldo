@@ -2,14 +2,14 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ActionForm } from '@/components/forms/action-form'
-import { Field } from '@/components/forms/fields'
+import { AmountField, Field } from '@/components/forms/fields'
 import { REVIEW_LABEL, REVIEW_TYPE_LABEL } from '@/components/forms/review-labels'
 import { buttonStyles } from '@/components/ui/button'
 import { formatFullDay } from '@/components/ui/format'
 import { Amount } from '@/components/ui/money'
 import { PageHeader } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
-import { type ReviewItem, ReviewQuerySchema, reviewReasonOf } from '@/contracts'
+import { type Money, type ReviewItem, ReviewQuerySchema, reviewReasonOf } from '@/contracts'
 import { first, getSession, type SearchParams } from '../_data/reader'
 import * as actions from '../_forms/actions'
 
@@ -17,12 +17,12 @@ export const metadata: Metadata = { title: 'Por revisar' }
 
 function Item({ item }: { item: ReviewItem }) {
   const { operation } = item
-  const amount = 'amountOut' in operation ? operation.amountOut : operation.amount
+  const amounts = 'amountOut' in operation ? [operation.amountOut, operation.amountIn] : [operation.amount]
   return (
     <li className="py-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 className="min-w-0 break-words font-medium">{operation.description}</h2>
-        <Amount value={amount} className="font-semibold text-lg" />
+        <Amount value={amounts[0] as Money} className="font-semibold text-lg" />
       </div>
       <p className="mt-1 text-ink-soft text-sm">
         {REVIEW_TYPE_LABEL[operation.type]} del {formatFullDay(operation.occurredOn)}, {item.accountName}
@@ -32,6 +32,9 @@ function Item({ item }: { item: ReviewItem }) {
       <div className="mt-3 flex flex-wrap items-start gap-x-8 gap-y-3">
         <ActionForm action={actions.confirmReview} submitLabel="Volver a intentar confirmarlo">
           <input type="hidden" name="reviewId" value={item.id} />
+          {amounts.some((value) => value.unit !== 'CLP') ? (
+            <AmountField label="Tasa en pesos" name="rate" hint="Opcional. Solo si tienes la tasa real." />
+          ) : null}
         </ActionForm>
         <details className="filter-disclosure mt-0 min-w-0">
           <summary>Descartar</summary>

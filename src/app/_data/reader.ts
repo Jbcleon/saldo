@@ -1,12 +1,5 @@
 import type { LedgerReader, SaldoSession } from '@/application/ports'
-import {
-  fail,
-  type OpenAccount,
-  type OpenedAccount,
-  type RecordOpening,
-  type ResolvedReview,
-  type Result,
-} from '@/contracts'
+import { fail } from '@/contracts'
 import { type Runtime, runtimeOf } from '@/infrastructure/runtime'
 import { demoReader, type Scenario } from './demo-reader'
 
@@ -18,20 +11,13 @@ const SCENARIOS: Scenario[] = ['normal', 'vacio', 'error', 'lento']
 
 export const getMode = (): Runtime['mode'] => runtimeOf(process.env).mode
 
-/** Lo que las acciones necesitan además de la sesión: los casos de uso que arman solicitudes con el motor. */
-export type LocalApp = SaldoSession & {
-  openAccount(command: OpenAccount): Promise<Result<OpenedAccount>>
-  recordOpening(command: RecordOpening): Promise<Result<OpenedAccount>>
-  confirmReview(reviewId: string): Promise<Result<ResolvedReview>>
-}
-
 const unavailable = async () => fail('unavailable')
 
 /**
  * Todavía no existe el adaptador de la sesión local. Hasta que se conecte, todo responde "no disponible":
  * el modo local nunca muestra ni recibe los datos de la demostración.
  */
-const disconnected: LocalApp = {
+const disconnected: SaldoSession = {
   reader: {
     accounts: unavailable,
     account: unavailable,
@@ -53,16 +39,13 @@ const disconnected: LocalApp = {
   },
   reviews: { enqueue: unavailable, resolve: unavailable, list: unavailable, get: unavailable },
   categories: { list: unavailable, create: unavailable, rename: unavailable, archive: unavailable },
-  openAccount: unavailable,
-  recordOpening: unavailable,
-  confirmReview: unavailable,
 }
 
 /**
  * Sesión con escritura. `null` en la demostración, que es de solo lectura.
  * Junto con `getReader`, es el único punto donde la interfaz obtiene datos.
  */
-export function getSession(): LocalApp | null {
+export function getSession(): SaldoSession | null {
   return getMode() === 'local' ? disconnected : null
 }
 

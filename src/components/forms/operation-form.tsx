@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { type AccountSummary, PRODUCT_CLASS } from '@/contracts'
+import { type AccountSummary, type Category, PRODUCT_CLASS } from '@/contracts'
 import { ActionForm } from './action-form'
 import { AmountField, Field, Select } from './fields'
 import type { FormState } from './state'
@@ -27,14 +27,21 @@ export function AccountOptions({ accounts }: { accounts: AccountSummary[] }) {
   )
 }
 
+export const categoryLabel = (category: Category, all: Category[]) => {
+  const parent = all.find((candidate) => candidate.id === category.parentId)
+  return parent ? `${parent.name}, ${category.name}` : category.name
+}
+
 export function OperationForm({
   kind,
   accounts,
+  categories,
   today,
   action,
 }: {
   kind: OperationKind
   accounts: AccountSummary[]
+  categories: Category[]
   today: string
   action: (previous: FormState, form: FormData) => Promise<FormState>
 }) {
@@ -63,11 +70,27 @@ export function OperationForm({
             <AccountOptions accounts={accounts} />
           </Select>
           <AmountField label="Importe" name="amount" required />
+          <Select label="Categoría" name="category" hint="Opcional.">
+            <option value="">Sin categoría</option>
+            {categories
+              .filter((category) => !category.archived)
+              .map((category) => (
+                <option key={category.id} value={category.id}>
+                  {categoryLabel(category, categories)}
+                </option>
+              ))}
+          </Select>
         </>
       )}
       <Field label="Descripción" name="description" maxLength={120} required />
-      <Field label="Fecha" name="occurredOn" type="date" defaultValue={today} required />
-      <Field label="Fecha contable" name="postedOn" type="date" hint="Opcional. Si la omites, es la misma fecha." />
+      <Field label="Fecha" name="occurredOn" type="date" defaultValue={today} max={today} required />
+      <Field
+        label="Fecha contable"
+        name="postedOn"
+        type="date"
+        max={today}
+        hint="Opcional. Si la omites, es la misma."
+      />
       {foreign ? (
         moves ? (
           <>
@@ -77,6 +100,12 @@ export function OperationForm({
               hint="Opcional. Solo si tienes la tasa real."
             />
             <AmountField label="Tasa de destino en pesos" name="rateTo" hint="Opcional. Solo si tienes la tasa real." />
+            <Field
+              label="Comprobante del cambio"
+              name="receipt"
+              maxLength={120}
+              hint="Opcional, entre pesos y otra moneda: fija la tasa con los dos importes."
+            />
           </>
         ) : (
           <AmountField label="Tasa en pesos" name="rate" hint="Opcional. Solo si tienes la tasa real." />

@@ -1,8 +1,19 @@
-import { recordOperation } from '@/application/record-operation'
+import {
+  closeAccount as closeAccountCase,
+  openAccount as openAccountCase,
+  recordOpening as recordOpeningCase,
+} from '@/application/accounts'
+import { classifyEntry as classifyEntryCase } from '@/application/classify-entry'
+import { entryOptions, reverseEntry as reverseEntryCase } from '@/application/entries'
+import type { SaldoSession } from '@/application/ports'
+import { withEffectiveRate } from '@/application/quotes'
+import { confirmReview as confirmReviewCase, recordMovement } from '@/application/record-operation'
+import { REVIEW_LABEL } from '@/components/forms/review-labels'
 import { ERROR_MESSAGE, type FormState } from '@/components/forms/state'
 import {
   type AccountId,
   ArchiveCategoryRequestSchema,
+  CategoryIdSchema,
   ClassifyEntryRequestSchema,
   CloseAccountRequestSchema,
   CreateCategoryRequestSchema,
@@ -11,15 +22,16 @@ import {
   type Money,
   OpenAccountSchema,
   RecordOpeningSchema,
+  type RecordOperation,
   RecordOperationSchema,
   RenameCategoryRequestSchema,
   type Result,
   ReverseEntryRequestSchema,
+  reviewReasonOf,
+  type SaldoError,
   UNIT_CODES,
   type UnitCode,
 } from '@/contracts'
-import { movementOf } from '@/domain/ledger'
-import type { LocalApp } from '../_data/reader'
 import { parseAmount, parseRate } from './parse'
 
 /** Error de un campo, detectado antes de llamar a la sesión. */
@@ -74,7 +86,23 @@ function parsed<T>(
 function outcome<T>(result: Result<T>, done: (value: T) => FormState): FormState {
   if (result.ok) return done(result.value)
   if (result.error.code === 'unavailable') return UNKNOWN
-  return { status: 'error', message: ERROR_MESSAGE[result.error.code] }
+  return { status: 'error', message: messageOf(result.error) }
+}
+
+const DETAIL_MESSAGE: Record<string, string> = {
+  future_date: 'Las fechas futuras no se registran: todavía no ocurrieron.',
+  before_entry: 'La reversión no puede ser anterior al movimiento.',
+  archived_category: 'Esa categoría está archivada.',
+}
+
+function messageOf({ code, detail }: SaldoError) {
+  if (code === 'review_required' && detail) {
+    return `Todavía no se puede confirmar. ${REVIEW_LABEL[reviewReasonOf(detail)]}`
+  }
+  if (code === 'fx_quote_missing') {
+    return 'Falta un tipo de cambio para esa fecha. Aporta la tasa o deja el saldo como desconocido.'
+  }
+  return (detail && DETAIL_MESSAGE[detail]) || ERROR_MESSAGE[code]
 }
 
 const UNKNOWN: FormState = {
@@ -83,10 +111,10 @@ const UNKNOWN: FormState = {
     'No sabemos si se guardó: el servicio de datos no respondió. Puedes reintentar con este mismo formulario sin duplicarlo.',
 }
 
-export type Handler = (app: LocalApp, form: FormData) => Promise<FormState>
+export type Handler = (app: SaldoSession, form: FormData) => Promise<FormState>
 
 /** Envoltura común: la demostración no escribe y un fallo inesperado es un resultado desconocido, nunca un éxito. */
-export async function submit(app: LocalApp | null, form: FormData, handler: Handler): Promise<FormState> {
+export async function submit(app: SaldoSession | null, form: FormData, handler: Handler): Promise<FormState> {
   if (!app) return { status: 'error', message: 'La demostración es de solo lectura.' }
   try {
     return await handler(app, form)
@@ -95,7 +123,7 @@ export async function submit(app: LocalApp | null, form: FormData, handler: Hand
   }
 }
 
-async function accountUnits(app: LocalApp) {
+async function accountUnits(app: SaldoSession) {
   const accounts = await app.reader.accounts()
   if (!accounts.ok) return null
   return (form: FormData, field: string): { id: AccountId; unit: UnitCode } => {
@@ -149,7 +177,7 @@ export const createOperation: Handler = async (app, form) => {
             amount: amount(
               form,
               'portionAmount',
-              parsed({ safeParse: (unit) => unitOf(unit) }, text(form, 'portionUnit')),
+              parsed({ safeParse: unitOf }, text(form, 'portionUnit')),
               'la porción devuelta',
             ),
             reference: required(form, 'portionReference', 'el respaldo de la porción devuelta'),
@@ -163,11 +191,23 @@ export const createOperation: Handler = async (app, form) => {
       ...(type === 'refund' ? { relatedEntryId: text(form, 'relatedEntryId'), historicalPortion: portion } : {}),
     }
   }
-  const result = await recordOperation(parsed(RecordOperationSchema, command), {
-    reader: app.reader,
-    ledger: app.ledger,
-    review: app.reviews,
-  })
+  let operation: RecordOperation = parsed(RecordOperationSchema, command)
+  // Con el comprobante, los dos importes del traspaso fijan la tasa real.
+  const receipt = text(form, 'receipt')
+  if (receipt) {
+    const effective = withEffectiveRate(operation, 'CLP', receipt)
+    if (!effective.ok) throw new Invalid('El comprobante solo aplica a traspasos entre pesos y otra moneda.')
+    operation = effective.value
+  }
+  const category = text(form, 'category')
+  const splits =
+    category && 'amount' in operation
+      ? [{ categoryId: parsed(CategoryIdSchema, category), amount: operation.amount }]
+      : []
+  const result = await recordMovement(
+    { operation, splits },
+    { reader: app.reader, ledger: app.ledger, review: app.reviews, categories: app.categories },
+  )
   return outcome(result, (value) =>
     value.state === 'needs_review'
       ? {
@@ -178,8 +218,12 @@ export const createOperation: Handler = async (app, form) => {
         }
       : {
           status: 'done',
-          message:
+          message: [
             value.posted.outcome === 'replayed' ? 'Ya estaba registrado; no se duplicó.' : 'Movimiento registrado.',
+            value.classification?.ok === false ? 'La categoría no se guardó: asígnala desde el movimiento.' : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
           href: `/movimientos/${value.posted.entryId}`,
           linkLabel: 'Ver el movimiento',
         },
@@ -208,7 +252,7 @@ export const openAccount: Handler = async (app, form) => {
     openingBalance: balance,
     fxQuotes: balance === null ? [] : quotes(form, 'rate', unit, openedOn),
   })
-  return outcome(await app.openAccount(command), (value) => ({
+  return outcome(await openAccountCase(command, { reader: app.reader, ledger: app.ledger }), (value) => ({
     status: 'done',
     message: value.outcome === 'replayed' ? 'La cuenta ya existía; no se duplicó.' : 'Cuenta creada.',
     href: `/cuentas/${value.accountId}`,
@@ -227,7 +271,10 @@ export const recordOpening: Handler = async (app, form) => {
     openingBalance: amount(form, 'openingBalance', account.unit, 'el saldo (0 si no tenía)', true),
     fxQuotes: quotes(form, 'rate', account.unit, openedOn),
   })
-  return outcome(await app.recordOpening(command), () => ({ status: 'done', message: 'Saldo inicial registrado.' }))
+  return outcome(await recordOpeningCase(command, { reader: app.reader, ledger: app.ledger }), () => ({
+    status: 'done',
+    message: 'Saldo inicial registrado.',
+  }))
 }
 
 export const closeAccount: Handler = async (app, form) => {
@@ -236,7 +283,10 @@ export const closeAccount: Handler = async (app, form) => {
     accountId: text(form, 'accountId'),
     closedOn: required(form, 'closedOn', 'la fecha de cierre'),
   })
-  return outcome(await app.ledger.closeAccount(command), () => ({ status: 'done', message: 'Cuenta cerrada.' }))
+  return outcome(await closeAccountCase(command, { ledger: app.ledger }), () => ({
+    status: 'done',
+    message: 'Cuenta cerrada.',
+  }))
 }
 
 export const reverseEntry: Handler = async (app, form) => {
@@ -247,7 +297,7 @@ export const reverseEntry: Handler = async (app, form) => {
     reversedOn: required(form, 'reversedOn', 'la fecha de la reversión'),
     reason: required(form, 'reason', 'el motivo'),
   })
-  return outcome(await app.ledger.reverse(command), (value) => ({
+  return outcome(await reverseEntryCase(command, { reader: app.reader, ledger: app.ledger }), (value) => ({
     status: 'done',
     message: 'Movimiento revertido. El original se conserva.',
     href: `/movimientos/${value.entryId}`,
@@ -259,7 +309,8 @@ export const reverseEntry: Handler = async (app, form) => {
 export const classifyEntry: Handler = async (app, form) => {
   const detail = await app.reader.entryDetail(parsed(ClassifyEntryRequestSchema.shape.entryId, text(form, 'entryId')))
   if (!detail.ok) return NO_READ
-  const total = movementOf(detail.value.entry).amount
+  const total = entryOptions(detail.value).classifiable
+  if (!total) throw new Invalid('Este movimiento no lleva categoría.')
   const categories = form.getAll('categoryId').map(String)
   const amounts = form.getAll('splitAmount').map((value) => String(value).trim())
   const rows = categories
@@ -277,7 +328,7 @@ export const classifyEntry: Handler = async (app, form) => {
     entryId: detail.value.entry.id,
     splits,
   })
-  return outcome(await app.ledger.classify(command), () => ({ status: 'done', message: 'Categoría guardada.' }))
+  return outcome(await classifyEntryCase(command, app), () => ({ status: 'done', message: 'Categoría guardada.' }))
 }
 
 export const createCategory: Handler = async (app, form) => {
@@ -313,9 +364,26 @@ export const dismissReview: Handler = async (app, form) => {
   return outcome(result, () => ({ status: 'done', message: 'Descartado. No cambió tus saldos.' }))
 }
 
-export const confirmReview: Handler = async (app, form) =>
-  outcome(await app.confirmReview(required(form, 'reviewId', 'la revisión')), (value) => ({
+/** Con una tasa aportada se confirma la misma operación, completada; la clave original no cambia. */
+export const confirmReview: Handler = async (app, form) => {
+  const reviewId = required(form, 'reviewId', 'la revisión')
+  let operation: RecordOperation | undefined
+  if (text(form, 'rate')) {
+    const review = await app.reviews.get(reviewId)
+    if (!review.ok) return NO_READ
+    const pending = review.value.operation
+    const amounts = 'amountOut' in pending ? [pending.amountOut, pending.amountIn] : [pending.amount]
+    const unit = amounts.find((value) => value.unit !== 'CLP')?.unit ?? 'CLP'
+    operation = { ...pending, fxQuotes: [...pending.fxQuotes, ...quotes(form, 'rate', unit, pending.occurredOn)] }
+  }
+  const result = await confirmReviewCase(operation ? { reviewId, operation } : { reviewId }, {
+    reader: app.reader,
+    reviews: app.reviews,
+  })
+  return outcome(result, (value) => ({
     status: 'done',
     message: 'Operación confirmada.',
-    ...(value.entryId ? { href: `/movimientos/${value.entryId}`, linkLabel: 'Ver el movimiento' } : {}),
+    href: `/movimientos/${value.entryId}`,
+    linkLabel: 'Ver el movimiento',
   }))
+}

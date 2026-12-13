@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { civilDate } from '@/application/dates'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field } from '@/components/forms/fields'
 import { buttonStyles } from '@/components/ui/button'
@@ -12,7 +13,6 @@ import { LoadError } from '@/components/ui/states'
 import { AccountIdSchema } from '@/contracts'
 import { getSession } from '../../_data/reader'
 import * as actions from '../../_forms/actions'
-import { todayInChile } from '../../_forms/parse'
 
 export const metadata: Metadata = { title: 'Cuenta' }
 
@@ -81,7 +81,14 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
               variant="secondary"
             >
               <input type="hidden" name="accountId" value={account.id} />
-              <Field label="Fecha de cierre" name="closedOn" type="date" defaultValue={todayInChile()} required />
+              <Field
+                label="Fecha de cierre"
+                name="closedOn"
+                type="date"
+                defaultValue={civilDate(new Date())}
+                max={civilDate(new Date())}
+                required
+              />
             </ActionForm>
           </Section>
         ) : null}

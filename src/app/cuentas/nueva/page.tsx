@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { civilDate } from '@/application/dates'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field, Select } from '@/components/forms/fields'
 import { PRODUCT_LABEL } from '@/components/ui/format'
@@ -8,7 +9,6 @@ import { PageHeader } from '@/components/ui/page-header'
 import { PRODUCT_KINDS, UNIT_CODES } from '@/contracts'
 import { getSession } from '../../_data/reader'
 import * as actions from '../../_forms/actions'
-import { todayInChile } from '../../_forms/parse'
 
 export const metadata: Metadata = { title: 'Agregar cuenta' }
 
@@ -43,7 +43,14 @@ export default function NewAccountPage() {
           name="openingBalance"
           hint="Lo que tienes o lo que debes. Cero es válido. Se ignora si no lo conoces."
         />
-        <Field label="A la fecha" name="openedOn" type="date" defaultValue={todayInChile()} required />
+        <Field
+          label="A la fecha"
+          name="openedOn"
+          type="date"
+          defaultValue={civilDate(new Date())}
+          max={civilDate(new Date())}
+          required
+        />
         <AmountField
           label="Tasa en pesos"
           name="rate"
