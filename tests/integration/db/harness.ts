@@ -4,6 +4,7 @@ import { Client, DatabaseError } from 'pg'
 import { vi } from 'vitest'
 import {
   type AccountId,
+  type CategoryId,
   type EntryId,
   type FxQuote,
   type Money,
@@ -165,6 +166,9 @@ export async function openAccount(ledger: Ledger, productKind: ProductKind, unit
   })
   return unwrap(opened).accountId
 }
+
+export const createCategory = async (ledger: Ledger, name: string, parentId: CategoryId | null = null) =>
+  unwrap(await ledger.categories.create({ name, parentId })).id
 
 /** Los casos compartidos usan identificadores fijos. Cada uno se reemplaza por el de una fila real. */
 export function translator() {

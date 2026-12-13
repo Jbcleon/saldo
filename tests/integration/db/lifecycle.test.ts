@@ -1,0 +1,288 @@
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import {
+  type AccountId,
+  type EntryId,
+  type JournalDraft,
+  type Money,
+  money,
+  type ProductKind,
+  type RecordOpeningRequest,
+  type UnitCode,
+} from '@/contracts'
+import { buildOpening } from '@/domain/ledger'
+import {
+  asSession,
+  clpSingle,
+  createDatabase,
+  DAY,
+  manual,
+  openAccount,
+  post,
+  quote,
+  single,
+  type TestDatabase,
+  transfer,
+  UF,
+  unwrap,
+  user,
+} from './harness'
+
+let db: TestDatabase
+let ledger: ReturnType<TestDatabase['ledger']>
+let subject: string
+beforeAll(async () => {
+  db = await createDatabase()
+  await db.publish(UF)
+})
+beforeEach(async () => {
+  subject = randomUUID()
+  await db.provision(subject)
+  ledger = db.ledger(user(subject))
+})
+// Al terminar se recalcula toda la historia: cada apertura y cierre aceptado tiene que poder restaurarse.
+afterAll(() => db.drop())
+
+const code = (value: string) => ({ ok: false, error: { code: value } })
+const RATES: Partial<Record<UnitCode, typeof UF>> = { USD: quote('USD', '950'), CLF: UF }
+const usd = (minor: bigint) => money('USD', minor)
+const clp = (minor: bigint) => money('CLP', minor)
+
+/** Cuenta sin apertura conocida, abierta el día que tiene cotizaciones. */
+async function unopened(productKind: ProductKind, unit: UnitCode): Promise<AccountId> {
+  const account = { name: `${productKind} ${unit}`, institution: null, productKind, unit, openedOn: DAY }
+  const opened = await ledger.openAccount({ idempotency: manual(), account, opening: null, openingKnown: false })
+  return unwrap(opened).accountId
+}
+
+/** El asiento lo construye el motor: la apertura posterior es la misma, con la partida en la cuenta ya creada. */
+function openingOf(accountId: AccountId, productKind: ProductKind, balance: Money): RecordOpeningRequest {
+  const rate = RATES[balance.unit]
+  const built = unwrap(
+    buildOpening(
+      {
+        idempotency: manual(),
+        name: 'x',
+        institution: null,
+        productKind,
+        unit: balance.unit,
+        openedOn: DAY,
+        openingBalance: balance,
+        fxQuotes: rate === undefined ? [] : [rate],
+      },
+      'CLP',
+      [UF],
+    ),
+  )
+  const postings = built.opening?.postings.map((posting) =>
+    posting.account.kind === 'opening' ? { ...posting, account: { kind: 'account' as const, id: accountId } } : posting,
+  )
+  return {
+    idempotency: built.idempotency,
+    accountId,
+    opening: postings ? ({ ...built.opening, postings } as JournalDraft) : null,
+  }
+}
+const detail = async (id: AccountId) => unwrap(await ledger.account(id))
+const count = async (table: string) =>
+  (await asSession(db.api, user(subject), () => db.api.query(`select count(*)::int as n from public.${table}`))).rows[0]
+    .n
+
+describe('apertura posterior', () => {
+  it.each<[ProductKind, Money, bigint]>([
+    ['checking', clp(150_000n), 150_000n],
+    ['credit_card', clp(80_000n), -80_000n],
+    ['savings', usd(10_050n), 95_475n],
+    ['mortgage', money('CLF', 12_345_678n), -49_382_712n],
+  ])('%s %o: escribe un asiento y la cuenta pasa a conocida', async (kind, balance, cost) => {
+    const id = await unopened(kind, balance.unit)
+    expect((await detail(id)).openingKnown).toBe(false)
+    const request = openingOf(id, kind, balance)
+    const created = unwrap(await ledger.recordOpening(request))
+    expect(created).toMatchObject({ outcome: 'created', accountId: id })
+    expect(await detail(id)).toMatchObject({
+      openingKnown: true,
+      account: { balance: { state: 'known', value: balance }, lastPostedOn: DAY },
+    })
+    const basis = unwrap(await ledger.operationBasis({ accountIds: [id], quotesOn: DAY, relatedEntryId: null }))
+    expect(basis.accounts[0]).toMatchObject({ version: 1, openingKnown: true, cost: clp(cost) })
+    expect(unwrap(await ledger.entry(created.openingEntryId as EntryId))).toMatchObject(request.opening ?? {})
+
+    expect(unwrap(await ledger.recordOpening(request))).toEqual({ ...created, outcome: 'replayed' })
+    expect(await ledger.recordOpening({ ...request, opening: null })).toEqual(code('idempotency_conflict'))
+    expect(await ledger.recordOpening({ ...request, idempotency: manual() })).toEqual(code('already_opened'))
+    expect(await count('journal_entries')).toBe(1)
+  })
+
+  it('cero es una respuesta: no genera asiento, pero queda registrada y la cuenta pasa a conocida', async () => {
+    const id = await unopened('checking', 'CLP')
+    unwrap(await post(ledger, clpSingle('income', id, 500n)))
+    const request = { idempotency: manual(), accountId: id, opening: null }
+    expect(unwrap(await ledger.recordOpening(request))).toEqual({
+      outcome: 'created',
+      accountId: id,
+      openingEntryId: null,
+    })
+    expect(unwrap(await ledger.recordOpening(request)).outcome).toBe('replayed')
+    expect(await detail(id)).toMatchObject({ openingKnown: true, account: { balance: { value: clp(500n) } } })
+    expect([await count('journal_entries'), await count('opening_declarations')]).toEqual([1, 1])
+    expect(await ledger.recordOpening({ ...request, idempotency: manual() })).toEqual(code('already_opened'))
+  })
+
+  it('en pesos suma a lo ya registrado y rechaza un saldo fuera de rango', async () => {
+    const id = await unopened('checking', 'CLP')
+    unwrap(await post(ledger, clpSingle('expense', id, 300n)))
+    unwrap(await ledger.recordOpening(openingOf(id, 'checking', clp(1_000n))))
+    expect((await detail(id)).account.balance).toEqual({ state: 'known', value: clp(700n) })
+
+    const full = await unopened('checking', 'CLP')
+    const limit = 2n ** 63n - 1n
+    unwrap(await post(ledger, clpSingle('income', full, limit)))
+    expect(await ledger.recordOpening(openingOf(full, 'checking', clp(1n)))).toEqual(code('out_of_range'))
+    expect((await detail(full)).openingKnown).toBe(false)
+  })
+
+  it('en otra unidad con movimientos va a revisión: el costo de lo que ya salió no se reconstruye', async () => {
+    const id = await unopened('savings', 'USD')
+    const move = (type: 'income' | 'expense', rate: string) =>
+      post(ledger, single(type, id, usd(1_000n), [quote('USD', rate)]))
+    unwrap(await move('income', '950'))
+    for (const opening of [openingOf(id, 'savings', usd(100n)), openingOf(id, 'savings', usd(0n))])
+      expect(await ledger.recordOpening(opening)).toEqual(code('review_required'))
+    // Cantidad cero con costo pendiente tampoco alcanza; cuando ambos vuelven a cero, sí.
+    const { entryId } = unwrap(await move('expense', '900'))
+    expect(await ledger.recordOpening(openingOf(id, 'savings', usd(100n)))).toEqual(code('review_required'))
+    unwrap(await ledger.reverse({ idempotency: manual(), entryId, reversedOn: DAY, reason: 'Tasa errada' }))
+    unwrap(await move('expense', '950'))
+    unwrap(await ledger.recordOpening(openingOf(id, 'savings', usd(100n))))
+    expect((await detail(id)).account.balance).toEqual({ state: 'known', value: usd(100n) })
+  })
+
+  it('una apertura revertida se puede registrar de nuevo, también como cero', async () => {
+    const id = await unopened('savings', 'USD')
+    const open = async (balance: Money) => unwrap(await ledger.recordOpening(openingOf(id, 'savings', balance)))
+    for (const amount of [700n, 800n]) {
+      const entryId = (await open(usd(amount))).openingEntryId as EntryId
+      unwrap(await ledger.reverse({ idempotency: manual(), entryId, reversedOn: DAY, reason: 'Mal digitado' }))
+      expect((await detail(id)).openingKnown).toBe(false)
+    }
+    await open(usd(0n))
+    expect(await detail(id)).toMatchObject({ openingKnown: true, account: { balance: { value: usd(0n) } } })
+  })
+
+  it('lo anterior a la declaración conserva su cobertura desconocida y lo posterior mide la diferencia', async () => {
+    const bank = await openAccount(ledger, 'checking', 'CLP')
+    const id = await unopened('savings', 'USD')
+    const buy = (rate: string, paid: bigint) =>
+      post(ledger, transfer('own_transfer', [bank, clp(paid)], [id, usd(1_000n)], [quote('USD', rate)]))
+    const sell = (rate: string, got: bigint) =>
+      post(ledger, transfer('own_transfer', [id, usd(1_000n)], [bank, clp(got)], [quote('USD', rate)]))
+    const entry = async (result: Awaited<ReturnType<typeof post>>) => unwrap(await ledger.entry(unwrap(result).entryId))
+    expect((await entry(await buy('900', 9_000n))).unmeasuredFx).toEqual([id])
+    expect((await entry(await sell('900', 9_000n))).unmeasuredFx).toEqual([id])
+    unwrap(await ledger.recordOpening({ idempotency: manual(), accountId: id, opening: null }))
+    expect((await entry(await buy('900', 9_000n))).unmeasuredFx).toEqual([])
+    expect((await entry(await sell('950', 9_500n))).postings.at(-1)).toMatchObject({
+      account: { role: 'fx_gain' },
+      bookAmount: clp(-500n),
+    })
+  })
+
+  it('solo acepta el asiento que corresponde a la cuenta y a su fecha', async () => {
+    const id = await unopened('savings', 'USD')
+    const request = openingOf(id, 'savings', usd(700n))
+    const opening = request.opening as JournalDraft
+    const [balance, equity] = opening.postings
+    if (balance === undefined || equity === undefined) throw new Error('faltan partidas')
+    const other = await unopened('savings', 'USD')
+    const wrong = [
+      { ...opening, occurredOn: '2026-01-16' },
+      { ...opening, description: 'Otra cosa' },
+      { ...opening, postings: [{ ...balance, account: { kind: 'opening' } }, equity] },
+      { ...opening, postings: [{ ...balance, account: { kind: 'account', id: other } }, equity] },
+      { ...opening, postings: [balance, { ...equity, account: { kind: 'system', role: 'income' } }] },
+      { ...opening, postings: [{ ...balance, bookAmount: clp(1n) }, equity] },
+      { ...opening, postings: [{ ...balance, amount: usd(0n) }, equity] },
+      {},
+      [],
+      'x',
+    ]
+    for (const draft of wrong) {
+      const { error } = await db.rpc(user(subject)).rpc('record_opening', { request: { ...request, opening: draft } })
+      expect(error?.message).toBe('invalid_input')
+    }
+    expect(await count('journal_entries')).toBe(0)
+    const missing = randomUUID() as AccountId
+    expect(await ledger.recordOpening({ ...request, accountId: missing })).toEqual(code('not_found'))
+  })
+})
+
+describe('cierre', () => {
+  const close = (accountId: AccountId, closedOn = '2026-03-01', idempotency = manual()) =>
+    ledger.closeAccount({ idempotency, accountId, closedOn })
+
+  it('cierra una cuenta en cero sin escribir asientos y solo una vez', async () => {
+    const id = await openAccount(ledger, 'checking', 'CLP')
+    const key = manual()
+    expect(unwrap(await close(id, '2026-03-01', key))).toEqual({ outcome: 'created', accountId: id })
+    expect(unwrap(await close(id, '2026-03-01', key)).outcome).toBe('replayed')
+    expect(await close(id, '2026-03-02', key)).toEqual(code('idempotency_conflict'))
+    expect(await close(id)).toEqual(code('account_closed'))
+    expect(await detail(id)).toMatchObject({ closedOn: '2026-03-01', account: { status: 'closed' } })
+    expect(await count('journal_entries')).toBe(0)
+  })
+
+  it('exige saldo conocido y cero, en cantidad y en costo', async () => {
+    expect(await close(await openAccount(ledger, 'checking', 'CLP', false))).toEqual(code('balance_unknown'))
+    const bank = await openAccount(ledger, 'checking', 'CLP')
+    const { entryId } = unwrap(await post(ledger, clpSingle('income', bank, 1n)))
+    expect(await close(bank)).toEqual(code('balance_not_zero'))
+    unwrap(await ledger.reverse({ idempotency: manual(), entryId, reversedOn: '2026-02-10', reason: 'Error' }))
+    unwrap(await close(bank))
+
+    // Dólares traspasados sin costo: la cantidad vuelve a cero junto con el costo.
+    const dollars = await openAccount(ledger, 'savings', 'USD')
+    const move = (type: 'income' | 'expense', rate: string) =>
+      post(ledger, single(type, dollars, usd(1_000n), [quote('USD', rate)]))
+    unwrap(await move('income', '950'))
+    expect(await close(dollars)).toEqual(code('balance_not_zero'))
+    unwrap(await move('expense', '900'))
+    unwrap(await close(dollars))
+  })
+
+  it('una cantidad cero con costo pendiente no se puede cerrar', async () => {
+    const id = await unopened('savings', 'USD')
+    const { entryId } = unwrap(await post(ledger, single('income', id, usd(1_000n), [quote('USD', '950')])))
+    const spent = unwrap(await post(ledger, single('expense', id, usd(1_000n), [quote('USD', '900')]))).entryId
+    expect(await close(id)).toEqual(code('balance_unknown'))
+    for (const target of [spent, entryId])
+      unwrap(await ledger.reverse({ idempotency: manual(), entryId: target, reversedOn: DAY, reason: 'Error' }))
+    unwrap(await ledger.recordOpening({ idempotency: manual(), accountId: id, opening: null }))
+    unwrap(await close(id))
+  })
+
+  it('la fecha no puede ser anterior a la apertura ni al último movimiento', async () => {
+    const id = await openAccount(ledger, 'checking', 'CLP')
+    expect(await close(id, '2025-12-31')).toEqual(code('invalid_input'))
+    unwrap(await post(ledger, clpSingle('income', id, 10n)))
+    unwrap(await post(ledger, clpSingle('expense', id, 10n)))
+    // El hecho fue el 15 y se contabilizó el 16.
+    expect(await close(id, '2026-01-15')).toEqual(code('invalid_input'))
+    unwrap(await close(id, '2026-01-16'))
+  })
+
+  it('cerrada, no admite apertura, movimientos ni reversiones', async () => {
+    const id = await openAccount(ledger, 'checking', 'CLP')
+    const { entryId } = unwrap(await post(ledger, clpSingle('income', id, 10n)))
+    unwrap(await post(ledger, clpSingle('expense', id, 10n)))
+    unwrap(await close(id))
+    const closed = code('account_closed')
+    expect(await ledger.recordOpening({ idempotency: manual(), accountId: id, opening: null })).toEqual(closed)
+    expect(await ledger.reverse({ idempotency: manual(), entryId, reversedOn: '2026-03-02', reason: 'x' })).toEqual(
+      closed,
+    )
+    const bank = await openAccount(ledger, 'checking', 'CLP')
+    expect(await post(ledger, transfer('own_transfer', [bank, clp(1n)], [id, clp(1n)]))).toMatchObject({ ok: false })
+    expect(unwrap(await ledger.accounts()).find((account) => account.id === id)?.status).toBe('closed')
+  })
+})

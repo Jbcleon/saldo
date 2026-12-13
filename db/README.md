@@ -10,12 +10,18 @@
 | `commands` | Escritura: registrar, abrir, revertir, clasificar y enviar a revisión |
 | `queries` | Lectura: cuentas, asientos, movimientos y saldos para el dominio |
 | `verification` | `private.verify_ledger()`, recálculo de toda la historia |
+| `lifecycle` | Apertura declarada después de crear la cuenta y cierre |
+| `reviews_and_categories` | Confirmar o descartar revisiones, su lectura, y categorías |
+| `reads` | Detalle de cuenta y asiento, cotizaciones de una fecha y base del resumen |
+| `verification` (segunda) | Reemplaza la anterior: agrega aperturas posteriores y cierres |
 
 ## Cómo se registra una operación
 
 1. El cliente lee los saldos con `operation_basis`, construye el asiento con el motor y lo envía con su intención.
 2. La RPC bloquea al propietario, comprueba que los saldos leídos sigan vigentes y reconstruye el asiento desde la intención. Si no es idéntico al recibido, lo rechaza: las partidas del cliente nunca se toman como ciertas.
 3. La huella de idempotencia cubre la intención, las fechas y la descripción. Un reintento devuelve el mismo resultado aunque los saldos hayan cambiado.
+
+Una cuenta creada sin conocer su saldo se completa con `record_opening`. Un saldo inicial cero no genera asiento: queda en `opening_declarations`, con el número del asiento desde el que vale, y no se puede revertir. `close_account` exige saldo conocido y cero, y es definitivo. `resolve_review` confirma con las mismas reglas de `post_journal_entry` o descarta sin tocar el ledger.
 
 `recorded_entry` responde si una clave ya se registró. `enqueue_review` guarda, sin asiento, la operación que el motor no puede resolver. `tests/integration/db/engine.test.ts` compara ambos motores en secuencias aleatorias; `SALDO_ENGINE_RUNS` cambia cuántas.
 
@@ -37,11 +43,21 @@ La UF exige el valor del día. El dólar observado (USD/CLP) del viernes vale s�
 | Rol | Puede |
 |---|---|
 | `anon`, `service_role` | Nada |
-| `authenticated` | Leer lo propio, leer las publicaciones oficiales, ejecutar las diez RPC y crear, renombrar o archivar sus categorías |
-| `saldo_ledger` | Leer y agregar filas del propietario de la sesión. No inicia sesión, no modifica y no borra |
+| `authenticated` | Leer lo propio, leer las publicaciones oficiales y ejecutar las RPC. Ninguna escritura directa |
+| `saldo_ledger` | Leer y agregar filas del propietario de la sesión, poner la fecha de cierre de una cuenta y renombrar o archivar categorías. No inicia sesión, no modifica nada más y no borra |
 | Administrador | Aplicar migraciones, cargar publicaciones oficiales, crear propietarios, volver a vincularlos, respaldar y restaurar |
 
-Las RPC de `public` son `security invoker`. Los cinco comandos llaman a una función de `private` que corre como `saldo_ledger`. La matriz completa está en `tests/integration/db/permissions.test.ts` y falla ante cualquier permiso no declarado.
+Las RPC de `public` son `security invoker`. Los comandos llaman a una función de `private` que corre como `saldo_ledger`. La matriz completa está en `tests/integration/db/permissions.test.ts` y falla ante cualquier permiso no declarado.
+
+## Base local
+
+`pnpm db:local` crea el contenedor `saldo-local`, aplica lo pendiente y carga datos sintéticos: publicaciones de UF y dólar, categorías y cuentas. Se puede repetir sin duplicar ni deshacer cambios. Para usar una base aparte en otro worktree, la misma variable sirve para el script y para la aplicación:
+
+```bash
+SALDO_DATABASE_URL=postgresql://saldo_api@127.0.0.1:55441/saldo_local pnpm db:local
+```
+
+La aplicación se conecta con `src/infrastructure/local/session.ts`: entra como `saldo_api`, sin privilegios, y cada llamada es una transacción con el rol `authenticated` y la identidad sintética.
 
 ## Pruebas
 

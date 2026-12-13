@@ -1,5 +1,5 @@
 import type { LedgerReader, SaldoSession } from '@/application/ports'
-import { fail } from '@/contracts'
+import { openLocalSession } from '@/infrastructure/local/session'
 import { type Runtime, runtimeOf } from '@/infrastructure/runtime'
 import { demoReader, type Scenario } from './demo-reader'
 
@@ -11,43 +11,13 @@ const SCENARIOS: Scenario[] = ['normal', 'vacio', 'error', 'lento']
 
 export const getMode = (): Runtime['mode'] => runtimeOf(process.env).mode
 
-const unavailable = async () => fail('unavailable')
-
-/**
- * Todavía no existe el adaptador de la sesión local. Hasta que se conecte, todo responde "no disponible":
- * el modo local nunca muestra ni recibe los datos de la demostración.
- */
-const disconnected: SaldoSession = {
-  reader: {
-    accounts: unavailable,
-    account: unavailable,
-    entry: unavailable,
-    entryDetail: unavailable,
-    operationBasis: unavailable,
-    quoteBasis: unavailable,
-    recorded: unavailable,
-    movements: unavailable,
-    overview: unavailable,
-  },
-  ledger: {
-    post: unavailable,
-    reverse: unavailable,
-    classify: unavailable,
-    openAccount: unavailable,
-    recordOpening: unavailable,
-    closeAccount: unavailable,
-  },
-  reviews: { enqueue: unavailable, resolve: unavailable, list: unavailable, get: unavailable },
-  cards: { basis: unavailable, setTerms: unavailable, recordStatement: unavailable, setInstallmentPlan: unavailable },
-  categories: { list: unavailable, create: unavailable, rename: unavailable, archive: unavailable },
-}
-
 /**
  * Sesión con escritura. `null` en la demostración, que es de solo lectura.
  * Junto con `getReader`, es el único punto donde la interfaz obtiene datos.
  */
 export function getSession(): SaldoSession | null {
-  return getMode() === 'local' ? disconnected : null
+  const runtime = runtimeOf(process.env)
+  return runtime.mode === 'local' ? openLocalSession(runtime.databaseUrl) : null
 }
 
 /** `escenario` solo existe en la demostración, para revisar estados con datos sintéticos. */
