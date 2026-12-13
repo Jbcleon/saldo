@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { type AccountId, type EntryId, money, type PostEntryRequest } from '@/contracts'
+import { type AccountId, type EntryId, type Money, money, type PostEntryRequest } from '@/contracts'
 import { buildOpening } from '@/domain/ledger'
 import { exportData, restoreData } from '@/infrastructure/db/backup'
 import {
-  asSession,
   clpSingle,
+  createCategory,
   createDatabase,
   DAY,
   manual,
@@ -82,6 +82,28 @@ async function history(db: TestDatabase, subject: string) {
     fxQuotes: [quote('USD', '950')],
   }
   unwrap(await ledger.openAccount(unwrap(buildOpening(declared, 'CLP'))))
+  // Aperturas declaradas después, con saldo y en cero, y una cuenta cerrada.
+  const later = async (name: string, balance: Money) => {
+    const account = { name, institution: null, productKind: 'demand' as const, unit: 'USD' as const, openedOn: DAY }
+    const created = await ledger.openAccount({ idempotency: manual(), account, opening: null, openingKnown: false })
+    const { accountId } = unwrap(created)
+    await record(single('income', accountId, usd(200n), [quote('USD', '950')]))
+    await record(single('expense', accountId, usd(200n), [quote('USD', '950')]))
+    const { opening } = unwrap(buildOpening({ ...declared, openingBalance: balance }, 'CLP'))
+    const postings = opening?.postings.map((posting) =>
+      posting.account.kind === 'opening'
+        ? { ...posting, account: { kind: 'account' as const, id: accountId } }
+        : posting,
+    )
+    const request = { idempotency: manual(), accountId, opening: opening && { ...opening, postings: postings ?? [] } }
+    unwrap(await ledger.recordOpening(request))
+    await record(single('income', accountId, usd(300n), [quote('USD', '960')]))
+    return accountId
+  }
+  await later('Apertura posterior', usd(900n))
+  const closed = await later('Apertura posterior en cero', usd(0n))
+  await record(single('expense', closed, usd(300n), [quote('USD', '970')]))
+  unwrap(await ledger.closeAccount({ idempotency: manual(), accountId: closed, closedOn: '2026-02-01' }))
   return { ledger, bank }
 }
 
@@ -97,13 +119,13 @@ beforeAll(async () => {
     await prepare(ledger, { ...clpSingle('expense', bank, 15_990n), idempotency: manual('antes-del-desastre') }),
   )
   purchase = unwrap(await ledger.post(retry)).entryId
-  const { rows } = await asSession(lost.api, user('auth-ana'), () =>
-    lost.api.query(`insert into public.categories (name) values ('Ñandú «100%»') returning id`),
-  )
-  const splits = [{ categoryId: rows[0].id, amount: money('CLP', 15_990n) }]
+  const splits = [{ categoryId: await createCategory(ledger, 'Ñandú «100%»'), amount: money('CLP', 15_990n) }]
   unwrap(await ledger.classify({ idempotency: manual(), entryId: purchase, splits }))
   unwrap(await ledger.reverse({ idempotency: manual(), entryId: purchase, reversedOn: '2026-02-01', reason: 'Error' }))
   unwrap(await ledger.enqueue({ operation: clpSingle('expense', bank as AccountId, 1n), reason: 'fx_missing' }))
+  const discarded = { operation: clpSingle('expense', bank, 3n), reason: 'fx_missing' }
+  const { reviewId } = unwrap(await ledger.enqueue(discarded))
+  unwrap(await ledger.resolve({ action: 'dismiss', reviewId, note: 'Duplicada' }))
   // Una publicación corregida después no invalida los asientos que ya la usaron.
   await lost.publish({ ...UF, rate: '40001', reference: 'Corrección sintética' })
   backup = await exportData(lost.admin, schemaVersion())
@@ -181,6 +203,25 @@ describe('restauración', () => {
     ['la cuenta que creó un comando', 'private.commands', where({ name: 'open_account' }, { accountId: `"${ana}"` })],
     ['una publicación usada por un asiento', 'public.official_quotes', where({ rate: 40000 }, { rate: 40002 })],
     ['una división', 'public.classification_splits', (rows) => rows.replace('"amount": 15990', '"amount": 15989')],
+    [
+      'el momento de un saldo inicial en cero',
+      'public.opening_declarations',
+      (rows) => rows.replace(/"since": \d+/, '"since": 1'),
+    ],
+    [
+      'un saldo inicial en cero futuro',
+      'public.opening_declarations',
+      (rows) => rows.replace(/"since": \d+/, '"since": 900'),
+    ],
+    ['un saldo inicial en cero omitido', 'public.opening_declarations', () => '[]'],
+    [
+      'una apertura posterior atribuida a la creación',
+      'private.commands',
+      where({ name: 'record_opening' }, { name: '"open_account"' }),
+    ],
+    ['la fecha de un cierre', 'public.accounts', where({ closed_on: '2026-02-01' }, { closed_on: '"2026-02-02"' })],
+    ['un cierre omitido', 'public.accounts', where({ closed_on: '2026-02-01' }, { closed_on: 'null' })],
+    ['un cierre sin comando', 'public.accounts', where(DECLARED, { closed_on: '"2026-02-01"' })],
     ['una operación en revisión', 'public.reviews', (rows) => rows.replace('"minor": "1"', '"minor": "2"')],
   ])('rechaza un respaldo coherente con %s alterada', async (_, table, change) => {
     const [head = '', ...contents] = backup.split('\n')
@@ -190,7 +231,7 @@ describe('restauración', () => {
     expect(altered).not.toBe(contents[index])
     // PostgreSQL fija el orden y la forma del texto: así la huella y la comparación posterior también coinciden.
     const { rows } = await lost.admin.query(
-      `select jsonb_agg(item order by item::text collate "C")::text as content from jsonb_array_elements($1::jsonb) item`,
+      `select coalesce(jsonb_agg(item order by item::text collate "C"), '[]')::text as content from jsonb_array_elements($1::jsonb) item`,
       [altered],
     )
     contents[index] = rows[0].content

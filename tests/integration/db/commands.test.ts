@@ -615,13 +615,18 @@ describe('aperturas y cuentas cerradas', () => {
   it('una cuenta cerrada no recibe asientos ni reversiones, y su identidad no cambia', async () => {
     const id = await openAccount(ledger, 'checking', 'CLP')
     const { entryId } = unwrap(await post(ledger, clpSingle('income', id, 1_000n)))
+    unwrap(await post(ledger, clpSingle('expense', id, 1_000n)))
     const next = unwrap(await prepare(ledger, clpSingle('expense', id, 1n)))
-    await db.admin.query(`update public.accounts set closed_on = '2026-03-01' where id = $1`, [id])
+    unwrap(await ledger.closeAccount({ idempotency: manual(), accountId: id, closedOn: '2026-03-01' }))
     expect(await ledger.post(next)).toEqual(code('account_closed'))
     expect(await ledger.reverse({ idempotency: manual(), entryId, reversedOn: '2026-03-02', reason: 'Tarde' })).toEqual(
       code('account_closed'),
     )
     await expect(db.admin.query(`update public.accounts set unit = 'USD' where id = $1`, [id])).rejects.toThrow()
+    for (const reopened of ['null', `'2026-04-01'`])
+      await expect(
+        db.admin.query(`update public.accounts set closed_on = ${reopened} where id = $1`, [id]),
+      ).rejects.toThrow(/definitivo/)
   })
 })
 
