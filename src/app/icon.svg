@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Saldo</title>
+  <rect width="512" height="512" fill="#15392b"/>
+  <path d="M322 176c-20-28-52-40-84-36-40 5-66 30-62 64 4 31 30 42 72 50 46 9 80 24 82 62 2 40-34 66-82 66-40 0-72-16-90-46" fill="none" stroke="#f6f7f3" stroke-width="44" stroke-linecap="round"/>
+  <circle cx="392" cy="360" r="28" fill="#b9e7c5"/>
+</svg>

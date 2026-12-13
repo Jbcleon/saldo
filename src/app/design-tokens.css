@@ -1,0 +1,61 @@
+/*
+ * Fintech editorial. Cada token declara su valor claro y oscuro; `color-scheme` decide cuál se usa,
+ * así "Automático" no necesita JavaScript y la elección manual es un solo atributo.
+ */
+/* Light First: el lienzo de trabajo es blanco; la marca se reserva para acentos. */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f6f7f3, #101411);
+  --surface: light-dark(#ffffff, #151a17);
+  --ink: light-dark(#141b17, #eef1ea);
+  --ink-soft: light-dark(#626b65, #afbab2);
+  --rule: light-dark(#e5e8e2, #303931);
+  --rule-strong: light-dark(#89938c, #7c8980);
+  --tint: light-dark(#eaf1e9, #23362a);
+  --brand: light-dark(#15392b, #b9e7c5);
+  --on-brand: light-dark(#ffffff, #10261c);
+  --negative: light-dark(#a33f3f, #ef9d9d);
+  --notice: light-dark(#fbefe9, #33221f);
+  --mint: #b9e7c5;
+  --sage: light-dark(#9baea0, #718e7a);
+  --clay: light-dark(#bf7d6c, #cd9181);
+  --space-unit: 4px;
+  --space-section: 24px;
+  --space-block: 32px;
+  --radius-control: 6px;
+  --radius-item: 8px;
+  --radius-panel: 12px;
+  --control-height: 44px;
+  --sidebar-width: 14rem;
+  --text-caption: 12px;
+  --text-meta: 14px;
+  --weight-heading: 550;
+  --interaction-duration: 140ms;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
+  --color-negative: var(--negative);
+  --color-notice: var(--notice);
+  --color-tint: var(--tint);
+  --color-mint: var(--mint);
+  --color-clay: var(--clay);
+  --color-sage: var(--sage);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-item);
+  --radius-xl: var(--radius-panel);
+}
