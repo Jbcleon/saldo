@@ -1,6 +1,16 @@
 import type {
+  AccountDetail,
+  AccountId,
   AccountSummary,
+  ArchiveCategoryRequest,
+  CardBasis,
+  CardBasisQuery,
+  Category,
   ClassifyEntryRequest,
+  CloseAccountRequest,
+  ClosedAccount,
+  CreateCategoryRequest,
+  EntryDetail,
   JournalEntry,
   MovementPage,
   MovementQuery,
@@ -9,13 +19,32 @@ import type {
   OperationBasis,
   OperationBasisQuery,
   Overview,
+  OverviewBasis,
+  PeriodResult,
   PostEntryRequest,
   PostedEntry,
   QueuedReview,
+  QuoteBasis,
+  QuoteBasisQuery,
   RecordedQuery,
+  RecordedStatement,
+  RecordOpeningRequest,
+  RecordStatementRequest,
+  RenameCategoryRequest,
+  ResolvedReview,
+  ResolveReviewRequest,
   Result,
   ReverseEntryRequest,
+  ReviewItem,
   ReviewOperationRequest,
+  ReviewPage,
+  ReviewQuery,
+  SavedCardTerms,
+  SavedInstallmentPlan,
+  SetCardTermsRequest,
+  SetInstallmentPlanRequest,
+  TrendBasis,
+  TrendQuery,
 } from '@/contracts'
 
 /**
@@ -27,13 +56,18 @@ export interface LedgerWriter {
   reverse(request: ReverseEntryRequest): Promise<Result<PostedEntry>>
   classify(request: ClassifyEntryRequest): Promise<Result<PostedEntry>>
   openAccount(request: OpenAccountRequest): Promise<Result<OpenedAccount>>
+  recordOpening(request: RecordOpeningRequest): Promise<Result<OpenedAccount>>
+  closeAccount(request: CloseAccountRequest): Promise<Result<ClosedAccount>>
 }
 
 export interface LedgerReader {
   accounts(): Promise<Result<AccountSummary[]>>
+  account(id: AccountId): Promise<Result<AccountDetail>>
   entry(id: JournalEntry['id']): Promise<Result<JournalEntry>>
+  entryDetail(id: JournalEntry['id']): Promise<Result<EntryDetail>>
   /** `not_found` si falta alguna cuenta o el asiento, o si son de otro propietario. */
   operationBasis(query: OperationBasisQuery): Promise<Result<OperationBasis>>
+  quoteBasis(query: QuoteBasisQuery): Promise<Result<QuoteBasis>>
   /**
    * Asiento ya registrado con esa clave, con `outcome: 'replayed'`, o `null`. Usa la misma huella que
    * `LedgerWriter.post`: si la clave existe con otro contenido, falla con `idempotency_conflict`.
@@ -41,9 +75,51 @@ export interface LedgerReader {
   recorded(query: RecordedQuery): Promise<Result<PostedEntry | null>>
   movements(query: MovementQuery): Promise<Result<MovementPage>>
   overview(): Promise<Result<Overview>>
+  /** Resultado de cada uno de los últimos meses, del más antiguo al actual. */
+  trend(query: TrendQuery): Promise<Result<PeriodResult[]>>
 }
 
 /** No escribe partidas. Una reejecución de la misma intención devuelve la revisión original. */
 export interface ReviewWriter {
   enqueue(request: ReviewOperationRequest): Promise<Result<QueuedReview>>
+  resolve(request: ResolveReviewRequest): Promise<Result<ResolvedReview>>
+}
+
+export interface ReviewReader {
+  /** Solo pendientes. */
+  list(query: ReviewQuery): Promise<Result<ReviewPage>>
+  /** En cualquier estado; `not_found` si no existe o es de otro propietario. */
+  get(id: ReviewItem['id']): Promise<Result<ReviewItem>>
+}
+
+/** Las categorías no son contables: cambiarlas nunca toca asientos. */
+export interface CategoryStore {
+  /** Todas, también las archivadas: un movimiento antiguo puede usarlas. */
+  list(): Promise<Result<Category[]>>
+  create(request: CreateCategoryRequest): Promise<Result<Category>>
+  rename(request: RenameCategoryRequest): Promise<Result<Category>>
+  archive(request: ArchiveCategoryRequest): Promise<Result<Category>>
+}
+
+/** Condiciones, estados de cuenta y cuotas. No escribe asientos; las compras y los pagos van por `LedgerWriter`. */
+export interface CardStore {
+  basis(query: CardBasisQuery): Promise<Result<CardBasis[]>>
+  setTerms(request: SetCardTermsRequest): Promise<Result<SavedCardTerms>>
+  recordStatement(request: RecordStatementRequest): Promise<Result<RecordedStatement>>
+  setInstallmentPlan(request: SetInstallmentPlanRequest): Promise<Result<SavedInstallmentPlan>>
+}
+
+/** Lecturas con las que la aplicación calcula `LedgerReader.overview` y `LedgerReader.trend`. */
+export interface OverviewSource {
+  overviewBasis(): Promise<Result<OverviewBasis>>
+  trendBasis(query: TrendQuery): Promise<Result<TrendBasis>>
+}
+
+/** Todo lo que una pantalla o una acción recibe, ya ligado al propietario de la sesión. */
+export interface SaldoSession {
+  readonly reader: LedgerReader
+  readonly ledger: LedgerWriter
+  readonly reviews: ReviewReader & ReviewWriter
+  readonly categories: CategoryStore
+  readonly cards: CardStore
 }

@@ -45,6 +45,7 @@ export const GAP_LABEL: Record<GapReason, string> = {
   pending_review: 'hay movimientos por revisar',
   source_outdated: 'hay datos desactualizados',
   reference_quote: 'se usa una cotización de referencia anterior',
+  issuer_unconfirmed: 'falta la confirmación del emisor',
   not_tracked: 'no se registra todavía',
 }
 

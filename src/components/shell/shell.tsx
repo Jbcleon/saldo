@@ -20,7 +20,7 @@ function RegisterAction({ className }: { className?: string }) {
     </Link>
   )
 }
-export function Shell({ children, banner }: { children: ReactNode; banner?: ReactNode }) {
+export function Shell({ children, banner, space }: { children: ReactNode; banner?: ReactNode; space: string }) {
   return (
     <div className="app-shell">
       <a
@@ -42,7 +42,7 @@ export function Shell({ children, banner }: { children: ReactNode; banner?: Reac
         <RegisterAction />
         <div className="sidebar-footer">
           <span aria-hidden="true" className="size-1.5 rounded-full bg-brand" />
-          <span>Espacio de demostración</span>
+          <span>{space}</span>
         </div>
       </header>
       <div className="workspace">

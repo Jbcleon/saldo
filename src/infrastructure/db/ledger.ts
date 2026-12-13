@@ -1,7 +1,23 @@
 import { z } from 'zod'
-import type { LedgerReader, LedgerWriter, ReviewWriter } from '@/application/ports'
+import type {
+  CardStore,
+  CategoryStore,
+  LedgerReader,
+  LedgerWriter,
+  OverviewSource,
+  ReviewReader,
+  ReviewWriter,
+} from '@/application/ports'
 import {
+  AccountDetailSchema,
+  AccountIdSchema,
   AccountSummarySchema,
+  CARD_RPC,
+  CATEGORY_RPC,
+  CardBasisQuerySchema,
+  CardBasisSchema,
+  CategorySchema,
+  EntryDetailSchema,
   EntryIdSchema,
   type ErrorCode,
   ErrorCodeSchema,
@@ -12,12 +28,19 @@ import {
   MovementQuerySchema,
   OperationBasisQuerySchema,
   OperationBasisSchema,
+  OverviewBasisSchema,
   ok,
   PostedEntrySchema,
-  QueuedReviewSchema,
+  QuoteBasisQuerySchema,
+  QuoteBasisSchema,
+  REVIEW_RPC,
   RecordedQuerySchema,
   type Result,
-  ReviewOperationRequestSchema,
+  ReviewItemSchema,
+  ReviewPageSchema,
+  ReviewQuerySchema,
+  TrendBasisSchema,
+  TrendQuerySchema,
 } from '@/contracts'
 
 /** Error de la Data API: `code` es el SQLSTATE y `message` el código estable que lanza la RPC. */
@@ -36,13 +59,20 @@ const READ_RPC = {
   list_accounts: { request: z.strictObject({}), response: z.array(AccountSummarySchema) },
   get_entry: { request: z.strictObject({ entryId: EntryIdSchema }), response: JournalEntrySchema },
   operation_basis: { request: OperationBasisQuerySchema, response: OperationBasisSchema },
+  quote_basis: { request: QuoteBasisQuerySchema, response: QuoteBasisSchema },
   recorded_entry: { request: RecordedQuerySchema, response: PostedEntrySchema.nullable() },
   list_movements: { request: MovementQuerySchema, response: MovementPageSchema },
+  get_account: { request: z.strictObject({ accountId: AccountIdSchema }), response: AccountDetailSchema },
+  get_entry_detail: { request: z.strictObject({ entryId: EntryIdSchema }), response: EntryDetailSchema },
+  overview_basis: { request: z.strictObject({}), response: OverviewBasisSchema },
+  trend_basis: { request: TrendQuerySchema, response: TrendBasisSchema },
+  list_reviews: { request: ReviewQuerySchema, response: ReviewPageSchema },
+  get_review: { request: z.strictObject({ reviewId: z.uuid() }), response: ReviewItemSchema },
+  card_basis: { request: CardBasisQuerySchema, response: z.array(CardBasisSchema) },
+  list_categories: { request: z.strictObject({}), response: z.array(CategorySchema) },
 } as const
 
-const REVIEW_RPC = { enqueue_review: { request: ReviewOperationRequestSchema, response: QueuedReviewSchema } } as const
-
-const RPC = { ...LEDGER_RPC, ...REVIEW_RPC, ...READ_RPC }
+const RPC = { ...LEDGER_RPC, ...REVIEW_RPC, ...CATEGORY_RPC, ...CARD_RPC, ...READ_RPC }
 
 /** No reenvía el mensaje original: puede contener valores o nombres internos. */
 function errorCodeOf({ message, code = '' }: RpcError): ErrorCode {
@@ -53,11 +83,20 @@ function errorCodeOf({ message, code = '' }: RpcError): ErrorCode {
   return code.startsWith('22') || code.startsWith('23') ? 'invalid_input' : 'unavailable'
 }
 
+type Ledger = LedgerWriter &
+  ReviewWriter &
+  Omit<LedgerReader, 'overview' | 'trend'> &
+  OverviewSource & {
+    readonly reviews: ReviewReader & ReviewWriter
+    readonly categories: CategoryStore
+    readonly cards: CardStore
+  }
+
 /**
- * Adaptador de los puertos sobre las RPC. `overview` no está incluido: combina saldos, tasas y reglas del dominio, y le
- * corresponde a la capa de aplicación.
+ * Adaptador de los puertos sobre las RPC. `overview` y `trend` no están incluidos: aplican reglas del dominio, y le
+ * corresponden a la capa de aplicación a partir de `overviewBasis` y `trendBasis`.
  */
-export function createLedger(client: RpcClient): LedgerWriter & ReviewWriter & Omit<LedgerReader, 'overview'> {
+export function createLedger(client: RpcClient): Ledger {
   async function call<N extends keyof typeof RPC>(
     name: N,
     input: unknown,
@@ -75,16 +114,44 @@ export function createLedger(client: RpcClient): LedgerWriter & ReviewWriter & O
     }
   }
 
+  const review: ReviewWriter = {
+    enqueue: (request) => call('enqueue_review', request),
+    resolve: (request) => call('resolve_review', request),
+  }
   return {
+    ...review,
     post: (request) => call('post_journal_entry', request),
     reverse: (request) => call('reverse_journal_entry', request),
     classify: (request) => call('classify_entry', request),
     openAccount: (request) => call('open_account', request),
-    enqueue: (request) => call('enqueue_review', request),
+    recordOpening: (request) => call('record_opening', request),
+    closeAccount: (request) => call('close_account', request),
     accounts: () => call('list_accounts', {}),
+    account: (accountId) => call('get_account', { accountId }),
     entry: (entryId) => call('get_entry', { entryId }),
+    entryDetail: (entryId) => call('get_entry_detail', { entryId }),
     operationBasis: (query) => call('operation_basis', query),
+    quoteBasis: (query) => call('quote_basis', query),
     recorded: (query) => call('recorded_entry', query),
     movements: (query) => call('list_movements', query),
+    overviewBasis: () => call('overview_basis', {}),
+    trendBasis: (query) => call('trend_basis', query),
+    reviews: {
+      ...review,
+      list: (query) => call('list_reviews', query),
+      get: (reviewId) => call('get_review', { reviewId }),
+    },
+    cards: {
+      basis: (query) => call('card_basis', query),
+      setTerms: (request) => call('set_card_terms', request),
+      recordStatement: (request) => call('record_statement', request),
+      setInstallmentPlan: (request) => call('set_installment_plan', request),
+    },
+    categories: {
+      list: () => call('list_categories', {}),
+      create: (request) => call('create_category', request),
+      rename: (request) => call('rename_category', request),
+      archive: (request) => call('archive_category', request),
+    },
   }
 }

@@ -184,7 +184,7 @@ El alcance avanzado es el objetivo de producto, no una promesa temporal. Prioriz
 | Persistencia | Esquema PostgreSQL, comandos atómicos, permisos por fila, idempotencia y restauración verificada | #3 |
 | Interfaz | Light First adaptable a iPhone, iPad y Mac, de solo lectura y con datos de demostración | #2 |
 
-La interfaz todavía no lee la persistencia.
+Al cierre de la ola 1 la interfaz todavía no leía la persistencia.
 
 Requisitos previos a usar datos reales, además de los gates de la sección 6:
 
@@ -201,11 +201,17 @@ Pendientes no bloqueantes:
 
 Desde la ola 2, la profundidad de cada revisión es proporcional al riesgo del cambio.
 
-Pendientes que quedaron de la ola 1 para la 2, aún sin implementar:
+#### Ola 2
 
-- Conectar la interfaz con la persistencia.
-- Un puerto para leer la cola de revisión. Hoy `ReviewWriter` solo agrega elementos.
-- Un comando para registrar la apertura de una cuenta creada con saldo desconocido.
+La interfaz ya lee y escribe en PostgreSQL local: cuentas y saldo inicial, movimientos, devoluciones y reversiones, cola de revisión, categorías, tarjetas con cuotas sin interés, pagos que vienen, valorizaciones y evolución mensual. Sin base local configurada muestra una demostración de solo lectura.
+
+Planificación, contratos propuestos y sin implementar: recurrencias, calendarios de créditos, metas con reservas y la lectura única para calcular lo comprometido y lo libre (`src/contracts/{recurrences,loans,goals,planning}.ts`). Nada de eso genera asientos. Las ocurrencias se calculan, no se guardan; un movimiento se vincula con una solo por decisión de la persona; una recurrencia pagada con tarjeta se cuenta en el estado de cuenta y no en su fecha; y lo que una reserva ya aparta para una obligación no se descuenta otra vez. Falta decidir el horizonte predeterminado y cómo registrar el interés de la cuota de un crédito.
+
+Contratos de la ola 2, implementados: lectura y resolución de la cola de revisión, apertura posterior, cierre de cuentas, categorías y datos para calcular el resumen. Dos límites que rigen mientras no se decida otra cosa: solo se cierra una cuenta con saldo conocido y en cero, y una cuenta en otra unidad con saldo ya registrado no admite una apertura posterior, porque el costo de lo que salió no se puede reconstruir.
+
+Tarjetas, primera versión: cupo, fechas de cierre y vencimiento, estado de cuenta informado y compras en cuotas sin interés. Nada de eso genera asientos; solo reparte por fecha la deuda del ledger. El disponible es una estimación hasta que el emisor lo confirme. Los pagos posteriores al cierre se muestran descontados del último estado de cuenta, que ya incluye lo impago de los anteriores. Quedan pendientes los intereses, el cupo compartido entre tarjetas o monedas, el cupo informado por el emisor, la postergación y el prepago.
+
+Compromisos, primera versión: solo ubica en su vencimiento lo que las tarjetas ya deben. No proyecta gastos ni ingresos, no convierte unidades y no supone fechas; lo que no se puede fechar, y los créditos sin calendario, se informan aparte. Por eso `committed` y `free` siguen desconocidos en el resumen: calcular el dinero libre requiere las recurrencias, los calendarios de créditos, las reservas y decidir el horizonte predeterminado.
 
 Dependencias: core/contratos y esquema antes de escritura real; fixtures y API mocks permiten UI en paralelo; conciliación depende de ingesta y comandos; proyecciones dependen de obligaciones; scheduler depende de OAuth, IAM, costos y preview. Migraciones coordinadas (no colisiones de numeración). Adaptadores externos pendientes se exponen como no disponibles, con fallback manual; no bloquear todas las demás funcionalidades.
 

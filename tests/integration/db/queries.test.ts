@@ -12,6 +12,7 @@ import {
 import {
   asSession,
   clpSingle,
+  createCategory,
   createDatabase,
   manual,
   openAccount,
@@ -123,10 +124,8 @@ describe('movimientos', () => {
   })
 
   it('incluye las categorías vigentes', async () => {
-    const { rows } = await asSession(db.api, ANA, () =>
-      db.api.query(`insert into public.categories (name) values ('Casa'), ('Comida') returning id`),
-    )
-    const [home, food] = rows.map(({ id }) => id)
+    const home = await createCategory(ledger, 'Casa')
+    const food = await createCategory(ledger, 'Comida')
     const entryId = entries[2] as EntryId
     const split = (categoryId: CategoryId, minor: bigint) => ({ categoryId, amount: money('CLP', minor) })
     unwrap(await ledger.classify({ idempotency: manual(), entryId, splits: [split(home, 3_000n)] }))

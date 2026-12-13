@@ -1,4 +1,5 @@
 import type { MeasuredMoney, Overview } from '@/contracts'
+import { Detail } from '../ui/detail'
 import { GAP_LABEL } from '../ui/format'
 import { Amount, Measured } from '../ui/money'
 import { QuoteNote } from '../ui/quote-note'
@@ -41,13 +42,8 @@ export function Available({ overview }: { overview: Overview }) {
         <h2 id="disponible" className="font-medium text-ink-soft">
           Puedes gastar
         </h2>
-        <Measured
-          value={overview.free}
-          className="available-amount"
-          noteClassName="mt-3 max-w-xs text-ink-soft leading-relaxed"
-        />
+        <Measured value={overview.free} className="available-amount" />
         {overdrawn ? <p className="mt-3 text-negative">Lo comprometido y reservado supera tu dinero líquido.</p> : null}
-        <p className="mt-5 text-ink-soft text-sm">Después de reservas y compromisos.</p>
       </div>
       <div className="available-breakdown">
         <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
@@ -89,11 +85,14 @@ export function Available({ overview }: { overview: Overview }) {
             )
           })}
         </dl>
-        {[...coverage].map(([reason, labels]) => (
-          <p key={reason} className="mt-4 text-ink-soft text-xs leading-relaxed">
-            * {labels.join(' y ')}: estimado, {reason}.
-          </p>
-        ))}
+        <Detail label="Ver detalle">
+          <p>Puedes gastar lo que queda después de reservas y compromisos.</p>
+          {[...coverage].map(([reason, labels]) => (
+            <p key={reason} className="mt-2">
+              * {labels.join(' y ')}: estimado, {reason}.
+            </p>
+          ))}
+        </Detail>
         {overview.quotes.map((applied) => (
           <QuoteNote key={applied.quote.base} applied={applied} />
         ))}
