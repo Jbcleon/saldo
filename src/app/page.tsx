@@ -5,7 +5,7 @@ import { Available } from '@/components/overview/available'
 import { MonthFlow } from '@/components/overview/month-flow'
 import { buttonStyles } from '@/components/ui/button'
 import { formatFullDay, formatMonth } from '@/components/ui/format'
-import { Measured } from '@/components/ui/money'
+import { isKnownZero, Measured } from '@/components/ui/money'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
 import { getReader, type SearchParams } from './_data/reader'
@@ -95,6 +95,14 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
               <dd className="mt-1">
                 <Measured value={data.fxUnrealized} />
               </dd>
+              {isKnownZero(data.ufUnrealized) ? null : (
+                <>
+                  <dt className="mt-3 text-ink-soft">Reajuste UF sin realizar</dt>
+                  <dd className="mt-1">
+                    <Measured value={data.ufUnrealized} />
+                  </dd>
+                </>
+              )}
             </dl>
           </Section>
         </aside>

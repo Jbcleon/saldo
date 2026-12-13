@@ -1,5 +1,5 @@
 import type { MeasuredMoney, Overview } from '@/contracts'
-import { Measured } from '../ui/money'
+import { isKnownZero, Measured } from '../ui/money'
 
 /** Únicamente magnitudes comparables. El cociente dibuja; los importes siguen exactos. */
 export function flowWidths(income: MeasuredMoney, expense: MeasuredMoney): [number, number] | null {
@@ -44,6 +44,14 @@ export function MonthFlow({ month }: { month: Overview['month'] }) {
         <dd className="mt-1">
           <Measured value={month.fxRealized} />
         </dd>
+        {isKnownZero(month.ufRealized) ? null : (
+          <>
+            <dt className="mt-3 text-ink-soft">Reajuste UF realizado</dt>
+            <dd className="mt-1">
+              <Measured value={month.ufRealized} />
+            </dd>
+          </>
+        )}
       </dl>
     </div>
   )

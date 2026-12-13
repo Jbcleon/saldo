@@ -2,6 +2,9 @@ import type { MeasuredMoney, Money } from '@/contracts'
 import { cn } from './cn'
 import { formatMoney, GAP_LABEL } from './format'
 
+/** Un reajuste nulo y confirmado no aporta nada; uno desconocido sí debe verse. */
+export const isKnownZero = (value: MeasuredMoney) => value.state === 'known' && value.value.minor === '0'
+
 export function Amount({ value, sign, className }: { value: Money; sign?: boolean; className?: string }) {
   return (
     <span translate="no" className={cn('whitespace-nowrap tabular-nums', className)}>

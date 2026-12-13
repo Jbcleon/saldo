@@ -69,6 +69,7 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
     entry: async () => fail('not_found'),
     // La demostración es de solo lectura: no hay saldos base sobre los que construir operaciones.
     operationBasis: async () => fail('unavailable'),
+    recorded: async () => fail('unavailable'),
     movements: (query) => {
       const search = query.search ? fold(query.search) : null
       const matches = movements.filter(
@@ -96,7 +97,8 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
           free: unknown,
           netWorth: unknown,
           fxUnrealized: unknown,
-          month: { ...month, income: unknown, expense: unknown, fxRealized: unknown },
+          ufUnrealized: unknown,
+          month: { ...month, income: unknown, expense: unknown, fxRealized: unknown, ufRealized: unknown },
           reviewCount: 0,
         })
       }
@@ -117,11 +119,14 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
           reasons: ['opening_unknown', 'source_outdated'],
         },
         fxUnrealized: known(37_500n),
+        // La demostración no tiene saldos en UF: el reajuste es un cero conocido, no un dato faltante.
+        ufUnrealized: known(0n),
         month: {
           ...month,
           income: known(monthTotal((m) => m.kind === 'income')),
           expense: known(-monthTotal((m) => m.kind === 'expense' || m.kind === 'refund')),
           fxRealized: known(0n),
+          ufRealized: known(0n),
         },
         reviewCount: movements.filter((m) => m.status === 'needs_review').length,
       })
