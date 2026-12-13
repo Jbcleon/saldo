@@ -1,5 +1,15 @@
 import type { LedgerReader } from '@/application/ports'
-import { type AccountSummary, fail, type MeasuredMoney, type Movement, money, ok, PRODUCT_CLASS } from '@/contracts'
+import {
+  type AccountSummary,
+  type AccountValuation,
+  fail,
+  type MeasuredMoney,
+  type Movement,
+  money,
+  ok,
+  type PeriodResult,
+  PRODUCT_CLASS,
+} from '@/contracts'
 import {
   DEMO_ACCOUNTS,
   DEMO_MOVEMENTS,
@@ -12,6 +22,8 @@ import {
 
 const RESERVED = 1_500_000n
 const COMMITTED = 912_400n
+/** Diferencia sin realizar de la única cuenta en dólares. */
+const FX_UNREALIZED = 37_500n
 const LIQUID_KINDS = new Set(['checking', 'demand', 'cash', 'savings'])
 
 const known = (minor: bigint): MeasuredMoney => ({ state: 'known', value: money('CLP', minor) })
@@ -46,6 +58,14 @@ function summary(account: DemoAccount): AccountSummary {
   }
 }
 
+function valuation(account: DemoAccount): AccountValuation[] {
+  const { balance, baseBalance: value, baseQuote: quote } = summary(account)
+  if (account.unit !== 'USD' || value.state === 'unknown') return []
+  const cost = known(BigInt(value.value.minor) - FX_UNREALIZED)
+  const unrealized: MeasuredMoney = { ...value, value: money('CLP', FX_UNREALIZED) }
+  return [{ accountId: account.id, unit: account.unit, balance, cost, value, unrealized, quote }]
+}
+
 const sum = (values: bigint[]) => values.reduce((total, value) => total + value, 0n)
 
 function totals() {
@@ -73,6 +93,22 @@ function monthTotal(filter: (movement: Movement) => boolean) {
       (m) => m.occurredOn.startsWith(DEMO_TODAY.slice(0, 7)) && m.postedOn && m.status !== 'reversed' && filter(m),
     ).map((m) => BigInt(m.amount.minor)),
   )
+}
+
+const MONTH = { from: `${DEMO_TODAY.slice(0, 7)}-01`, to: DEMO_TODAY }
+
+function demoMonth(): PeriodResult {
+  const income = monthTotal((m) => m.kind === 'income')
+  const expense = -monthTotal((m) => m.kind === 'expense' || m.kind === 'refund')
+  return {
+    ...MONTH,
+    income: known(income),
+    expense: known(expense),
+    result: known(income - expense),
+    fxRealized: known(0n),
+    ufRealized: known(0n),
+    ufRounding: known(0n),
+  }
 }
 
 const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -120,8 +156,9 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
       const end = start + query.limit
       return answer({ items: matches.slice(start, end), nextCursor: end < matches.length ? String(end) : null })
     },
+    // La demostración solo tiene movimientos del mes en curso: no inventa meses anteriores.
+    trend: () => answer(scenario === 'vacio' ? [] : [demoMonth()]),
     overview: () => {
-      const month = { from: `${DEMO_TODAY.slice(0, 7)}-01`, to: DEMO_TODAY }
       const base = { generatedAt: `${DEMO_TODAY}T12:00:00Z`, today: DEMO_TODAY, baseUnit: 'CLP' as const }
       if (scenario === 'vacio') {
         const unknown: MeasuredMoney = { state: 'unknown', reasons: ['not_tracked'] }
@@ -137,8 +174,9 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
           fxUnrealized: unknown,
           ufUnrealized: unknown,
           quotes: [],
+          valuations: [],
           month: {
-            ...month,
+            ...MONTH,
             income: unknown,
             expense: unknown,
             result: unknown,
@@ -150,8 +188,6 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
         })
       }
       const { liquid, assets, liabilities, netWorth } = totals()
-      const income = monthTotal((m) => m.kind === 'income')
-      const expense = -monthTotal((m) => m.kind === 'expense' || m.kind === 'refund')
       return answer({
         ...base,
         // El total incluye dólares valorizados con una cotización de referencia.
@@ -176,19 +212,12 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
           liabilities,
           accounts.filter((a) => PRODUCT_CLASS[a.productKind] === 'liability'),
         ),
-        fxUnrealized: { state: 'estimated', value: money('CLP', 37_500n), reasons: ['reference_quote'] },
+        fxUnrealized: { state: 'estimated', value: money('CLP', FX_UNREALIZED), reasons: ['reference_quote'] },
         // La demostración no tiene saldos en UF: el reajuste es un cero conocido, no un dato faltante.
         ufUnrealized: known(0n),
         quotes: [DEMO_USD_QUOTE],
-        month: {
-          ...month,
-          income: known(income),
-          expense: known(expense),
-          result: known(income - expense),
-          fxRealized: known(0n),
-          ufRealized: known(0n),
-          ufRounding: known(0n),
-        },
+        valuations: accounts.flatMap(valuation),
+        month: demoMonth(),
         reviewCount: movements.filter((m) => m.status === 'needs_review').length,
       })
     },

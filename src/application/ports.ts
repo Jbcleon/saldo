@@ -20,6 +20,7 @@ import type {
   OperationBasisQuery,
   Overview,
   OverviewBasis,
+  PeriodResult,
   PostEntryRequest,
   PostedEntry,
   QueuedReview,
@@ -42,6 +43,8 @@ import type {
   SavedInstallmentPlan,
   SetCardTermsRequest,
   SetInstallmentPlanRequest,
+  TrendBasis,
+  TrendQuery,
 } from '@/contracts'
 
 /**
@@ -72,6 +75,8 @@ export interface LedgerReader {
   recorded(query: RecordedQuery): Promise<Result<PostedEntry | null>>
   movements(query: MovementQuery): Promise<Result<MovementPage>>
   overview(): Promise<Result<Overview>>
+  /** Resultado de cada uno de los últimos meses, del más antiguo al actual. */
+  trend(query: TrendQuery): Promise<Result<PeriodResult[]>>
 }
 
 /** No escribe partidas. Una reejecución de la misma intención devuelve la revisión original. */
@@ -104,9 +109,10 @@ export interface CardStore {
   setInstallmentPlan(request: SetInstallmentPlanRequest): Promise<Result<SavedInstallmentPlan>>
 }
 
-/** Lectura con la que la aplicación calcula `LedgerReader.overview`. */
+/** Lecturas con las que la aplicación calcula `LedgerReader.overview` y `LedgerReader.trend`. */
 export interface OverviewSource {
   overviewBasis(): Promise<Result<OverviewBasis>>
+  trendBasis(query: TrendQuery): Promise<Result<TrendBasis>>
 }
 
 /** Todo lo que una pantalla o una acción recibe, ya ligado al propietario de la sesión. */

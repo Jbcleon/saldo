@@ -1,19 +1,28 @@
 import {
+  type AccountPosition,
+  type AccountValuation,
   type AppliedQuote,
+  fail,
   type MeasuredAggregateMoney,
+  type MeasuredMoney,
+  type Money,
   type Overview,
   type OverviewBasis,
   ok,
+  type PeriodResult,
+  type PeriodTotals,
   PRODUCT_CLASS,
   type ProductKind,
   type Result,
   SYSTEM_ACCOUNT_ROLES,
   type SystemAccountRole,
+  type TrendQuery,
+  TrendQuerySchema,
   type UnitCode,
 } from '@/contracts'
 import { attempt, Fault } from '@/domain/fault'
 import { accountStateOf, resultOf, sumMeasured, type Valuation, valuate } from '@/domain/ledger'
-import { aggregateOf } from '@/domain/money'
+import { aggregateOf, negate } from '@/domain/money'
 import { preferredQuote } from '@/domain/money/quotes'
 import type { OverviewSource } from './ports'
 
@@ -30,6 +39,46 @@ const opposite = (measured: MeasuredAggregateMoney): MeasuredAggregateMoney =>
 const unwrap = <T>(result: Result<T>): T => {
   if (!result.ok) throw new Fault(result.error.code, result.error.detail)
   return result.value
+}
+
+/** Aplica las reglas del resultado a los totales de un período, en la unidad de contabilización. */
+function periodResult(
+  { from, to, system, unmeasuredFx, unmeasuredUf }: PeriodTotals,
+  bookUnit: UnitCode,
+): PeriodResult {
+  const totals = Object.fromEntries(
+    SYSTEM_ACCOUNT_ROLES.map((role) => {
+      const sum = system[role]
+      if (sum.unit !== bookUnit) throw new Fault('unit_mismatch', role)
+      return [role, BigInt(sum.minor)]
+    }),
+  ) as Record<SystemAccountRole, bigint>
+  const results = unwrap(resultOf({ accounts: new Map(), system: totals, unmeasuredFx, unmeasuredUf }, bookUnit))
+  return {
+    from,
+    to,
+    ...results,
+    result: unwrap(sumMeasured([results.income, opposite(results.expense)], bookUnit)),
+  }
+}
+
+function valuationOf(account: AccountPosition, { value, unrealized, quote }: Valuation): AccountValuation {
+  // En un pasivo el signo contable se invierte para mostrar deuda positiva. La diferencia no: ya es su efecto.
+  const isDebt = PRODUCT_CLASS[account.productKind] === 'liability'
+  const natural = (money: Money) => (isDebt ? negate(money) : money)
+  const recorded = (money: Money): MeasuredMoney =>
+    account.openingKnown
+      ? { state: 'known', value: natural(money) }
+      : { state: 'unknown', reasons: ['opening_unknown'] }
+  return {
+    accountId: account.accountId,
+    unit: account.unit,
+    balance: recorded(account.quantity),
+    cost: recorded(account.cost),
+    value: value.state === 'unknown' ? value : { ...value, value: natural(value.value) },
+    unrealized,
+    quote,
+  }
 }
 
 /**
@@ -55,6 +104,7 @@ export const overviewOf = (basis: OverviewBasis): Result<Overview> =>
         fxUnrealized: NOT_TRACKED,
         ufUnrealized: NOT_TRACKED,
         quotes: [],
+        valuations: [],
         month: {
           ...period,
           income: NOT_TRACKED,
@@ -98,15 +148,6 @@ export const overviewOf = (basis: OverviewBasis): Result<Overview> =>
     const quotes = new Map<UnitCode, AppliedQuote>()
     for (const { valuation } of valued) if (valuation.quote) quotes.set(valuation.quote.quote.base, valuation.quote)
 
-    const system = Object.fromEntries(
-      SYSTEM_ACCOUNT_ROLES.map((role) => {
-        const sum = month.system[role]
-        if (sum.unit !== bookUnit) throw new Fault('unit_mismatch', role)
-        return [role, BigInt(sum.minor)]
-      }),
-    ) as Record<SystemAccountRole, bigint>
-    const { unmeasuredFx, unmeasuredUf } = month
-    const results = unwrap(resultOf({ accounts: new Map(), system, unmeasuredFx, unmeasuredUf }, bookUnit))
     const isDebt = ({ account }: Valued) => PRODUCT_CLASS[account.productKind] === 'liability'
     return {
       ...common,
@@ -131,18 +172,29 @@ export const overviewOf = (basis: OverviewBasis): Result<Overview> =>
         ({ ufUnrealized }) => ufUnrealized,
       ),
       quotes: [...quotes.values()],
-      month: {
-        ...period,
-        ...results,
-        result: unwrap(sumMeasured([results.income, opposite(results.expense)], bookUnit)),
-      },
+      valuations: valued.flatMap(({ account, unit, valuation }) =>
+        unit === bookUnit ? [] : [valuationOf(account, valuation)],
+      ),
+      month: periodResult(month, bookUnit),
     }
   })
 
 /** Implementa `LedgerReader.overview` sobre el adaptador de datos. */
-export async function readOverview(source: OverviewSource): Promise<Result<Overview>> {
+export async function readOverview(source: Pick<OverviewSource, 'overviewBasis'>): Promise<Result<Overview>> {
   const basis = await source.overviewBasis()
   if (!basis.ok) return basis
   const overview = overviewOf(basis.value)
   return overview.ok ? ok(overview.value) : overview
+}
+
+/** Implementa `LedgerReader.trend`. Cada mes se mide por separado: un dato desconocido en uno no afecta a los demás. */
+export async function readTrend(
+  query: TrendQuery,
+  source: Pick<OverviewSource, 'trendBasis'>,
+): Promise<Result<PeriodResult[]>> {
+  const parsed = TrendQuerySchema.safeParse(query)
+  if (!parsed.success) return fail('invalid_input')
+  const basis = await source.trendBasis(parsed.data)
+  if (!basis.ok) return basis
+  return attempt(() => basis.value.months.map((month) => periodResult(month, basis.value.bookUnit)))
 }
