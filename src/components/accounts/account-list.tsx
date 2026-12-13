@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { type AccountSummary, PRODUCT_CLASS } from '@/contracts'
 import { formatFullDay, PRODUCT_LABEL } from '../ui/format'
 import { Measured } from '../ui/money'
+import { QuoteNote } from '../ui/quote-note'
 
 export type Grouping = 'producto' | 'institucion'
 
@@ -52,6 +53,7 @@ export function AccountRow({ account, groupedBy }: { account: AccountSummary; gr
           {foreign && account.unit !== 'CLP' ? (
             <span className="block text-ink-soft text-sm">
               <Measured value={account.baseBalance} />
+              <QuoteNote applied={account.baseQuote} />
             </span>
           ) : null}
         </span>

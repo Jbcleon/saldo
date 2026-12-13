@@ -1,6 +1,6 @@
 import type { LedgerReader } from '@/application/ports'
 import { type AccountSummary, fail, type MeasuredMoney, type Movement, money, ok, PRODUCT_CLASS } from '@/contracts'
-import { DEMO_ACCOUNTS, DEMO_MOVEMENTS, DEMO_TODAY, DEMO_USD_CLP, type DemoAccount } from './demo-data'
+import { DEMO_ACCOUNTS, DEMO_MOVEMENTS, DEMO_TODAY, DEMO_USD_CLP, DEMO_USD_QUOTE, type DemoAccount } from './demo-data'
 
 const RESERVED = 1_500_000n
 const COMMITTED = 912_400n
@@ -26,7 +26,13 @@ function summary(account: DemoAccount): AccountSummary {
     productKind: account.productKind,
     unit,
     balance: balance === null ? unknown : measured(balance, unit),
-    baseBalance: balance === null ? unknown : measured(toBase(account, balance), 'CLP'),
+    baseBalance:
+      balance === null
+        ? unknown
+        : unit === 'USD'
+          ? { state: 'estimated', value: money('CLP', toBase(account, balance)), reasons: ['reference_quote'] }
+          : measured(toBase(account, balance), 'CLP'),
+    baseQuote: balance !== null && unit === 'USD' ? DEMO_USD_QUOTE : null,
     status: 'open',
     lastPostedOn: account.lastPostedOn,
   }
@@ -98,6 +104,7 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
           netWorth: unknown,
           fxUnrealized: unknown,
           ufUnrealized: unknown,
+          quotes: [],
           month: {
             ...month,
             income: unknown,
@@ -112,22 +119,24 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
       const { liquid, netWorth } = totals()
       return answer({
         ...base,
-        liquid: known(liquid),
+        // El total incluye dólares valorizados con una cotización de referencia.
+        liquid: { state: 'estimated', value: money('CLP', liquid), reasons: ['reference_quote'] },
         reserved: known(RESERVED),
         committed: { state: 'estimated', value: money('CLP', COMMITTED), reasons: ['pending_review'] },
         free: {
           state: 'estimated',
           value: money('CLP', liquid - RESERVED - COMMITTED),
-          reasons: ['pending_review'],
+          reasons: ['pending_review', 'reference_quote'],
         },
         netWorth: {
           state: 'estimated',
           value: money('CLP', netWorth),
-          reasons: ['opening_unknown', 'source_outdated'],
+          reasons: ['opening_unknown', 'source_outdated', 'reference_quote'],
         },
-        fxUnrealized: known(37_500n),
+        fxUnrealized: { state: 'estimated', value: money('CLP', 37_500n), reasons: ['reference_quote'] },
         // La demostración no tiene saldos en UF: el reajuste es un cero conocido, no un dato faltante.
         ufUnrealized: known(0n),
+        quotes: [DEMO_USD_QUOTE],
         month: {
           ...month,
           income: known(monthTotal((m) => m.kind === 'income')),

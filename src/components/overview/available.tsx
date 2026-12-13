@@ -1,6 +1,7 @@
 import type { MeasuredMoney, Overview } from '@/contracts'
 import { GAP_LABEL } from '../ui/format'
 import { Amount, Measured } from '../ui/money'
+import { QuoteNote } from '../ui/quote-note'
 
 const PARTS = [
   { key: 'free', label: 'Libre para gastar', swatch: 'bg-brand' },
@@ -92,6 +93,9 @@ export function Available({ overview }: { overview: Overview }) {
           <p key={reason} className="mt-4 text-ink-soft text-xs leading-relaxed">
             * {labels.join(' y ')}: estimado, {reason}.
           </p>
+        ))}
+        {overview.quotes.map((applied) => (
+          <QuoteNote key={applied.quote.base} applied={applied} />
         ))}
       </div>
     </section>

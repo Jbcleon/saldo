@@ -59,6 +59,13 @@ test('estado de carga', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
 })
 
+test('una cotización de referencia muestra su fecha y procedencia', async ({ page }) => {
+  for (const path of ['/', '/cuentas']) {
+    await page.goto(path)
+    await expect(page.getByText(/Cotización de referencia del 11 de diciembre de 2026: 1 USD/)).toBeVisible()
+  }
+})
+
 test('navegación adaptable', async ({ page }, info) => {
   await page.goto('/')
   const nav = page.getByRole('navigation', { name: 'Principal' })

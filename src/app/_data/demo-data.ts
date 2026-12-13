@@ -1,9 +1,30 @@
 // Datos sintéticos y deterministas. Instituciones, cuentas y comercios son ficticios.
-import { AccountIdSchema, EntryIdSchema, type Movement, money, type ProductKind, type UnitCode } from '@/contracts'
+import {
+  AccountIdSchema,
+  type AppliedQuote,
+  EntryIdSchema,
+  type Movement,
+  money,
+  type ProductKind,
+  type UnitCode,
+} from '@/contracts'
 
 export const DEMO_TODAY = '2026-12-12'
 /** 1 USD = 950 CLP, tasa inventada para la demostración. */
 export const DEMO_USD_CLP = 950n
+
+/** El 12 de diciembre de 2026 es sábado: la última cotización es la del viernes y se presenta como referencia. */
+export const DEMO_USD_QUOTE: AppliedQuote = {
+  quote: {
+    base: 'USD',
+    quote: 'CLP',
+    rate: DEMO_USD_CLP.toString(),
+    date: '2026-12-11',
+    source: 'official',
+    reference: 'tasa inventada para la demostración',
+  },
+  role: 'reference',
+}
 
 const uuid = (group: number, n: number) =>
   `00000000-0000-4000-8${String(group).padStart(3, '0')}-${String(n).padStart(12, '0')}`
@@ -161,6 +182,7 @@ export const DEMO_MOVEMENTS: (Movement & { accountId: DemoAccount['id'] })[] = R
       counterAccountName: counter ?? null,
       category,
       amount: money('CLP', amount),
+      quotes: [],
     }
   },
 )

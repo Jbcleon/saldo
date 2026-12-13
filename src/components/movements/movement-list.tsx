@@ -2,6 +2,7 @@ import type { Movement } from '@/contracts'
 import { cn } from '../ui/cn'
 import { formatFullDay } from '../ui/format'
 import { Amount } from '../ui/money'
+import { QuoteNote } from '../ui/quote-note'
 import { MovementIcon } from './movement-icon'
 import { StatusMark } from './status'
 
@@ -47,6 +48,9 @@ export function MovementList({
                     {movement.description}
                   </p>
                   <p className="movement-detail break-words text-ink-soft text-sm">{detail(movement)}</p>
+                  {movement.quotes.map((applied) => (
+                    <QuoteNote key={`${applied.quote.base}-${applied.quote.quote}`} applied={applied} />
+                  ))}
                   {compact ? (
                     <p className="movement-category text-ink-soft text-sm">{movement.category ?? 'Sin categoría'}</p>
                   ) : null}
