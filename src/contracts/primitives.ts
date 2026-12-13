@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
-/** Fecha civil en America/Santiago, `AAAA-MM-DD`. Nunca se deriva de un instante UTC sin zona. */
-export const CalendarDateSchema = z.iso.date()
+/** Fecha civil en America/Santiago, `AAAA-MM-DD`. Nunca se deriva de un instante UTC sin zona. El año 0000 no existe en PostgreSQL. */
+export const CalendarDateSchema = z.iso.date().regex(/^(?!0000)/, { message: 'year_zero' })
 export type CalendarDate = z.infer<typeof CalendarDateSchema>
 
 /** Instante UTC en ISO 8601, terminado en `Z`. */
