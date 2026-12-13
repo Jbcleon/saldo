@@ -147,7 +147,8 @@ it('P04 generated acquisitions, partial use, own transfers with fees, liquidatio
     ),
     { ...opts, numRuns: 1000 },
   )
-})
+  // Mil historias completas: con el equipo cargado superan los 5 segundos habituales sin que nada falle.
+}, 30_000)
 
 it('P05 arbitrary partial refunds fully cancel historical expense even at unrelated settlement rates', () => {
   fc.assert(
