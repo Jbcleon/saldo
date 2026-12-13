@@ -1,5 +1,5 @@
 import { civilDate } from '@/application/dates'
-import { readOverview } from '@/application/overview'
+import { readOverview, readTrend } from '@/application/overview'
 import type { SaldoSession } from '@/application/ports'
 import type { RecordOperation } from '@/contracts'
 import { addDays } from '@/domain/credit/calendar'
@@ -15,7 +15,7 @@ export async function sessionFor(db: TestDatabase, subject: string) {
   await db.provision(subject)
   const ledger = db.ledger(user(subject))
   const session: SaldoSession = {
-    reader: { ...ledger, overview: () => readOverview(ledger) },
+    reader: { ...ledger, overview: () => readOverview(ledger), trend: (query) => readTrend(query, ledger) },
     ledger,
     reviews: ledger.reviews,
     categories: ledger.categories,
