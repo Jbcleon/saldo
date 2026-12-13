@@ -181,6 +181,53 @@ export const OverviewBasisSchema = z.strictObject({
 })
 export type OverviewBasis = z.infer<typeof OverviewBasisSchema>
 
+/** Resultado de un período. Las diferencias de cambio, los reajustes de UF y los redondeos no son ingresos ni gastos. */
+export const PeriodResultSchema = z.strictObject({
+  from: CalendarDateSchema,
+  to: CalendarDateSchema,
+  /** Ingresos y gastos ordinarios, sin diferencias de cambio. */
+  income: MeasuredAggregateMoneySchema,
+  expense: MeasuredAggregateMoneySchema,
+  /** Ingresos menos gastos ordinarios. No incluye diferencias de cambio, reajustes ni redondeos. */
+  result: MeasuredAggregateMoneySchema,
+  /** Ganancia menos pérdida de cambio realizada en el período. */
+  fxRealized: MeasuredAggregateMoneySchema,
+  /** Reajuste económico realizado de los saldos en UF. */
+  ufRealized: MeasuredAggregateMoneySchema,
+  /** Ajustes de redondeo de pagos en UF. Puede mostrarse junto a `ufRealized`, siempre con su desglose. */
+  ufRounding: MeasuredAggregateMoneySchema,
+})
+export type PeriodResult = z.infer<typeof PeriodResultSchema>
+
+export const TrendQuerySchema = z.strictObject({ months: z.number().int().min(1).max(24) })
+export type TrendQuery = z.infer<typeof TrendQuerySchema>
+
+/**
+ * Totales de los últimos `months` meses, en una sola instantánea y del más antiguo al actual, que termina hoy. Empieza como
+ * máximo en el mes de la primera apertura: antes no hay datos, y mostrarlos en cero sería afirmar algo que no se sabe. Sin
+ * cuentas viene vacío.
+ */
+export const TrendBasisSchema = z.strictObject({
+  bookUnit: z.enum(UNIT_CODES),
+  months: z.array(PeriodTotalsSchema).max(24),
+})
+export type TrendBasis = z.infer<typeof TrendBasisSchema>
+
+/** De dónde sale la diferencia sin realizar de una cuenta en otra unidad. Importes naturales: en un pasivo, deuda positiva. */
+export const AccountValuationSchema = z.strictObject({
+  accountId: AccountIdSchema,
+  unit: z.enum(UNIT_CODES),
+  balance: MeasuredMoneySchema,
+  /** Lo que costó el saldo, a las tasas de cada movimiento. */
+  cost: MeasuredMoneySchema,
+  /** Lo que vale a `Overview.today`. */
+  value: MeasuredMoneySchema,
+  /** Efecto en el patrimonio: positivo es ganancia, también en una deuda. */
+  unrealized: MeasuredMoneySchema,
+  quote: AppliedQuoteSchema.nullable(),
+})
+export type AccountValuation = z.infer<typeof AccountValuationSchema>
+
 export const OverviewSchema = z
   .strictObject({
     generatedAt: InstantSchema,
@@ -202,21 +249,9 @@ export const OverviewSchema = z
     ufUnrealized: MeasuredAggregateMoneySchema,
     /** Cotizaciones usadas para valorizar a `today`, una por unidad. Las de cada hecho del mes están en sus movimientos. */
     quotes: z.array(AppliedQuoteSchema).max(16),
-    month: z.strictObject({
-      from: CalendarDateSchema,
-      to: CalendarDateSchema,
-      /** Ingresos y gastos ordinarios, sin diferencias de cambio. */
-      income: MeasuredAggregateMoneySchema,
-      expense: MeasuredAggregateMoneySchema,
-      /** Ingresos menos gastos ordinarios. No incluye diferencias de cambio, reajustes ni redondeos. */
-      result: MeasuredAggregateMoneySchema,
-      /** Ganancia menos pérdida de cambio realizada en el período. */
-      fxRealized: MeasuredAggregateMoneySchema,
-      /** Reajuste económico realizado de los saldos en UF. */
-      ufRealized: MeasuredAggregateMoneySchema,
-      /** Ajustes de redondeo de pagos en UF. Puede mostrarse junto a `ufRealized`, siempre con su desglose. */
-      ufRounding: MeasuredAggregateMoneySchema,
-    }),
+    /** Cuentas en otra unidad. Las de UF suman `ufUnrealized` y las demás, `fxUnrealized`. */
+    valuations: z.array(AccountValuationSchema),
+    month: PeriodResultSchema,
     reviewCount: z.number().int().min(0),
   })
   .refine((view) => new Set(view.quotes.map(({ quote }) => quote.base)).size === view.quotes.length, {

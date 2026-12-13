@@ -39,6 +39,8 @@ import {
   ReviewItemSchema,
   ReviewPageSchema,
   ReviewQuerySchema,
+  TrendBasisSchema,
+  TrendQuerySchema,
 } from '@/contracts'
 
 /** Error de la Data API: `code` es el SQLSTATE y `message` el código estable que lanza la RPC. */
@@ -63,6 +65,7 @@ const READ_RPC = {
   get_account: { request: z.strictObject({ accountId: AccountIdSchema }), response: AccountDetailSchema },
   get_entry_detail: { request: z.strictObject({ entryId: EntryIdSchema }), response: EntryDetailSchema },
   overview_basis: { request: z.strictObject({}), response: OverviewBasisSchema },
+  trend_basis: { request: TrendQuerySchema, response: TrendBasisSchema },
   list_reviews: { request: ReviewQuerySchema, response: ReviewPageSchema },
   get_review: { request: z.strictObject({ reviewId: z.uuid() }), response: ReviewItemSchema },
   card_basis: { request: CardBasisQuerySchema, response: z.array(CardBasisSchema) },
@@ -82,7 +85,7 @@ function errorCodeOf({ message, code = '' }: RpcError): ErrorCode {
 
 type Ledger = LedgerWriter &
   ReviewWriter &
-  Omit<LedgerReader, 'overview'> &
+  Omit<LedgerReader, 'overview' | 'trend'> &
   OverviewSource & {
     readonly reviews: ReviewReader & ReviewWriter
     readonly categories: CategoryStore
@@ -90,8 +93,8 @@ type Ledger = LedgerWriter &
   }
 
 /**
- * Adaptador de los puertos sobre las RPC. `overview` no está incluido: combina saldos, tasas y reglas del dominio, y le
- * corresponde a la capa de aplicación a partir de `overviewBasis`.
+ * Adaptador de los puertos sobre las RPC. `overview` y `trend` no están incluidos: aplican reglas del dominio, y le
+ * corresponden a la capa de aplicación a partir de `overviewBasis` y `trendBasis`.
  */
 export function createLedger(client: RpcClient): Ledger {
   async function call<N extends keyof typeof RPC>(
@@ -132,6 +135,7 @@ export function createLedger(client: RpcClient): Ledger {
     recorded: (query) => call('recorded_entry', query),
     movements: (query) => call('list_movements', query),
     overviewBasis: () => call('overview_basis', {}),
+    trendBasis: (query) => call('trend_basis', query),
     reviews: {
       ...review,
       list: (query) => call('list_reviews', query),
