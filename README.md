@@ -2,7 +2,7 @@
 
 **Tu dinero, en perspectiva.** Finanzas personales para Chile: cuánto hay, cuánto está comprometido y cuánto queda libre.
 
-> En desarrollo. Hoy el repositorio contiene los contratos compartidos y las herramientas de calidad. Todavía no hay producto utilizable, y todos los datos son sintéticos.
+> En desarrollo. Ya existen el motor financiero, la persistencia en PostgreSQL y una interfaz de demostración de solo lectura, todavía sin conectar entre sí. No es un producto utilizable, y todos los datos son sintéticos.
 
 ## Diseño
 

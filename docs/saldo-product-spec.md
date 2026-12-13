@@ -1,7 +1,7 @@
 # Saldo — Especificación de producto e implementación
 
-**Versión:** 1.1 · 12 de diciembre de 2026
-**Estado:** Fase 0 completada y auditada; Fase 1 autorizada para desarrollo local con datos sintéticos. Datos reales y producción no autorizados.  
+**Versión:** 1.2 · 13 de diciembre de 2026
+**Estado:** Fase 0 completada y auditada; primera ola de la Fase 1 cerrada el 13 de diciembre de 2026, en local y con datos sintéticos. La segunda ola requiere autorización. Datos reales y producción no autorizados.  
 **Propósito:** fuente de verdad para el coordinador de Claude Code, los agentes de implementación y Codex. El resumen público de la Fase 0 está en `docs/phase-0-summary.md`.
 
 ## 1. Visión y alcance
@@ -118,7 +118,7 @@ Todas las tablas privadas incluyen ownership, FK compuestas donde proceda, RLS d
 
 ### Decisiones técnicas de la Fase 1
 
-Responden a la auditoría independiente de la Fase 0. Están **decididas**, no implementadas, salvo los contratos de `src/contracts`.
+Responden a la auditoría independiente de la Fase 0. La ola 1 implementó las de ledger, identidad, idempotencia, pruebas y dinero, comprobadas solo en local. Las de IAM, Gmail, consumo y service worker siguen **decididas**, no implementadas.
 
 | Tema | Decisión |
 |---|---|
@@ -176,8 +176,34 @@ El alcance avanzado es el objetivo de producto, no una promesa temporal. Prioriz
 | 3 | Gmail incremental, conciliación, reglas, revisión; planificación, presupuestos, metas, patrimonio e indicadores | `feat/automation`, `feat/reconciliation`, `feat/planning-portfolio` |
 | 4 | OCR/OFX/portapapeles/Atajos y capacidades avanzadas restantes; PWA, backups, QA, rendimiento y release | `feat/import-channels`, `feat/pwa-release`, `feat/quality` |
 
+#### Cierre de la ola 1
+
+| Módulo | Entrega | PR |
+|---|---|---|
+| Motor financiero | Partida doble, dinero exacto, costo histórico, UF, devoluciones y reversiones | #1 y #4 |
+| Persistencia | Esquema PostgreSQL, comandos atómicos, permisos por fila, idempotencia y restauración verificada | #3 |
+| Interfaz | Light First adaptable a iPhone, iPad y Mac, de solo lectura y con datos de demostración | #2 |
+
+La interfaz todavía no lee la persistencia.
+
+Requisitos previos a usar datos reales, además de los gates de la sección 6:
+
+- Aplicar las migraciones en Amplify y comprobar allí el rol propietario, la sesión y el aislamiento. Resolver la ubicación de la carpeta: el repositorio usa `db/migrations`.
+- Respaldos con cifrado autenticado, programados, en un almacenamiento independiente y con una restauración ensayada en la nube.
+
+Pendientes no bloqueantes:
+
+- Cambiar el nombre o la institución de una cuenta necesita un comando propio. Hoy no existe.
+- Recalcular la historia tarda cerca de 12 segundos con 4.000 asientos. Conviene mejorarlo antes de acumular un historial grande.
+- Probar la interfaz en dispositivos físicos, Safari nativo, Dynamic Type y VoiceOver.
+- Comprobar también el contenido de `theme-color` en las pruebas e2e, no solo su presencia.
+- Simplificar el README.
+
+Desde la ola 2, la profundidad de cada revisión es proporcional al riesgo del cambio.
+
 Pendientes que quedaron de la ola 1 para la 2, aún sin implementar:
 
+- Conectar la interfaz con la persistencia.
 - Un puerto para leer la cola de revisión. Hoy `ReviewWriter` solo agrega elementos.
 - Un comando para registrar la apertura de una cuenta creada con saldo desconocido.
 
@@ -206,4 +232,4 @@ Claude coordina; agentes implementan por ownership; Codex audita de forma indepe
 - Gmail Personal: https://support.google.com/cloud/answer/15549945 ; sync: https://developers.google.com/workspace/gmail/api/guides/sync ; scopes: https://developers.google.com/workspace/gmail/api/auth/scopes
 - Banco de Chile: https://sitiospublicos.bancochile.cl/api-store/saldos-y-movimientos ; acceso de producción para personas no confirmado; priorizar correo y cartolas.
 
-**Siguiente acción:** implementar la ola 1 sobre los contratos de `src/contracts` y preparar la segunda auditoría independiente. Los detalles de APIs bancarias, formatos reales, identidad de restauración, costos, OAuth, OCR/Atajos, MFA e indicadores permanecen sujetos a pruebas. Ninguna decisión delegada sustituye autorizaciones de gasto, acceso a correo/banco o despliegue de producción.
+**Siguiente acción:** acordar el alcance de la ola 2 con el Product Owner. No comienza sin su autorización. Los detalles de APIs bancarias, formatos reales, identidad de restauración, costos, OAuth, OCR/Atajos, MFA e indicadores permanecen sujetos a pruebas. Ninguna decisión delegada sustituye autorizaciones de gasto, acceso a correo/banco o despliegue de producción.
