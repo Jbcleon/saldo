@@ -214,6 +214,16 @@ test('lo que viene reúne las cuotas por fecha de vencimiento', async ({ page })
   await expect(page.getByRole('link', { name: 'Ver la planificación' })).toBeVisible()
 })
 
+test('la evolución mensual sale de lo registrado', async ({ page }) => {
+  await page.goto(`${base}/planificacion`)
+  const trend = page.locator('section', { has: page.getByRole('heading', { name: 'Evolución de los últimos meses' }) })
+  // Los datos sintéticos abren sus cuentas a principios de año, así que hay seis meses completos.
+  await expect(trend.getByRole('listitem')).toHaveCount(6)
+  // Gastos del mes en curso: 10.000 + 30.000 + 100.000 + 5.000 revertidos, menos la reversión y 4.000 devueltos.
+  await expect(trend.getByRole('listitem').last().getByText('$136.000', { exact: true })).toBeVisible()
+  await expect(trend.getByText('Evolución no disponible')).toHaveCount(0)
+})
+
 test('saldo inicial posterior y cierre piden confirmación', async ({ page }) => {
   await page.goto(`${base}/cuentas/nueva`)
   await page.getByLabel('Nombre').fill('Recorrido sin saldo')

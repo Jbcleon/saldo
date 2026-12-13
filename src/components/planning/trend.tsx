@@ -1,7 +1,9 @@
-import type { PeriodResult } from '@/contracts'
+import type { MeasuredMoney, PeriodResult } from '@/contracts'
 import { formatMonth } from '../ui/format'
-import { Measured } from '../ui/money'
+import { isKnownZero, Measured } from '../ui/money'
 import { BarRow, barsOf } from './bars'
+
+const isNegative = (value: MeasuredMoney) => value.state !== 'unknown' && value.value.minor.startsWith('-')
 
 /** Del mes más antiguo al actual. Ingresos y gastos comparten escala para poder compararlos. */
 export function Trend({ months }: { months: readonly PeriodResult[] }) {
@@ -24,9 +26,12 @@ export function Trend({ months }: { months: readonly PeriodResult[] }) {
                 key={label}
                 term={<span className="text-ink-soft">{label}</span>}
                 width={width ?? null}
-                color={color}
+                color={isNegative(value) ? 'border border-ink-soft' : color}
               >
                 <Measured value={value} />
+                {isNegative(value) ? (
+                  <span className="block text-ink-soft text-xs">Se anuló más de lo registrado en el mes.</span>
+                ) : null}
               </BarRow>
             ))}
             <div className="flex items-baseline justify-between gap-4">
@@ -35,6 +40,21 @@ export function Trend({ months }: { months: readonly PeriodResult[] }) {
                 <Measured value={month.result} className="font-medium" />
               </dd>
             </div>
+            {(
+              [
+                ['Diferencia de cambio realizada', month.fxRealized],
+                ['Reajuste UF realizado', month.ufRealized],
+              ] as const
+            ).map(([label, value]) =>
+              isKnownZero(value) ? null : (
+                <div key={label} className="flex items-baseline justify-between gap-4">
+                  <dt className="text-ink-soft">{label}</dt>
+                  <dd className="text-right">
+                    <Measured value={value} />
+                  </dd>
+                </div>
+              ),
+            )}
           </dl>
         </li>
       ))}
