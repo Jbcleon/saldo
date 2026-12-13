@@ -5,6 +5,7 @@ import { Available } from '@/components/overview/available'
 import { MonthFlow } from '@/components/overview/month-flow'
 import { Upcoming } from '@/components/planning/upcoming'
 import { buttonStyles } from '@/components/ui/button'
+import { Detail } from '@/components/ui/detail'
 import { formatFullDay, formatMonth } from '@/components/ui/format'
 import { isKnownZero, Measured } from '@/components/ui/money'
 import { PageHeader, Section } from '@/components/ui/page-header'
@@ -57,7 +58,6 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
             <span className="block font-medium">
               {data.reviewCount === 1 ? '1 movimiento por revisar' : `${data.reviewCount} movimientos por revisar`}
             </span>
-            <span className="text-ink-soft text-sm">Algunas cifras son estimadas hasta resolverlos.</span>
           </span>
           <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
         </Link>
@@ -87,12 +87,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
               </Link>
             }
           >
-            <Measured
-              value={data.netWorth}
-              className="font-medium text-3xl tracking-tight"
-              noteClassName="mt-2 text-ink-soft leading-relaxed"
-            />
-            <p className="mt-3 text-ink-soft text-sm">Lo que tienes menos lo que debes.</p>
+            <Measured value={data.netWorth} className="font-medium text-3xl tracking-tight" />
             <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-3 text-sm">
               <div>
                 <dt className="text-ink-soft">Lo que tienes</dt>
@@ -107,20 +102,23 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
                 </dd>
               </div>
             </dl>
-            <dl className="mt-4 border-rule border-t pt-3 text-sm">
-              <dt className="text-ink-soft">Diferencia de cambio sin realizar</dt>
-              <dd className="mt-1">
-                <Measured value={data.fxUnrealized} />
-              </dd>
-              {isKnownZero(data.ufUnrealized) ? null : (
-                <>
-                  <dt className="mt-3 text-ink-soft">Reajuste UF sin realizar</dt>
-                  <dd className="mt-1">
-                    <Measured value={data.ufUnrealized} />
-                  </dd>
-                </>
-              )}
-            </dl>
+            <Detail label="Ver detalle">
+              <p>El patrimonio es lo que tienes menos lo que debes.</p>
+              <dl className="mt-3">
+                <dt className="text-ink-soft">Diferencia de cambio sin realizar</dt>
+                <dd className="mt-1">
+                  <Measured value={data.fxUnrealized} />
+                </dd>
+                {isKnownZero(data.ufUnrealized) ? null : (
+                  <>
+                    <dt className="mt-3 text-ink-soft">Reajuste UF sin realizar</dt>
+                    <dd className="mt-1">
+                      <Measured value={data.ufUnrealized} />
+                    </dd>
+                  </>
+                )}
+              </dl>
+            </Detail>
           </Section>
         </aside>
       </div>
