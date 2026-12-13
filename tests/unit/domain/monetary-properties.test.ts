@@ -1,5 +1,5 @@
 import fc from 'fast-check'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { type CategoryId, JournalDraftSchema, money, UNIT_CODES, UNITS } from '@/contracts'
 import { balancesOf, buildOperation, buildReversal, classify, valuate } from '@/domain/ledger'
 import { carryingValue } from '@/domain/ledger/position'
@@ -21,6 +21,8 @@ import {
 } from './support'
 
 const abs = (n: bigint) => (n < 0n ? -n : n)
+// Miles de casos por propiedad: con el equipo cargado superan los 5 segundos habituales sin que nada falle.
+vi.setConfig({ testTimeout: 30_000 })
 const opts = { seed: 467801, numRuns: 3000 }
 const max = 2n ** 63n - 1n
 
@@ -147,8 +149,7 @@ it('P04 generated acquisitions, partial use, own transfers with fees, liquidatio
     ),
     { ...opts, numRuns: 1000 },
   )
-  // Mil historias completas: con el equipo cargado superan los 5 segundos habituales sin que nada falle.
-}, 30_000)
+})
 
 it('P05 arbitrary partial refunds fully cancel historical expense even at unrelated settlement rates', () => {
   fc.assert(
