@@ -1,6 +1,7 @@
 import { Fragment } from 'react'
 import type { MeasuredMoney, Money } from '@/contracts'
 import { cn } from './cn'
+import { Detail } from './detail'
 import { formatMoney, GAP_LABEL } from './format'
 
 /** Un reajuste nulo y confirmado no aporta nada; uno desconocido sí debe verse. */
@@ -23,31 +24,42 @@ export function Amount({ value, sign, className }: { value: Money; sign?: boolea
   )
 }
 
-/** Muestra la cobertura junto al importe. Lo desconocido se escribe, nunca se dibuja como cero. */
+/**
+ * La cifra y una marca breve de su cobertura; el motivo queda en el detalle. Lo desconocido se escribe, nunca se dibuja como
+ * cero. `plain` es para dentro de un enlace, donde no puede haber un control: el motivo lo lee solo el lector de pantalla.
+ */
 export function Measured({
   value,
   className,
-  noteClassName = 'text-ink-soft',
+  plain = false,
 }: {
   value: MeasuredMoney
   className?: string
-  noteClassName?: string
+  plain?: boolean
 }) {
-  const note = cn('block font-normal text-sm tracking-normal', noteClassName)
-  if (value.state === 'unknown') {
+  const Box = plain ? 'span' : 'div'
+  if (value.state === 'known') {
     return (
-      <span className={cn('block', className)}>
-        Sin dato
-        <span className={note}>Porque {value.reasons.map((r) => GAP_LABEL[r]).join(' y ')}.</span>
-      </span>
+      <Box className={cn('block', className)}>
+        <Amount value={value.value} />
+      </Box>
     )
   }
+  const reasons = value.reasons.map((r) => GAP_LABEL[r]).join(' y ')
+  const unknown = value.state === 'unknown'
+  const note = `${unknown ? 'Porque' : 'Estimado:'} ${reasons}.`
+  const mark = unknown ? 'Por qué' : 'Estimado'
   return (
-    <span className={cn('block', className)}>
-      <Amount value={value.value} />
-      {value.state === 'estimated' ? (
-        <span className={note}>Estimado: {value.reasons.map((r) => GAP_LABEL[r]).join(' y ')}.</span>
-      ) : null}
-    </span>
+    <Box className={cn('block', className)}>
+      {unknown ? 'Sin dato' : <Amount value={value.value} />}
+      {plain ? (
+        <span className="block font-normal text-ink-soft text-sm tracking-normal">
+          {unknown ? null : <span aria-hidden="true">Estimado</span>}
+          <span className="sr-only">{note}</span>
+        </span>
+      ) : (
+        <Detail label={mark}>{note}</Detail>
+      )}
+    </Box>
   )
 }

@@ -1,4 +1,5 @@
 import type { MeasuredMoney, Overview } from '@/contracts'
+import { Detail } from '../ui/detail'
 import { isKnownZero, Measured } from '../ui/money'
 
 /** Únicamente magnitudes comparables. El cociente dibuja; los importes siguen exactos. */
@@ -36,31 +37,37 @@ export function MonthFlow({ month }: { month: Overview['month'] }) {
           </div>
         ))}
       </dl>
-      <p className="mt-4 text-ink-soft text-xs">
-        Importes registrados en el período. Excluye movimientos por revisar y provisionales.
-      </p>
-      <dl className="mt-5 border-rule border-t pt-4 text-sm">
-        <dt className="text-ink-soft">Diferencia de cambio realizada</dt>
-        <dd className="mt-1">
-          <Measured value={month.fxRealized} />
+      <dl className="flex items-baseline justify-between gap-4 border-rule border-t pt-4 text-sm">
+        <dt className="font-medium">Resultado del mes</dt>
+        <dd className="text-right">
+          <Measured value={month.result} className="font-semibold text-lg tracking-tight" />
         </dd>
-        {isKnownZero(month.ufRealized) ? null : (
-          <>
-            <dt className="mt-3 text-ink-soft">Reajuste UF realizado</dt>
-            <dd className="mt-1">
-              <Measured value={month.ufRealized} />
-            </dd>
-          </>
-        )}
-        {isKnownZero(month.ufRounding) ? null : (
-          <>
-            <dt className="mt-3 text-ink-soft">Redondeo de pagos en UF</dt>
-            <dd className="mt-1">
-              <Measured value={month.ufRounding} />
-            </dd>
-          </>
-        )}
       </dl>
+      <Detail label="Ver detalle">
+        <p>Importes registrados en el período. Excluye movimientos por revisar y provisionales.</p>
+        <dl className="mt-3">
+          <dt className="text-ink-soft">Diferencia de cambio realizada</dt>
+          <dd className="mt-1">
+            <Measured value={month.fxRealized} />
+          </dd>
+          {isKnownZero(month.ufRealized) ? null : (
+            <>
+              <dt className="mt-3 text-ink-soft">Reajuste UF realizado</dt>
+              <dd className="mt-1">
+                <Measured value={month.ufRealized} />
+              </dd>
+            </>
+          )}
+          {isKnownZero(month.ufRounding) ? null : (
+            <>
+              <dt className="mt-3 text-ink-soft">Redondeo de pagos en UF</dt>
+              <dd className="mt-1">
+                <Measured value={month.ufRounding} />
+              </dd>
+            </>
+          )}
+        </dl>
+      </Detail>
     </div>
   )
 }
