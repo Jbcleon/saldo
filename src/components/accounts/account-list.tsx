@@ -86,12 +86,11 @@ export function AccountRow({
         </span>
         <span className="ml-auto max-w-full text-right">
           {debt ? <span className="block text-ink-soft text-sm">Debes</span> : null}
-          <Measured value={account.balance} className="font-semibold text-lg" />
+          <Measured value={account.balance} className="font-semibold text-lg" plain />
           {foreign ? (
             <span className="block text-ink-soft text-sm">
               {account.baseBalance.state === 'unknown' ? <span className="block">En pesos</span> : null}
-              <Measured value={account.baseBalance} />
-              <QuoteNote applied={account.baseQuote} />
+              <Measured value={account.baseBalance} plain />
             </span>
           ) : null}
         </span>
@@ -101,6 +100,11 @@ export function AccountRow({
           </span>
         )}
       </Link>
+      {foreign && account.baseQuote ? (
+        <div className="px-2 text-right">
+          <QuoteNote applied={account.baseQuote} />
+        </div>
+      ) : null}
     </li>
   )
 }
