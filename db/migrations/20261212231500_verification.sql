@@ -3,8 +3,8 @@
 /*
  * Recalcula cada asiento en el orden en que se escribió, con los saldos de ese momento, y exige que sea idéntico al
  * guardado y a la huella del comando que lo creó. Detecta lo que ninguna restricción de tabla ve: una tasa, un costo o
- * una diferencia alterados, un asiento que falta o una división que no suma. No prueba quién creó el respaldo: eso le
- * corresponde a su cifrado autenticado.
+ * una diferencia alterados, un asiento que falta, una cuenta distinta de la que se abrió o una división que no suma. No
+ * prueba quién creó el respaldo: eso le corresponde a su cifrado autenticado.
  */
 create function private.verify_ledger() returns void
 language plpgsql stable set search_path = ''
@@ -82,6 +82,29 @@ begin
       end if;
     end loop;
   end loop;
+
+  -- Lo declarado al abrir una cuenta (nombre, institución, producto, unidad, fecha y si se conocía el saldo) más su asiento
+  -- de apertura deben reproducir la huella del comando que la creó.
+  if exists (
+    select from public.accounts account
+    left join public.journal_entries opening on opening.command_id = account.command_id and opening.kind = 'opening'
+    where account.product_kind is not null and not exists (
+      select from private.commands command
+      where command.id = account.command_id and command.name = 'open_account'
+        and command.response = jsonb_build_object(
+          'outcome', 'created', 'accountId', account.id, 'openingEntryId', opening.id)
+        and command.content_hash = private.content_hash(command.name, jsonb_build_object(
+          'account', jsonb_build_object(
+            'name', account.name, 'institution', account.institution, 'productKind', account.product_kind,
+            'unit', account.unit, 'openedOn', account.opened_on),
+          'openingKnown', account.opening_known,
+          'opening', jsonb_set(
+            private.entry_json(opening.id) - array['id', 'reverses', 'reversedBy', 'recordedAt'],
+            '{postings,0,account}', '{"kind": "opening"}')))
+    )
+  ) then
+    raise exception using errcode = 'data_corrupted', message = 'una cuenta no corresponde a su apertura';
+  end if;
 
   if exists (
     select from private.commands command

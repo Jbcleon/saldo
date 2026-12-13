@@ -51,6 +51,8 @@ async function transaction<T>(client: SqlClient, mode: string, run: () => Promis
   try {
     // Los instantes se escriben igual en cualquier servidor.
     await client.query(`set local timezone = 'UTC'`)
+    // Si RLS ocultaría filas al rol, la consulta falla en lugar de devolver un resultado incompleto.
+    await client.query('set local row_security = off')
     const result = await run()
     await client.query('commit')
     return result

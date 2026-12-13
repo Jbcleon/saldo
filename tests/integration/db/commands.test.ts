@@ -16,6 +16,7 @@ import { clp, INVALID_DRAFTS, system, VALID_DRAFTS } from '../../cases/journal'
 import { entryId as caseEntryId } from '../../cases/operations'
 import { REVERSALS } from '../../cases/reversal'
 import {
+  asSession,
   basisQuery,
   clpSingle,
   createDatabase,
@@ -420,6 +421,18 @@ describe('saldos leídos por el dominio', () => {
       expect(await send({ ...spent, occurredOn, postedOn: '2026-01-26' })).toBe(expected)
     })
 
+    it('una tasa oficial escrita de otra forma que la publicada', async () => {
+      const official = { ...quote('USD', '950'), source: 'official', provider: 'bcch_fx', date: '2026-01-13' } as const
+      await db.publish({ ...official, reference: 'Martes' })
+      const spent = (rate: string) => ({
+        ...single('income', dollars, money('USD', 100n), [{ ...official, rate, reference: 'Martes' }]),
+        occurredOn: official.date,
+      })
+      expect(await post(ledger, spent('950.00'))).toEqual(code('review_required'))
+      expect(await send(spent('950.00'))).toBe('review_required')
+      unwrap(await post(ledger, spent('950')))
+    })
+
     it('la publicación del viernes cuando el sábado tiene la suya', async () => {
       const official = { ...quote('USD', '910'), source: 'official', provider: 'bcch_fx', reference: 'Diaria' } as const
       const friday = { ...official, date: '2026-01-30' }
@@ -591,6 +604,10 @@ describe('aperturas y cuentas cerradas', () => {
       const { error } = await db.rpc(user(subject)).rpc('open_account', { request: wrong })
       expect(['invalid_input', 'review_required']).toContain(error?.message)
     }
+    // El mismo valor con otra escritura: la huella se calcula sobre el texto y después no se podría recalcular.
+    const text = JSON.stringify(open).replace('"scale":2', '"scale":2.0')
+    const raw = () => db.api.query('select public.open_account($1::jsonb)', [text])
+    await expect(asSession(db.api, user(subject), raw)).rejects.toThrow('invalid_input')
     expect(unwrap(await ledger.accounts())).toEqual([])
     expect(unwrap(await ledger.openAccount(open)).outcome).toBe('created')
   })

@@ -432,7 +432,8 @@ begin
       union all select * from public.official_quotes where entry.verifying
     ) official
     where official.provider = result.provider and official.base = result.base and official.quote = result.quote
-      and official.published_for = result.quoted_on and official.rate = result.rate
+      -- Como texto, igual que el motor: `950` y `950.00` son el mismo número, pero no la tasa publicada.
+      and official.published_for = result.quoted_on and official.rate::text = result.rate::text
       and official.reference = result.reference
   ) then
     perform private.fail('review_required', 'official_quote_unverified');

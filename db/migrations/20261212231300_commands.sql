@@ -313,11 +313,12 @@ begin
     built := private.build_opening(
       account, context.base_unit, opened_on, private.read_money(opening #> '{postings,0,amount}'),
       case when opening #> '{postings,0,fx}' <> 'null' then private.read_quote(opening #> '{postings,0,fx}') end, false);
-    if opening <> jsonb_build_object(
+    -- Como texto, para no aceptar otra escritura del mismo número: la huella no se podría recalcular desde las filas.
+    if opening::text <> jsonb_build_object(
       'kind', 'opening', 'occurredOn', opened_on, 'postedOn', opened_on, 'description', 'Saldo inicial',
       'bookUnit', context.base_unit, 'relatedEntryId', null, 'unmeasuredFx', '[]'::jsonb, 'unmeasuredUf', '[]'::jsonb,
       'postings', jsonb_set(private.postings_json(built), '{0,account}', '{"kind": "opening"}')
-    ) then
+    )::text then
       perform private.fail('invalid_input', 'opening_postings');
     end if;
     perform private.insert_entry(

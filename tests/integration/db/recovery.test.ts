@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type AccountId, type EntryId, money, type PostEntryRequest } from '@/contracts'
+import { buildOpening } from '@/domain/ledger'
 import { exportData, restoreData } from '@/infrastructure/db/backup'
 import {
   asSession,
   clpSingle,
   createDatabase,
+  DAY,
   manual,
+  openAccount,
   openCaseAccounts,
   post,
   prepare,
@@ -66,6 +69,19 @@ async function history(db: TestDatabase, subject: string) {
   const spent = await record(single('expense', dollars, usd(3_000n), [quote('USD', '990')]))
   await record(refund(bank, money('CLP', 15_000n), spent, [], usd(1_500n)))
   await record(single('expense', mortgage, money('CLF', 10_000n), [UF]))
+  // Un saldo desconocido y otro con asiento de apertura: lo que se declaró al abrir también es parte de la historia.
+  await record(clpSingle('income', await openAccount(ledger, 'savings', 'CLP', false), 5_000n))
+  const declared = {
+    idempotency: manual(),
+    name: 'Con apertura',
+    institution: 'Banco sintético',
+    productKind: 'demand' as const,
+    unit: 'USD' as const,
+    openedOn: DAY,
+    openingBalance: usd(700n),
+    fxQuotes: [quote('USD', '950')],
+  }
+  unwrap(await ledger.openAccount(unwrap(buildOpening(declared, 'CLP'))))
   return { ledger, bank }
 }
 
@@ -97,6 +113,15 @@ afterAll(async () => {
   await recovered.drop()
 })
 
+it('un rol que no puede ver todas las filas recibe un error, no un respaldo incompleto', async () => {
+  const db = await createDatabase()
+  await db.provision('auth-ana')
+  await db.admin.query('grant select on all tables in schema public, private to authenticated')
+  await db.api.query('set role authenticated')
+  await expect(exportData(db.api, schemaVersion())).rejects.toThrow(/row-level security/)
+  await db.drop()
+})
+
 describe('restauración', () => {
   it('rechaza un respaldo alterado, incompleto o de otro esquema sin escribir nada', async () => {
     const altered = backup.replace('"amount": -15990', '"amount": -15991')
@@ -124,6 +149,8 @@ describe('restauración', () => {
     if (hits !== 1 || result === rows) throw new Error('la alteración no encontró su fila')
     return result
   }
+  const DEBT = { product_kind: '"mortgage"', class: '"liability"' }
+  const DECLARED = { name: 'Con apertura' }
   it.each<[string, string, (rows: string) => string]>([
     ['una tasa', 'public.postings', where({ fx_rate: 990 }, { fx_rate: 991 })],
     ['la fecha de una cotización', 'public.postings', where({ fx_rate: 990 }, { fx_date: '"2026-01-14"' })],
@@ -139,6 +166,19 @@ describe('restauración', () => {
       'private.commands',
       (rows) => rows.replace('"openingEntryId": null', `"openingEntryId": "${ana}"`),
     ],
+    ['una apertura desconocida', 'public.accounts', where({ opening_known: false }, { opening_known: 'true' })],
+    ['la clase de una cuenta', 'public.accounts', where({ opening_known: false }, DEBT)],
+    [
+      'la clase y la apertura de una cuenta',
+      'public.accounts',
+      where({ opening_known: false }, { ...DEBT, opening_known: 'true' }),
+    ],
+    ['una apertura conocida', 'public.accounts', where({ product_kind: 'checking' }, { opening_known: 'false' })],
+    ['una cuenta con apertura', 'public.accounts', where(DECLARED, { product_kind: '"savings"' })],
+    ['el nombre de una cuenta', 'public.accounts', where(DECLARED, { name: '"Otra"' })],
+    ['la institución de una cuenta', 'public.accounts', where(DECLARED, { institution: 'null' })],
+    ['la fecha de una cuenta', 'public.accounts', where({ opening_known: false }, { opened_on: '"2026-01-02"' })],
+    ['la cuenta que creó un comando', 'private.commands', where({ name: 'open_account' }, { accountId: `"${ana}"` })],
     ['una publicación usada por un asiento', 'public.official_quotes', where({ rate: 40000 }, { rate: 40002 })],
     ['una división', 'public.classification_splits', (rows) => rows.replace('"amount": 15990', '"amount": 15989')],
     ['una operación en revisión', 'public.reviews', (rows) => rows.replace('"minor": "1"', '"minor": "2"')],

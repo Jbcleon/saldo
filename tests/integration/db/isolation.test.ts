@@ -10,6 +10,7 @@ import {
   openAccount,
   post,
   prepare,
+  refund,
   SERVICE,
   type Session,
   type TestDatabase,
@@ -165,7 +166,13 @@ describe('comandos y consultas', () => {
     // La solicitud es válida para Ana. Beto conoce los identificadores y la envía con su propia sesión.
     expect(await beto.post(unwrap(await prepare(db.ledger(ANA), expense(bank))))).toEqual(notFound)
     const moved = money('CLP', 1_000n)
-    for (const operation of [expense(bank), transfer('own_transfer', [own, moved], [bank, moved])]) {
+    const missing = '00000000-0000-4000-8000-000000000000' as EntryId
+    for (const operation of [
+      expense(bank),
+      transfer('own_transfer', [own, moved], [bank, moved]),
+      refund(own, moved, entryId),
+      refund(own, moved, missing),
+    ]) {
       expect(await beto.enqueue({ operation, reason: 'fx_missing' })).toEqual(notFound)
     }
     expect(
