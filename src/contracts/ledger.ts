@@ -203,3 +203,13 @@ export const OperationBasisSchema = z.strictObject({
   officialQuotes: z.array(FxQuoteSchema).max(16).optional(),
 })
 export type OperationBasis = z.infer<typeof OperationBasisSchema>
+
+/** Unidad de contabilización y publicaciones aplicables a una fecha, para abrir una cuenta que todavía no existe. */
+export const QuoteBasisQuerySchema = z.strictObject({ quotesOn: CalendarDateSchema })
+export type QuoteBasisQuery = z.infer<typeof QuoteBasisQuerySchema>
+export const QuoteBasisSchema = z.strictObject({
+  bookUnit: z.enum(UNIT_CODES),
+  /** El mismo criterio que `OperationBasis.officialQuotes`. */
+  officialQuotes: z.array(FxQuoteSchema).max(16),
+})
+export type QuoteBasis = z.infer<typeof QuoteBasisSchema>

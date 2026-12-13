@@ -21,6 +21,8 @@ import type {
   PostEntryRequest,
   PostedEntry,
   QueuedReview,
+  QuoteBasis,
+  QuoteBasisQuery,
   RecordedQuery,
   RecordOpeningRequest,
   RenameCategoryRequest,
@@ -54,6 +56,7 @@ export interface LedgerReader {
   entryDetail(id: JournalEntry['id']): Promise<Result<EntryDetail>>
   /** `not_found` si falta alguna cuenta o el asiento, o si son de otro propietario. */
   operationBasis(query: OperationBasisQuery): Promise<Result<OperationBasis>>
+  quoteBasis(query: QuoteBasisQuery): Promise<Result<QuoteBasis>>
   /**
    * Asiento ya registrado con esa clave, con `outcome: 'replayed'`, o `null`. Usa la misma huella que
    * `LedgerWriter.post`: si la clave existe con otro contenido, falla con `idempotency_conflict`.
