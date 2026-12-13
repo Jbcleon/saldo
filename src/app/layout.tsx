@@ -1,13 +1,50 @@
-import type { Metadata } from 'next'
+import { GeistSans } from 'geist/font/sans'
+import { FlaskConical } from 'lucide-react'
+import type { Metadata, Viewport } from 'next'
+import { cookies } from 'next/headers'
 import type { ReactNode } from 'react'
+import { Shell } from '@/components/shell/shell'
+import { parseTheme, THEME_COOKIE, themeColors } from '@/components/shell/theme'
+import { ThemeColor } from '@/components/shell/theme-color'
 import './globals.css'
 
-export const metadata: Metadata = { title: 'Saldo', description: 'Tu dinero, en perspectiva.' }
+export const metadata: Metadata = {
+  title: { default: 'Saldo', template: '%s | Saldo' },
+  description: 'Tu dinero, en perspectiva.',
+  appleWebApp: { capable: true, title: 'Saldo' },
+  formatDetection: { telephone: false },
+  robots: { index: false, follow: false },
+}
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+const readTheme = async () => parseTheme((await cookies()).get(THEME_COOKIE)?.value)
+
+/** La barra del sistema acompaña al tema elegido, o al del dispositivo en "Automático". */
+export async function generateViewport(): Promise<Viewport> {
+  const theme = await readTheme()
+  return {
+    viewportFit: 'cover',
+    themeColor: themeColors(theme),
+  }
+}
+
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  // Leer la cookie deja todas las rutas en renderizado dinámico, sin HTML compartido en caché.
+  const theme = await readTheme()
   return (
-    <html lang="es-CL">
-      <body>{children}</body>
+    <html lang="es-CL" className={GeistSans.variable} data-theme={theme === 'system' ? undefined : theme}>
+      <body className="font-sans antialiased">
+        <ThemeColor />
+        <Shell
+          banner={
+            <p className="demo-banner">
+              <FlaskConical aria-hidden="true" className="size-4 shrink-0" />
+              Demostración con datos sintéticos
+            </p>
+          }
+        >
+          {children}
+        </Shell>
+      </body>
     </html>
   )
 }
