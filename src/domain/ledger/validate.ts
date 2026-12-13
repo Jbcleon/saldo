@@ -2,9 +2,6 @@ import {
   type AccountRef,
   ENTRY_SYSTEM_ROLES,
   type JournalDraft,
-  JournalDraftSchema,
-  type PostEntryRequest,
-  PostEntryRequestSchema,
   type Posting,
   type Result,
   type SystemAccountRole,
@@ -12,7 +9,6 @@ import {
 } from '@/contracts'
 import { attempt, Fault } from '../fault'
 import { convert, minorOf } from '../money/money'
-import { buildOperation, type OperationContext } from './operations'
 
 export type UnitOf = (ref: Exclude<AccountRef, { kind: 'system' }>) => UnitCode | undefined
 
@@ -56,7 +52,7 @@ function checkPosting(posting: Posting, draft: JournalDraft, unitOf: UnitOf) {
 
 /**
  * Cada ajuste de costo acompaña a un movimiento de la misma cuenta y tiene su contrapartida exacta en `fx_gain` o
- * `fx_loss`. Sin ese movimiento sería una diferencia no realizada, que no se contabiliza.
+ * `fx_loss`, o en las de UF. Sin ese movimiento sería una diferencia no realizada, que no se contabiliza.
  */
 function checkFxDifferences({ kind, bookUnit, postings, intent }: JournalDraft) {
   const differences = postings.filter(isFxDifference)
@@ -95,71 +91,3 @@ export function assertDraft(draft: JournalDraft, unitOf: UnitOf): JournalDraft {
 /** Solo estructura, unidades y suma: no comprueba el costo ni autoriza escrituras. Útil para leer casos históricos. */
 export const validateDraftStructure = (draft: JournalDraft, unitOf: UnitOf): Result<JournalDraft> =>
   attempt(() => assertDraft(draft, unitOf))
-
-/**
- * Valida una operación nueva reconstruyéndola a partir de su intención y lecturas confiables. Solo acepta la forma
- * canónica del constructor. No se autoriza escritura con una función que solo resuelve unidades de cuenta.
- * La persistencia debe repetir el cálculo independientemente, después de bloquear cuentas y comprobar basis.
- */
-export const validateDraft = (draft: JournalDraft, context: OperationContext): Result<JournalDraft> =>
-  attempt(() => {
-    const parsed = JournalDraftSchema.safeParse(draft)
-    if (!parsed.success) throw new Fault('invalid_input', 'draft')
-    if (typeof context !== 'object' || context === null || !(context.accounts instanceof Map)) {
-      throw new Fault('invalid_input', 'context_required')
-    }
-    const input = parsed.data
-    if (input.intent === undefined || input.kind === 'opening') throw new Fault('review_required', 'intent_required')
-    if (input.intent.type !== input.kind || input.bookUnit !== context.bookUnit)
-      throw new Fault('invalid_input', 'intent_kind')
-    const expected = buildOperation(
-      {
-        ...input.intent,
-        occurredOn: input.occurredOn,
-        postedOn: input.postedOn,
-        description: input.description,
-        idempotency: { source: 'manual', connectionId: null, reference: 'validation' },
-      },
-      context,
-    )
-    if (!expected.ok) throw new Fault(expected.error.code, expected.error.detail)
-    if (JSON.stringify(input) !== JSON.stringify(expected.value.draft))
-      throw new Fault('invalid_input', 'noncanonical_postings')
-    return input
-  })
-
-/** También comprueba que la solicitud declare exactamente las versiones y devoluciones leídas para calcular. */
-export const validatePostRequest = (request: PostEntryRequest, context: OperationContext): Result<PostEntryRequest> =>
-  attempt(() => {
-    const parsed = PostEntryRequestSchema.safeParse(request)
-    if (!parsed.success) throw new Fault('invalid_input', 'request')
-    const validated = validateDraft(parsed.data.draft, context)
-    if (!validated.ok) throw new Fault(validated.error.code, validated.error.detail)
-    const expected = buildOperation(
-      {
-        ...parsed.data.draft.intent,
-        occurredOn: parsed.data.draft.occurredOn,
-        postedOn: parsed.data.draft.postedOn,
-        description: parsed.data.draft.description,
-        idempotency: parsed.data.idempotency,
-      },
-      context,
-    )
-    if (!expected.ok) throw new Fault(expected.error.code, expected.error.detail)
-    const actual = parsed.data.basis
-    const required = expected.value.basis
-    if (
-      actual.positions.length !== required.positions.length ||
-      required.positions.some((p) => !actual.positions.some((a) => a.accountId === p.accountId))
-    ) {
-      throw new Fault('invalid_input', 'basis_accounts')
-    }
-    if (
-      required.positions.some(
-        (p) => actual.positions.find((a) => a.accountId === p.accountId)?.version !== p.version,
-      ) ||
-      JSON.stringify(actual.refunded) !== JSON.stringify(required.refunded)
-    )
-      throw new Fault('stale_position')
-    return parsed.data
-  })

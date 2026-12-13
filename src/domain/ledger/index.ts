@@ -10,4 +10,5 @@ export {
 } from './operations'
 export type { AccountState, Position } from './position'
 export { buildReversal, type Reversal, type ReversalContext } from './reversal'
-export { type UnitOf, validateDraft, validateDraftStructure, validatePostRequest } from './validate'
+export { type UnitOf, validateDraftStructure } from './validate'
+export { validateDraft, validatePostRequest } from './verify'

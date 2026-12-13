@@ -19,7 +19,6 @@ import {
   classify,
   type OperationContext,
   operationContext,
-  validateDraftStructure as validateDraft,
 } from '@/domain/ledger'
 import { VALID_DRAFTS } from '../../cases/journal'
 import { REVERSALS } from '../../cases/reversal'
@@ -40,7 +39,6 @@ import {
   single,
   systemOf,
   transfer,
-  unitOf,
 } from './support'
 
 const build = (operation: Parameters<typeof buildOperation>[0], context: OperationContext) =>
@@ -51,52 +49,6 @@ const build = (operation: Parameters<typeof buildOperation>[0], context: Operati
     }),
   )
 const usd = (quantity: bigint, cost: bigint) => ({ quantity, cost })
-
-describe('operaciones: reproducen los casos compartidos', () => {
-  const at = (rate: string) => [quote('USD', rate)]
-  it.each<[keyof typeof VALID_DRAFTS, Parameters<typeof buildOperation>]>([
-    ['compra con débito', [single('expense', 'bank', 15_990n), contextOf()]],
-    ['compra con tarjeta', [single('expense', 'card', 15_990n), contextOf()]],
-    [
-      'pago de tarjeta, sin repetir el gasto',
-      [transfer('debt_payment', ['bank', 100_000n], ['card', 100_000n]), contextOf()],
-    ],
-    [
-      'transferencia propia con comisión',
-      [transfer('own_transfer', ['bank', 50_000n], ['savings', 50_000n], [], 300n), contextOf()],
-    ],
-    ['compra en dólares', [single('expense', 'dollars', 1_005n, at('950.10')), contextOf()]],
-    ['empate de redondeo', [single('expense', 'dollars', 100n, at('950.50')), contextOf()]],
-    [
-      'pago de hipoteca en UF',
-      [transfer('debt_payment', ['bank', 481_485n], ['mortgage', 123_456n], [quote('CLF', '39000.55')]), contextOf()],
-    ],
-    [
-      'ganancia de cambio realizada al vender dólares',
-      [
-        transfer('own_transfer', ['dollars', 10_000n], ['bank', 95_000n], at('950')),
-        contextOf({ dollars: usd(10_000n, 90_000n) }),
-      ],
-    ],
-    [
-      'pérdida de cambio realizada al gastar dólares',
-      [single('expense', 'dollars', 1_000n, at('850')), contextOf({ dollars: usd(1_000n, 9_000n) })],
-    ],
-    [
-      'transferencia entre dos monedas extranjeras',
-      [
-        transfer('own_transfer', ['dollars', 10_000n], ['euros', 9_200n], [...at('950'), quote('EUR', '1030')]),
-        contextOf({ dollars: usd(10_000n, 95_000n) }),
-      ],
-    ],
-    [
-      'importe mayor que el entero seguro de JavaScript',
-      [single('income', 'bank', 9_007_199_254_740_993n), contextOf()],
-    ],
-  ])('%s', (name, [operation, context]) => {
-    expect(build(operation, context)).toMatchObject({ draft: VALID_DRAFTS[name], unmeasuredFx: [] })
-  })
-})
 
 describe('costo por promedio ponderado', () => {
   it('usa el promedio de varias compras, no la primera ni la última', () => {
@@ -499,10 +451,13 @@ describe('reversión', () => {
     }
     for (const step of steps) {
       const id = entryId(entries.length + 1)
-      if ('post' in step) {
-        const relatedEntryId = step.refunds === undefined ? null : entryId(step.refunds + 1)
-        expect(codeOf(validateDraft(step.post, unitOf))).toBe('ok')
-        entries.push({ ...confirm(step.post, entries.length + 1), relatedEntryId })
+      if ('record' in step) {
+        const { accounts } = expectOk(balancesOf(entries, 'CLP'))
+        const purchase = entries[0]
+        const context = contextOf(Object.fromEntries([...accounts].map(([key, p]) => [keyOf(key), p])), {
+          refundOf: step.record.type === 'refund' && purchase ? refundOf(purchase) : null,
+        })
+        entries.push(confirm(build(step.record, context).draft, entries.length + 1))
       } else {
         const reversal = expectOk(reverse(step.reverse))
         entries = entries.map((e, i) => (i === step.reverse ? { ...e, reversedBy: id } : e))

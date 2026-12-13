@@ -34,6 +34,7 @@ export const SYSTEM_ACCOUNTS = {
   /** Diferencias de cambio realizadas: nunca se suman a los ingresos y gastos ordinarios. */
   fx_gain: 'income',
   fx_loss: 'expense',
+  /** Reajustes realizados de saldos en UF: tampoco son ordinarios y se informan aparte del cambio de moneda. */
   uf_gain: 'income',
   uf_loss: 'expense',
 } as const satisfies Record<string, AccountClass>
@@ -54,8 +55,8 @@ export type AccountRef = z.infer<typeof AccountRefSchema>
  * obligatorio y `bookAmount` es `amount × rate` redondeado a la unidad menor, con la mitad lejos de cero.
  *
  * Ajuste de costo: al salir un saldo en otra unidad, una partida con `amount` cero y `fx` null
- * lleva su costo contable al promedio ponderado, y `fx_gain` o `fx_loss` recibe la contrapartida exacta en el mismo
- * asiento. Así la cantidad original no cambia y la diferencia realizada queda separada. La no realizada no es una
+ * lleva su costo contable al promedio ponderado, y `fx_gain` o `fx_loss` (`uf_gain` o `uf_loss` si la cuenta está en
+ * UF) recibe la contrapartida exacta en el mismo asiento. Así la cantidad original no cambia y la diferencia realizada queda separada. La no realizada no es una
  * partida: solo existe en las vistas. Por eso todo ajuste acompaña a un movimiento con `fx` de la misma cuenta.
  *
  * En una transferencia propia en la misma moneda, `valuation: 'carryover'` conserva cantidad y costo con `fx: null`.
@@ -166,9 +167,12 @@ export type AccountPosition = z.infer<typeof AccountPositionSchema>
 
 /** Devoluciones vigentes de un gasto, sin contar las revertidas. */
 export const RefundedSchema = z.strictObject({
-  /** Cantidad devuelta en la unidad original del gasto. */
+  /**
+   * Suma de `historicalPortion.amount` de las devoluciones vigentes, en la unidad original del gasto. No es lo
+   * liquidado: una compra en dólares devuelta en pesos suma los dólares que se devolvieron.
+   */
   amount: MoneySchema,
-  /** Gasto que ya descontaron esas devoluciones, en la unidad de contabilización. */
+  /** Gasto que ya descontaron esas devoluciones: lo acreditado en `expense`, sin diferencias de cambio ni de UF. */
   book: MoneySchema,
   /** Solo historia anterior; si es distinto de cero requiere reconstruir la asignación antes de nuevas devoluciones. */
   otherBook: MoneySchema,

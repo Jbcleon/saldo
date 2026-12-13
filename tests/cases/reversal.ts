@@ -1,20 +1,25 @@
-import type { ErrorCode, JournalDraft, Posting } from '@/contracts'
-import { account, carrying, clp, draft, foreign, system } from './journal'
-
-/** `refunds` y `reverse` apuntan a un paso anterior por su posición en la lista. */
-export type Step = { post: JournalDraft; refunds?: number } | { reverse: number }
+import type { ErrorCode, Posting, RecordOperation } from '@/contracts'
+import { money } from '@/contracts'
+import { account, carrying, clp, foreign, system } from './journal'
+import { entryId, quote, refund as refundOperation, single, transfer } from './operations'
 
 /**
- * Casos dorados de reversión. Se registran los pasos en orden, todos válidos, y luego se revierte `target`: el resultado
- * son las partidas esperadas o el código de error.
+ * `reverse` apunta a un paso anterior por su posición en la lista. Las devoluciones se refieren al primer paso, cuyo
+ * identificador sintético es `entryId(1)`.
+ */
+export type Step = { record: RecordOperation } | { reverse: number }
+
+/**
+ * Casos dorados de reversión. Las cuentas parten vacías; se registran los pasos en orden, todos válidos, y luego se
+ * revierte `target`: el resultado son las partidas esperadas o el código de error.
  */
 export type ReversalCase = { steps: Step[]; target: number; expected: Posting[] | ErrorCode }
 
 const buy = (usd: bigint, rate: string, book: bigint): Step => ({
-  post: draft('own_transfer', [clp(account('bank'), -book), foreign(account('dollars'), 'USD', usd, rate, book)]),
+  record: transfer('own_transfer', ['bank', book], ['dollars', usd], [quote('USD', rate)]),
 })
 const sell = (usd: bigint, rate: string, book: bigint): Step => ({
-  post: draft('own_transfer', [foreign(account('dollars'), 'USD', -usd, rate, -book), clp(account('bank'), book)]),
+  record: transfer('own_transfer', ['dollars', usd], ['bank', book], [quote('USD', rate)]),
 })
 const unbuy = (usd: bigint, rate: string, book: bigint) => [
   clp(account('bank'), book),
@@ -23,10 +28,14 @@ const unbuy = (usd: bigint, rate: string, book: bigint) => [
 
 // Dos compras de 100 USD, a 900 y a 1.000. El costo promedio es 950.
 const purchases = [buy(10_000n, '900', 90_000n), buy(10_000n, '1000', 100_000n)]
-const purchase: Step = { post: draft('expense', [clp(account('bank'), -1_000n), clp(system('expense'), 1_000n)]) }
-const refund: Step = {
-  post: draft('refund', [clp(account('bank'), 400n), clp(system('expense'), -400n)]),
-  refunds: 0,
+const purchase: Step = { record: single('expense', 'bank', 1_000n) }
+const refund: Step = { record: refundOperation('bank', 400n, entryId(1)) }
+// Dos cargos de 1 UF, a 39.000 y a 41.000, y el pago de una al costo promedio.
+const debts: Step[] = ['39000', '41000'].map((rate) => ({
+  record: single('expense', 'mortgage', 10_000n, [quote('CLF', rate)]),
+}))
+const payment: Step = {
+  record: transfer('debt_payment', ['bank', 40_000n], ['mortgage', 10_000n], [quote('CLF', '40000')]),
 }
 
 export const REVERSALS: Record<string, ReversalCase> = {
@@ -71,6 +80,42 @@ export const REVERSALS: Record<string, ReversalCase> = {
     steps: [purchase, refund, { reverse: 1 }],
     target: 0,
     expected: [clp(account('bank'), 1_000n), clp(system('expense'), -1_000n)],
+  },
+  // Se pagaron 40.000 por la deuda que queda, de 41.000. Es reajuste de UF, no cambio de moneda.
+  'deuda en UF saldada con costo residual: se cierra como reajuste': {
+    steps: [...debts, payment],
+    target: 0,
+    expected: [
+      foreign(account('mortgage'), 'CLF', 10_000n, '39000', 39_000n),
+      clp(system('expense'), -39_000n),
+      carrying(account('mortgage'), 'CLF', 1_000n),
+      clp(system('uf_gain'), -1_000n),
+    ],
+  },
+  'el gasto de una compra devuelta en otra moneda no se revierte': {
+    steps: [
+      { record: single('expense', 'dollars', 10_000n, [quote('USD', '900')]) },
+      { record: refundOperation('bank', 100_000n, entryId(1), [], money('USD', 10_000n)) },
+    ],
+    target: 0,
+    expected: 'not_reversible',
+  },
+  'la devolución en otra moneda revierte su diferencia de cambio': {
+    steps: [
+      { record: single('expense', 'dollars', 10_000n, [quote('USD', '900')]) },
+      { record: refundOperation('bank', 100_000n, entryId(1), [], money('USD', 10_000n)) },
+    ],
+    target: 1,
+    expected: [clp(account('bank'), -100_000n), clp(system('expense'), 90_000n), clp(system('fx_gain'), 10_000n)],
+  },
+  'el saldo resultante no cabe en el rango': {
+    steps: [
+      { record: single('expense', 'bank', 1n) },
+      { record: single('income', 'bank', 2n ** 63n - 1n) },
+      { record: single('income', 'bank', 1n) },
+    ],
+    target: 0,
+    expected: 'out_of_range',
   },
   'reversión repetida': { steps: [purchase, { reverse: 0 }], target: 0, expected: 'already_reversed' },
   'reversión de una reversión': { steps: [purchase, { reverse: 0 }], target: 1, expected: 'not_reversible' },

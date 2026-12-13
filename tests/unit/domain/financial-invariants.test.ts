@@ -21,7 +21,7 @@ import {
   valuate,
 } from '@/domain/ledger'
 import { aggregateOf, quoteApplicability } from '@/domain/money'
-import { FINANCIAL_CASES } from '../../cases/financial'
+import { FINANCIAL_CASES, FORGED_CASES } from '../../cases/financial'
 import { account, carrying, clp, draft, foreign, system } from '../../cases/journal'
 import {
   bookOf,
@@ -55,6 +55,7 @@ describe('intenciones y lecturas compartidas con persistencia', () => {
       ),
     ).toBe('ok')
     const p = built.draft.postings
+    if (expected.draft !== undefined) expect(built.draft).toMatchObject(expected.draft)
     if (expected.expense !== undefined) expect(systemOf(p, 'expense')).toBe(expected.expense)
     if (expected.fx !== undefined) expect(realizedOf(p)).toBe(expected.fx)
     if (expected.uf !== undefined) expect(-(systemOf(p, 'uf_gain') + systemOf(p, 'uf_loss'))).toBe(expected.uf)
@@ -71,6 +72,39 @@ describe('intenciones y lecturas compartidas con persistencia', () => {
       })
     }
   })
+})
+
+describe('asientos alterados', () => {
+  it.each(FORGED_CASES)('rechaza $name', ({ operation, basis, forge }) => {
+    const context = operationContext(basis)
+    const built = expectOk(buildOperation(operation, context))
+    expect(codeOf(validateDraft(built.draft, context))).toBe('ok')
+    const altered = forge(built.draft)
+    const request = { idempotency: operation.idempotency, draft: altered, basis: built.basis }
+    // La forma y la suma son correctas: no basta el contrato para detectarlos.
+    expect(PostEntryRequestSchema.safeParse(request).success).toBe(true)
+    expect(altered.postings.reduce((sum, p) => sum + BigInt(p.bookAmount.minor), 0n)).toBe(0n)
+    expect(codeOf(validatePostRequest(request, context))).toBe('invalid_input')
+  })
+})
+
+it('la comprobación no depende del orden de las claves que devuelve jsonb', () => {
+  const shuffle = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(shuffle)
+    if (typeof value !== 'object' || value === null) return value
+    return Object.fromEntries(
+      Object.entries(value)
+        .reverse()
+        .map(([key, item]) => [key, shuffle(item)]),
+    )
+  }
+  for (const { operation, basis, expected } of FINANCIAL_CASES) {
+    if (expected.code !== 'ok') continue
+    const built = expectOk(buildOperation(operation, operationContext(basis)))
+    const request = { idempotency: operation.idempotency, draft: built.draft, basis: built.basis }
+    const context = operationContext(shuffle(basis) as typeof basis)
+    expect(codeOf(validatePostRequest(shuffle(request) as typeof request, context))).toBe('ok')
+  }
 })
 
 it('exige una intención comprobable y rechaza una salida sin cuenta destino', () => {
@@ -349,4 +383,86 @@ it('el arrastre BCCh solo admite fines de semana y conserva fecha y advertencia'
   expect(expectOk(valuate({ quantity: 100n, cost: 850n }, 'USD', 'CLP', fx, '2026-01-15', [fx])).value.state).toBe(
     'unknown',
   )
+})
+
+it('un costo desconocido en UF afecta al reajuste, no al cambio de moneda', () => {
+  const fx = quote('CLF', '40000')
+  const context = contextOf({ mortgage: null }, { officialQuotes: [fx] })
+  const { draft: entry } = expectOk(buildOperation(single('expense', 'mortgage', 100n, [fx]), context))
+  expect(entry).toMatchObject({ unmeasuredFx: [], unmeasuredUf: [idOf('mortgage')] })
+  const result = expectOk(resultOf(expectOk(balancesOf([entry], 'CLP')), 'CLP'))
+  expect([result.ufRealized.state, result.fxRealized.state]).toEqual(['unknown', 'known'])
+})
+
+it('la reversión de un asiento medido también está medida', () => {
+  const context = contextOf({ dollars: { quantity: 100n, cost: 900n } })
+  const entry = confirm(
+    expectOk(buildOperation(single('expense', 'dollars', 100n, [quote('USD', '950')]), context)).draft,
+  )
+  const reverse = expectOk(
+    buildReversal(
+      entry,
+      { reversedOn: '2026-02-01', reason: 'Corrección sintética' },
+      { accounts: contextOf().accounts, hasActiveRefunds: false },
+    ),
+  )
+  expect(reverse).toMatchObject({ unmeasuredFx: [], unmeasuredUf: [] })
+  expect(knownMinor(expectOk(resultOf(expectOk(balancesOf([reverse], 'CLP')), 'CLP')).fxRealized)).toBe(-50n)
+})
+
+it('tras revertir una parcial, la siguiente no devuelve gasto de más ni de menos', () => {
+  // 1.000 centavos que costaron 2 pesos. Queda vigente 1 centavo que ya descontó 1 peso.
+  const entry = confirm(
+    expectOk(buildOperation(single('expense', 'dollars', 1_000n, [quote('USD', '0.2')]), contextOf())).draft,
+  )
+  const back = (portion: bigint, done: bigint, credited: bigint) => {
+    const context = contextOf({}, { refundOf: refundOf(entry, done, credited) })
+    return -systemOf(
+      expectOk(buildOperation(refund('dollars', portion, entry.id, [quote('USD', '0.2')]), context)).draft.postings,
+      'expense',
+    )
+  }
+  expect(back(1n, 1n, 1n)).toBe(0n)
+  expect(back(998n, 2n, 1n)).toBe(1n)
+})
+
+it('la solicitud declara exactamente las cuentas y devoluciones leídas', () => {
+  const purchase = confirm(expectOk(buildOperation(single('expense', 'bank', 100n), contextOf())).draft)
+  const operation = refund('bank', 40n, purchase.id)
+  const built = expectOk(buildOperation(operation, contextOf({}, { refundOf: refundOf(purchase) })))
+  const request = { idempotency: operation.idempotency, draft: built.draft, basis: built.basis }
+  const extra = { accountId: idOf('savings'), version: 1 }
+  const context = contextOf({}, { refundOf: refundOf(purchase) })
+  expect(codeOf(validatePostRequest(request, context))).toBe('ok')
+  const wider = { ...request, basis: { ...request.basis, positions: [...request.basis.positions, extra] } }
+  expect(codeOf(validatePostRequest(wider, context))).toBe('invalid_input')
+  // Otra devolución se confirmó entre la lectura y la escritura, y el asiento resultante es el mismo.
+  const later = contextOf({}, { refundOf: refundOf(purchase, 10n, 10n) })
+  expect(codeOf(validatePostRequest(request, later))).toBe('stale_position')
+})
+
+it('la cotización declarada como oficial coincide en tasa, fecha y referencia con la publicada', () => {
+  const fx = quote('CLF', '40000')
+  const spend = (declared: typeof fx) =>
+    buildOperation(single('expense', 'mortgage', 100n, [declared]), contextOf({}, { officialQuotes: [fx] }))
+  expect(codeOf(spend(fx))).toBe('ok')
+  const unverified = { ok: false, error: { code: 'review_required', detail: 'official_quote_unverified' } }
+  expect(spend({ ...fx, rate: '40001' })).toEqual(unverified)
+  expect(spend({ ...fx, reference: 'Otra publicación' })).toEqual(unverified)
+  const stale = { ...fx, date: '2026-01-14' }
+  expect(buildOperation(single('expense', 'mortgage', 100n, [fx]), contextOf({}, { officialQuotes: [stale] }))).toEqual(
+    unverified,
+  )
+})
+
+it('una publicación del BCCh que no es de viernes no se arrastra', () => {
+  const thursday = {
+    ...quote('USD', '900'),
+    source: 'official' as const,
+    provider: 'bcch_fx' as const,
+    reference: 'Publicación sintética',
+    date: '2026-01-15',
+  }
+  expect(quoteApplicability(thursday, '2026-01-15')).toBe('current')
+  for (const on of ['2026-01-16', '2026-01-17']) expect(() => quoteApplicability(thursday, on)).toThrow()
 })

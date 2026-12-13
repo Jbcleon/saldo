@@ -1,6 +1,16 @@
-import type { AccountPosition, FxQuote, OperationBasis, RecordOperation } from '@/contracts'
+import type {
+  AccountPosition,
+  ErrorCode,
+  FxQuote,
+  JournalDraft,
+  OperationBasis,
+  OperationDraft,
+  Posting,
+  RecordOperation,
+} from '@/contracts'
 import { money } from '@/contracts'
-import { ACCOUNTS, account, clp, draft, foreign, system } from './journal'
+import { account, carrying, clp, draft, foreign, system, VALID_DRAFTS } from './journal'
+import { ACCOUNTS, type AccountKey, entryId, quote, refund, single, transfer } from './operations'
 
 const key = { source: 'manual', connectionId: null, reference: 'synthetic-command' } as const
 const common = {
@@ -58,12 +68,171 @@ export type FinancialCase = {
   operation: RecordOperation
   basis: OperationBasis
   expected:
-    | { code: 'ok'; expense?: bigint; fx?: bigint; uf?: bigint; costOut?: bigint; unmeasured?: boolean }
-    | { code: 'review_required' | 'out_of_range' }
+    | {
+        code: 'ok'
+        expense?: bigint
+        fx?: bigint
+        uf?: bigint
+        costOut?: bigint
+        unmeasured?: boolean
+        /** Asiento completo, salvo la intención y la cobertura. */
+        draft?: JournalDraft
+      }
+    | { code: ErrorCode }
 }
 
-/** Casos de intención + lectura confiable, ejecutables también contra la próxima versión de las RPC. */
+type Holdings = Partial<Record<AccountKey, readonly [quantity: bigint, cost: bigint] | null>>
+/** Lectura confiable de las cuentas de la operación. Una posición omitida está vacía; `null` es desconocida. */
+const read = (operation: RecordOperation, holdings: Holdings = {}): OperationBasis => {
+  const ids: string[] =
+    'amountOut' in operation ? [operation.fromAccountId, operation.toAccountId] : [operation.accountId]
+  return {
+    bookUnit: 'CLP',
+    accounts: (Object.keys(ACCOUNTS) as AccountKey[])
+      .filter((key) => ids.includes(ACCOUNTS[key].id))
+      .map((key) => {
+        const held = holdings[key]
+        const [quantity, cost] = held ?? [0n, 0n]
+        return position(key, quantity, cost, held !== null)
+      }),
+    refundOf: null,
+    officialQuotes: operation.fxQuotes.filter((q) => q.source === 'official'),
+  }
+}
+
+const golden = (name: string, operation: RecordOperation, holdings?: Holdings): FinancialCase => {
+  const expected = VALID_DRAFTS[name]
+  if (expected === undefined) throw new Error(`falta el asiento: ${name}`)
+  return { name, operation, basis: read(operation, holdings), expected: { code: 'ok', draft: expected } }
+}
+const rejected = (name: string, code: ErrorCode, operation: RecordOperation, holdings?: Holdings): FinancialCase => ({
+  name,
+  operation,
+  basis: read(operation, holdings),
+  expected: { code },
+})
+
+const at = (rate: string) => [quote('USD', rate)]
+const pesoPurchase = {
+  ...original,
+  ...draft('expense', [clp(account('bank'), -40_000n), clp(system('expense'), 40_000n)]),
+}
+const pesoRefund = (into: bigint): Pick<FinancialCase, 'operation' | 'basis'> => {
+  const operation = refund('mortgage', into, original.id, [uf], money('CLP', 40_000n))
+  return {
+    operation,
+    basis: {
+      ...read(operation),
+      refundOf: { entry: pesoPurchase, refunded: { amount: zero, book: zero, otherBook: zero } },
+    },
+  }
+}
+
+/** Casos de intención + lectura confiable: el motor y las RPC deben producir el mismo asiento o el mismo código. */
 export const FINANCIAL_CASES: FinancialCase[] = [
+  golden('compra con débito', single('expense', 'bank', 15_990n)),
+  golden('compra con tarjeta', single('expense', 'card', 15_990n)),
+  golden('pago de tarjeta, sin repetir el gasto', transfer('debt_payment', ['bank', 100_000n], ['card', 100_000n])),
+  golden(
+    'transferencia propia con comisión',
+    transfer('own_transfer', ['bank', 50_000n], ['savings', 50_000n], [], 300n),
+  ),
+  golden('compra en dólares', single('expense', 'dollars', 1_005n, at('950.10'))),
+  golden('empate de redondeo', single('expense', 'dollars', 100n, at('950.50'))),
+  golden(
+    'pago de hipoteca en UF',
+    transfer('debt_payment', ['bank', 481_485n], ['mortgage', 123_456n], [quote('CLF', '39000.55')]),
+  ),
+  golden(
+    'ganancia de cambio realizada al vender dólares',
+    transfer('own_transfer', ['dollars', 10_000n], ['bank', 95_000n], at('950')),
+    { dollars: [10_000n, 90_000n] },
+  ),
+  golden('pérdida de cambio realizada al gastar dólares', single('expense', 'dollars', 1_000n, at('850')), {
+    dollars: [1_000n, 9_000n],
+  }),
+  golden(
+    'transferencia entre dos monedas extranjeras',
+    transfer('own_transfer', ['dollars', 10_000n], ['euros', 9_200n], [...at('950'), quote('EUR', '1030')]),
+    { dollars: [10_000n, 95_000n] },
+  ),
+  golden(
+    'transferencia propia en dólares, al costo histórico',
+    transfer('own_transfer', ['dollars', 4_000n], ['dollarSavings', 4_000n]),
+    { dollars: [10_000n, 90_000n] },
+  ),
+  golden('importe mayor que el entero seguro de JavaScript', single('income', 'bank', 9_007_199_254_740_993n)),
+  rejected(
+    'una transferencia propia no llega a una deuda',
+    'invalid_input',
+    transfer('own_transfer', ['bank', 1n], ['card', 1n]),
+  ),
+  rejected(
+    'una transferencia propia no sale de una deuda',
+    'invalid_input',
+    transfer('own_transfer', ['card', 1n], ['bank', 1n]),
+  ),
+  rejected(
+    'un pago de deuda no llega a un activo',
+    'invalid_input',
+    transfer('debt_payment', ['bank', 1n], ['savings', 1n]),
+  ),
+  rejected(
+    'un pago de deuda no sale de otra deuda',
+    'invalid_input',
+    transfer('debt_payment', ['card', 1n], ['mortgage', 1n]),
+  ),
+  rejected(
+    'una transferencia necesita dos cuentas',
+    'invalid_input',
+    transfer('own_transfer', ['bank', 1n], ['bank', 1n]),
+  ),
+  rejected(
+    'lo que no llega al destino es una comisión',
+    'unbalanced',
+    transfer('own_transfer', ['bank', 2n], ['savings', 1n]),
+  ),
+  rejected(
+    'el costo de un saldo desconocido no se traslada',
+    'review_required',
+    transfer('own_transfer', ['dollars', 1n], ['dollarSavings', 1n], at('950')),
+    { dollars: null },
+  ),
+  rejected(
+    'una liquidación en UF con un cargo incluido requiere revisión',
+    'review_required',
+    transfer('debt_payment', ['bank', 41_000n], ['mortgage', 10_000n], [uf]),
+  ),
+  {
+    name: 'una devolución en la misma moneda por menos dinero requiere revisión',
+    operation: refund('dollars', 9_500n, original.id, at('900'), money('USD', 10_000n)),
+    basis: { ...refundBasis, accounts: [position('dollars', 0n, 0n)] },
+    expected: { code: 'review_required' },
+  },
+  rejected(
+    'la cantidad en otra moneda no cabe en el rango',
+    'out_of_range',
+    single('income', 'dollars', 1n, at('900')),
+    { dollars: [max, 10n] },
+  ),
+  rejected(
+    'el costo en otra moneda no cabe en el rango',
+    'out_of_range',
+    single('income', 'dollars', 100n, at('900')),
+    {
+      dollars: [10n, max],
+    },
+  ),
+  {
+    name: 'compra en pesos devuelta en UF por su valor oficial',
+    ...pesoRefund(10_000n),
+    expected: { code: 'ok', expense: -40_000n, fx: 0n, uf: 0n },
+  },
+  {
+    name: 'compra en pesos devuelta en UF por otro valor requiere revisión',
+    ...pesoRefund(10_100n),
+    expected: { code: 'review_required' },
+  },
   ...[0n, max - 1n].map(
     (cost): FinancialCase => ({
       name: `traslado exacto de costo ${cost === 0n ? 'cero' : 'en el límite'}`,
@@ -158,4 +327,88 @@ export const FINANCIAL_CASES: FinancialCase[] = [
       expected: { code: 'ok', unmeasured: true },
     }),
   ),
+]
+
+/**
+ * Asientos alterados: parten del que construye el motor y cambian algo sin tocar la intención. Todos suman cero y
+ * cumplen el contrato; solo los delata recalcular con las posiciones confiables. Ambas fronteras deben rechazarlos.
+ */
+export type ForgedCase = {
+  name: string
+  operation: RecordOperation
+  basis: OperationBasis
+  forge: (draft: OperationDraft) => OperationDraft
+}
+
+const forged = (
+  name: string,
+  operation: RecordOperation,
+  holdings: Holdings,
+  forge: ForgedCase['forge'],
+): ForgedCase => ({ name, operation, basis: read(operation, holdings), forge })
+const replace = (postings: Posting[]) => (from: OperationDraft) => ({ ...from, postings })
+
+const sale = transfer('own_transfer', ['dollars', 100n], ['bank', 900n], at('900'))
+const spending = single('expense', 'dollars', 100n, at('900'))
+const held: Holdings = { dollars: [10_000n, 90_000n] }
+
+export const FORGED_CASES: ForgedCase[] = [
+  forged(
+    'una salida sin destino presentada como pérdida de cambio',
+    sale,
+    held,
+    replace([foreign(account('dollars'), 'USD', -100n, '900', -900n), clp(system('fx_loss'), 900n)]),
+  ),
+  forged('un costo inventado con su contrapartida', spending, held, (from) => ({
+    ...from,
+    postings: [...from.postings, carrying(account('dollars'), 'USD', -900_000n), clp(system('fx_loss'), 900_000n)],
+  })),
+  forged(
+    'una transferencia en sentido contrario',
+    transfer('own_transfer', ['bank', 900n], ['savings', 900n]),
+    {},
+    replace([clp(account('bank'), 900n), clp(account('savings'), -900n)]),
+  ),
+  forged(
+    'un destino distinto al de la intención',
+    transfer('own_transfer', ['bank', 900n], ['savings', 900n]),
+    {},
+    replace([clp(account('bank'), -900n), clp(account('card'), 900n)]),
+  ),
+  forged(
+    'un importe distinto al de la intención',
+    single('expense', 'bank', 900n),
+    {},
+    replace([clp(account('bank'), -901n), clp(system('expense'), 901n)]),
+  ),
+  forged(
+    'un costo histórico alterado',
+    transfer('own_transfer', ['dollars', 100n], ['dollarSavings', 100n]),
+    held,
+    (from) => ({
+      ...from,
+      postings: from.postings.map((p, i) => ({ ...p, bookAmount: money('CLP', i === 0 ? -1n : 1n) })),
+    }),
+  ),
+  forged(
+    'un reajuste de UF presentado como cambio de moneda',
+    transfer('debt_payment', ['bank', 40_000n], ['mortgage', 10_000n], [uf]),
+    { mortgage: [-10_000n, -39_000n] },
+    (from) => ({
+      ...from,
+      postings: from.postings.map((p) =>
+        p.account.kind === 'system' && p.account.role === 'uf_loss' ? { ...p, account: system('fx_loss') } : p,
+      ),
+    }),
+  ),
+  forged('un costo desconocido que no se declara', spending, { dollars: null }, (from) => ({
+    ...from,
+    unmeasuredFx: [],
+  })),
+  {
+    name: 'una devolución que descuenta lo liquidado y no el gasto histórico',
+    operation: refund('bank', 80_000n, entryId(1), [], money('USD', 10_000n)),
+    basis: refundBasis,
+    forge: replace([clp(account('bank'), 80_000n), clp(system('expense'), -80_000n)]),
+  },
 ]

@@ -83,6 +83,8 @@ function reverse(entries: readonly JournalEntry[], target: JournalEntry): Journa
   ]
 }
 
+const portionOf = ({ intent }: JournalEntry) =>
+  intent?.type === 'refund' ? BigInt(intent.historicalPortion?.amount.minor ?? 0) : 0n
 const expenseOf = (entry: JournalEntry) => systemOf(entry.postings, 'expense')
 
 /** Ejecuta pasos arbitrarios y descarta solo los que no aplican, como devolver sin una compra previa. */
@@ -119,14 +121,19 @@ function run(steps: readonly Step[], onRejected?: (code: string) => void): Journ
       const account = entry?.postings[0]?.account
       if (entry === undefined || account?.kind !== 'account') continue
       const previous = refundsOf(entries, entry)
-      const done = previous.reduce((sum, e) => sum + BigInt(e.postings[0]?.amount.minor ?? 0), 0n)
+      const done = previous.reduce((sum, e) => sum + portionOf(e), 0n)
       const left = abs(BigInt(entry.postings[0]?.amount.minor ?? 0)) - done
       if (left === 0n) continue
       // `Math.min` no admite `bigint`.
       const [amount = left] = [s.amount, left].sort((a, b) => (a < b ? -1 : 1))
       const credited = -previous.reduce((sum, e) => sum + expenseOf(e), 0n)
       context = contextFrom(entries, { refundOf: refundOf(entry, done, credited) })
-      operation = refund(keyOf(account.id), amount, entry.id, fx)
+      // A veces se liquida en otra cuenta y otra moneda, por un importe sin relación con la porción original.
+      const unit = ACCOUNTS[keyOf(account.id)].unit
+      const abroad = unit !== 'CLF' && ACCOUNTS[s.asset].unit !== unit
+      operation = abroad
+        ? refund(s.asset, s.second, entry.id, fx, money(unit, amount))
+        : refund(keyOf(account.id), amount, entry.id, fx)
     }
     const { draft, unmeasuredFx } = expectOk(buildOperation(operation, { ...context, officialQuotes: fx }))
     expect(unmeasuredFx).toEqual([])
@@ -185,12 +192,12 @@ describe('secuencias arbitrarias de operaciones', () => {
         const entries = run(sequence)
         for (const original of entries.filter((e) => e.kind === 'expense' && isActive(e))) {
           const refunds = refundsOf(entries, original)
-          const left = [original, ...refunds].reduce((sum, e) => sum + BigInt(e.postings[0]?.amount.minor ?? 0), 0n)
+          const spent = abs(BigInt(original.postings[0]?.amount.minor ?? 0))
+          const left = refunds.reduce((sum, e) => sum - portionOf(e), spent)
           const expense = [original, ...refunds].reduce((sum, e) => sum + expenseOf(e), 0n)
           expect(expense >= 0n).toBe(true)
-          if (left === 0n && refunds.at(-1) === entries.findLast((e) => e.relatedEntryId === original.id)) {
-            expect(expense).toBe(0n)
-          }
+          expect(left >= 0n).toBe(true)
+          if (left === 0n) expect(expense).toBe(0n)
         }
       }),
       { numRuns: 500 },

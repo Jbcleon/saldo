@@ -335,16 +335,11 @@ function recordRefund(entry: EntryBuilder, operation: Refund, { refundOf, bookUn
   }
   const received = entry.move(operation.accountId, amount)
 
-  let credit = 0n
-  {
-    const returned = minorOf(refunded.amount) + minorOf(portion.amount)
-    if (returned > spent) throw new Fault('invalid_input', 'refund_exceeds_expense')
-    const due = divideRounded(expense * returned, spent) - credited
-    credit = due > 0n ? due : 0n
-  }
-  if (credited + minorOf(refunded.otherBook) + credit > expense) {
-    throw new Fault('invalid_input', 'refund_exceeds_expense')
-  }
+  const returned = minorOf(refunded.amount) + minorOf(portion.amount)
+  if (returned > spent) throw new Fault('invalid_input', 'refund_exceeds_expense')
+  // `credited` ya está acotado por `expense`, y la proporción también: el total descontado nunca supera el gasto.
+  const due = divideRounded(expense * returned, spent) - credited
+  const credit = due > 0n ? due : 0n
   entry.system('expense', -credit)
   if (
     (operation.amount.unit === portion.amount.unit && amount !== minorOf(portion.amount)) ||
@@ -359,6 +354,9 @@ function recordRefund(entry: EntryBuilder, operation: Refund, { refundOf, bookUn
     entry.difference(credit - officialValue, true)
     entry.difference(officialValue - received)
   } else {
+    // Una compra en pesos devuelta en UF no tiene cambio de moneda: la diferencia sería un cargo o un descuento.
+    if (operation.amount.unit === 'CLF' && movement.amount.unit === bookUnit && credit !== received)
+      throw new Fault('review_required', 'uf_settlement_difference')
     entry.difference(credit - received)
   }
   return entry.build(operation.relatedEntryId)

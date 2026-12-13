@@ -77,8 +77,10 @@ export const PostingBasisSchema = z
 export type PostingBasis = z.infer<typeof PostingBasisSchema>
 
 /**
- * La idempotencia se resuelve antes que `basis`, que no forma parte de la huella: reenviar una solicitud ya registrada
- * devuelve el resultado original aunque los saldos hayan cambiado. Tras `stale_position` se recalcula con la misma clave.
+ * La idempotencia se resuelve primero. La huella cubre solo lo que decidió el usuario: `intent`, `occurredOn`, `postedOn`
+ * y `description`. No incluye `basis`, partidas ni cobertura, que se derivan de los saldos y pueden cambiar en un
+ * reintento. Con la misma huella se devuelve el asiento original; con otra, `idempotency_conflict`. Tras
+ * `stale_position` se recalcula con la misma clave.
  */
 export const PostEntryRequestSchema = z
   .strictObject({ idempotency: IdempotencyKeySchema, draft: OperationDraftSchema, basis: PostingBasisSchema })
@@ -88,16 +90,26 @@ export const PostEntryRequestSchema = z
   })
 export type PostEntryRequest = z.infer<typeof PostEntryRequestSchema>
 
+/** Clave y contenido exacto de la huella de una operación, para saber si ya se registró sin volver a calcularla. */
+export const RecordedQuerySchema = z.strictObject({
+  ...intent,
+  description: LabelSchema,
+  intent: OperationDetailsSchema,
+})
+export type RecordedQuery = z.infer<typeof RecordedQuerySchema>
+
 /**
  * La base calcula el asiento inverso con las cuentas bloqueadas: mismas partidas y tasas, con signo contrario.
  *
  * Si una cuenta en otra unidad queda con cantidad cero y costo distinto de cero, el mismo asiento lo cierra: un ajuste
- * de costo lo lleva a cero y `fx_gain` o `fx_loss` recibe la contrapartida exacta. No se cierra ni se comprueba el costo
+ * de costo lo lleva a cero y `fx_gain` o `fx_loss` (`uf_gain` o `uf_loss` si está en UF) recibe la contrapartida exacta.
+ * La cobertura `unmeasuredFx` y `unmeasuredUf` se copia del asiento original. No se cierra ni se comprueba el costo
  * de una cuenta con apertura desconocida.
  *
  * Falla con `already_reversed` si ya se revirtió; con `not_reversible` si es una reversión, si es un gasto con
  * devoluciones vigentes o si dejaría un costo de signo contrario al saldo, caso en que primero se revierten las salidas
- * posteriores; y con `account_closed` si alguna de sus cuentas está cerrada. Los casos están en `tests/cases/reversal`.
+ * posteriores; con `account_closed` si alguna de sus cuentas está cerrada; y con `out_of_range` si el saldo resultante no
+ * cabe en `Money`. Los casos están en `tests/cases/reversal`.
  */
 export const ReverseEntryRequestSchema = z.strictObject({
   idempotency: IdempotencyKeySchema,
