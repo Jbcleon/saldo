@@ -1,6 +1,14 @@
 import type {
+  AccountDetail,
+  AccountId,
   AccountSummary,
+  ArchiveCategoryRequest,
+  Category,
   ClassifyEntryRequest,
+  CloseAccountRequest,
+  ClosedAccount,
+  CreateCategoryRequest,
+  EntryDetail,
   JournalEntry,
   MovementPage,
   MovementQuery,
@@ -9,13 +17,21 @@ import type {
   OperationBasis,
   OperationBasisQuery,
   Overview,
+  OverviewBasis,
   PostEntryRequest,
   PostedEntry,
   QueuedReview,
   RecordedQuery,
+  RecordOpeningRequest,
+  RenameCategoryRequest,
+  ResolvedReview,
+  ResolveReviewRequest,
   Result,
   ReverseEntryRequest,
+  ReviewItem,
   ReviewOperationRequest,
+  ReviewPage,
+  ReviewQuery,
 } from '@/contracts'
 
 /**
@@ -27,11 +43,15 @@ export interface LedgerWriter {
   reverse(request: ReverseEntryRequest): Promise<Result<PostedEntry>>
   classify(request: ClassifyEntryRequest): Promise<Result<PostedEntry>>
   openAccount(request: OpenAccountRequest): Promise<Result<OpenedAccount>>
+  recordOpening(request: RecordOpeningRequest): Promise<Result<OpenedAccount>>
+  closeAccount(request: CloseAccountRequest): Promise<Result<ClosedAccount>>
 }
 
 export interface LedgerReader {
   accounts(): Promise<Result<AccountSummary[]>>
+  account(id: AccountId): Promise<Result<AccountDetail>>
   entry(id: JournalEntry['id']): Promise<Result<JournalEntry>>
+  entryDetail(id: JournalEntry['id']): Promise<Result<EntryDetail>>
   /** `not_found` si falta alguna cuenta o el asiento, o si son de otro propietario. */
   operationBasis(query: OperationBasisQuery): Promise<Result<OperationBasis>>
   /**
@@ -46,4 +66,34 @@ export interface LedgerReader {
 /** No escribe partidas. Una reejecución de la misma intención devuelve la revisión original. */
 export interface ReviewWriter {
   enqueue(request: ReviewOperationRequest): Promise<Result<QueuedReview>>
+  resolve(request: ResolveReviewRequest): Promise<Result<ResolvedReview>>
+}
+
+export interface ReviewReader {
+  /** Solo pendientes. */
+  list(query: ReviewQuery): Promise<Result<ReviewPage>>
+  /** En cualquier estado; `not_found` si no existe o es de otro propietario. */
+  get(id: ReviewItem['id']): Promise<Result<ReviewItem>>
+}
+
+/** Las categorías no son contables: cambiarlas nunca toca asientos. */
+export interface CategoryStore {
+  /** Todas, también las archivadas: un movimiento antiguo puede usarlas. */
+  list(): Promise<Result<Category[]>>
+  create(request: CreateCategoryRequest): Promise<Result<Category>>
+  rename(request: RenameCategoryRequest): Promise<Result<Category>>
+  archive(request: ArchiveCategoryRequest): Promise<Result<Category>>
+}
+
+/** Lectura con la que la aplicación calcula `LedgerReader.overview`. */
+export interface OverviewSource {
+  overviewBasis(): Promise<Result<OverviewBasis>>
+}
+
+/** Todo lo que una pantalla o una acción recibe, ya ligado al propietario de la sesión. */
+export interface SaldoSession {
+  readonly reader: LedgerReader
+  readonly ledger: LedgerWriter
+  readonly reviews: ReviewReader & ReviewWriter
+  readonly categories: CategoryStore
 }

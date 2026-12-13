@@ -58,6 +58,18 @@ export const OpenAccountSchema = z
   })
 export type OpenAccount = z.infer<typeof OpenAccountSchema>
 
+/**
+ * Saldo inicial de una cuenta creada sin conocerlo, o cuya apertura se revirtió. Es el saldo natural a su fecha de
+ * apertura, no el actual. Cero es una respuesta válida y distinta de desconocido.
+ */
+export const RecordOpeningSchema = z.strictObject({
+  idempotency: IdempotencyKeySchema,
+  accountId: AccountIdSchema,
+  openingBalance: MoneySchema,
+  fxQuotes: z.array(FxQuoteSchema).max(1),
+})
+export type RecordOpening = z.infer<typeof RecordOpeningSchema>
+
 // Solicitudes a la frontera transaccional. Cada una corresponde a una RPC y a una sola transacción.
 /**
  * Lo que se leyó para calcular el asiento. La base lo compara con los datos vigentes, con las cuentas bloqueadas y en
@@ -135,6 +147,38 @@ export const OpenAccountRequestSchema = z.strictObject({
 export type OpenAccountRequest = z.infer<typeof OpenAccountRequestSchema>
 
 /**
+ * Apertura posterior. `opening` tiene la misma forma que en `OpenAccountRequest`, con la partida de la cuenta en
+ * `{ kind: 'account', id }` y la fecha de apertura de la cuenta; `null` declara un saldo inicial cero. La base lo
+ * reconstruye y solo acepta uno idéntico. La huella es la solicitud sin `idempotency`.
+ *
+ * Falla con `already_opened` si la apertura ya se conoce y con `account_closed` si la cuenta está cerrada. En una cuenta
+ * en otra unidad cuya cantidad o costo registrados no sean cero falla con `review_required`: el costo promedio de lo que
+ * ya salió no se puede reconstruir sin una regla aprobada.
+ */
+export const RecordOpeningRequestSchema = z.strictObject({
+  idempotency: IdempotencyKeySchema,
+  accountId: AccountIdSchema,
+  opening: JournalDraftSchema.nullable(),
+})
+export type RecordOpeningRequest = z.infer<typeof RecordOpeningRequestSchema>
+
+/**
+ * Cierra una cuenta sin escribir asientos. Falla con `balance_unknown` si no se conoce su apertura, con
+ * `balance_not_zero` si su cantidad o su costo no son cero, con `account_closed` si otro comando ya la cerró y con
+ * `invalid_input` si `closedOn` es anterior a su apertura o a su último movimiento. Desde entonces ningún asiento puede
+ * tocarla, tampoco una reversión. La huella es la solicitud sin `idempotency`.
+ */
+export const CloseAccountRequestSchema = z.strictObject({
+  idempotency: IdempotencyKeySchema,
+  accountId: AccountIdSchema,
+  closedOn: CalendarDateSchema,
+})
+export type CloseAccountRequest = z.infer<typeof CloseAccountRequestSchema>
+
+export const SplitSchema = z.strictObject({ categoryId: CategoryIdSchema, amount: PositiveMoneySchema })
+export type Split = z.infer<typeof SplitSchema>
+
+/**
  * Reemplaza la clasificación completa de un asiento, con auditoría y sin tocar sus partidas. Las divisiones van en la
  * unidad original del movimiento y la base exige que sumen exactamente su importe; una lista vacía lo deja sin
  * categoría. No se clasifican aperturas, transferencias propias, pagos de deuda ni diferencias de cambio.
@@ -143,7 +187,7 @@ export const ClassifyEntryRequestSchema = z
   .strictObject({
     idempotency: IdempotencyKeySchema,
     entryId: EntryIdSchema,
-    splits: z.array(z.strictObject({ categoryId: CategoryIdSchema, amount: PositiveMoneySchema })).max(50),
+    splits: z.array(SplitSchema).max(50),
   })
   .refine((c) => new Set(c.splits.map((s) => s.categoryId)).size === c.splits.length, {
     message: 'duplicated_category',
@@ -163,10 +207,15 @@ export const OpenedAccountSchema = z.strictObject({
 })
 export type OpenedAccount = z.infer<typeof OpenedAccountSchema>
 
+export const ClosedAccountSchema = z.strictObject({ outcome, accountId: AccountIdSchema })
+export type ClosedAccount = z.infer<typeof ClosedAccountSchema>
+
 /** Nombre y contrato de cada RPC. Reciben un único `jsonb` llamado `request` con la solicitud tal cual. */
 export const LEDGER_RPC = {
   post_journal_entry: { request: PostEntryRequestSchema, response: PostedEntrySchema },
   reverse_journal_entry: { request: ReverseEntryRequestSchema, response: PostedEntrySchema },
   classify_entry: { request: ClassifyEntryRequestSchema, response: PostedEntrySchema },
   open_account: { request: OpenAccountRequestSchema, response: OpenedAccountSchema },
+  record_opening: { request: RecordOpeningRequestSchema, response: OpenedAccountSchema },
+  close_account: { request: CloseAccountRequestSchema, response: ClosedAccountSchema },
 } as const

@@ -15,6 +15,16 @@ export const ERROR_CODES = [
   /** También cuando la cuenta o el asiento existe pero es de otro propietario. */
   'not_found',
   'account_closed',
+  /** Solo se cierra una cuenta con saldo cero: primero hay que transferirlo, pagarlo o registrar su destino. */
+  'balance_not_zero',
+  /** Solo se cierra una cuenta con apertura conocida: sin ella no se sabe si queda saldo. */
+  'balance_unknown',
+  /** La cuenta ya tiene una apertura vigente. Se corrige revirtiéndola y registrando otra. */
+  'already_opened',
+  /** La revisión ya se confirmó o se descartó de otra forma. */
+  'already_resolved',
+  /** Ya existe una categoría con ese nombre en el mismo nivel, aunque esté archivada. */
+  'duplicated_name',
   /** Misma clave con contenido distinto: nunca se ignora ni se sobrescribe. */
   'idempotency_conflict',
   /** Un saldo usado para calcular el asiento cambió antes de escribirlo: hay que leerlo y calcular de nuevo. */

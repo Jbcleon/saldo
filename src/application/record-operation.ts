@@ -16,7 +16,7 @@ export type OperationOutcome =
 type Ports = {
   reader: Pick<LedgerReader, 'operationBasis' | 'recorded'>
   ledger: Pick<LedgerWriter, 'post'>
-  review: ReviewWriter
+  review: Pick<ReviewWriter, 'enqueue'>
 }
 
 /** Lecturas que puede invalidar otra operación simultánea antes de informar `stale_position`. */

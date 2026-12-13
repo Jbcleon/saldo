@@ -23,6 +23,9 @@ importers:
       next:
         specifier: 16.5.1
         version: 16.5.1(@playwright/test@1.66.0)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       radix-ui:
         specifier: 1.8.4
         version: 1.8.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -69,9 +72,6 @@ importers:
       fast-check:
         specifier: 4.11.0
         version: 4.11.0
-      pg:
-        specifier: 8.23.1
-        version: 8.23.1
       secretlint:
         specifier: 14.1.0
         version: 14.1.0

@@ -176,10 +176,7 @@ El alcance avanzado es el objetivo de producto, no una promesa temporal. Prioriz
 | 3 | Gmail incremental, conciliación, reglas, revisión; planificación, presupuestos, metas, patrimonio e indicadores | `feat/automation`, `feat/reconciliation`, `feat/planning-portfolio` |
 | 4 | OCR/OFX/portapapeles/Atajos y capacidades avanzadas restantes; PWA, backups, QA, rendimiento y release | `feat/import-channels`, `feat/pwa-release`, `feat/quality` |
 
-Pendientes que quedaron de la ola 1 para la 2, aún sin implementar:
-
-- Un puerto para leer la cola de revisión. Hoy `ReviewWriter` solo agrega elementos.
-- Un comando para registrar la apertura de una cuenta creada con saldo desconocido.
+Contratos de la ola 2, fijados y todavía sin implementar en la base: lectura y resolución de la cola de revisión, apertura posterior, cierre de cuentas, categorías y datos para calcular el resumen. Dos límites que rigen mientras no se decida otra cosa: solo se cierra una cuenta con saldo conocido y en cero, y una cuenta en otra unidad con saldo ya registrado no admite una apertura posterior, porque el costo de lo que salió no se puede reconstruir.
 
 Dependencias: core/contratos y esquema antes de escritura real; fixtures y API mocks permiten UI en paralelo; conciliación depende de ingesta y comandos; proyecciones dependen de obligaciones; scheduler depende de OAuth, IAM, costos y preview. Migraciones coordinadas (no colisiones de numeración). Adaptadores externos pendientes se exponen como no disponibles, con fallback manual; no bloquear todas las demás funcionalidades.
 

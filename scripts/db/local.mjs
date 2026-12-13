@@ -1,0 +1,134 @@
+// Base de desarrollo en Docker, solo en este equipo y con datos sintéticos. Se puede repetir: aplica lo que falte.
+// `--reset` borra su contenido y la crea de nuevo.
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
+import { setTimeout as wait } from 'node:timers/promises'
+import { Client } from 'pg'
+import { LOCAL_DATABASE_URL, LOCAL_SUBJECT } from '../../src/infrastructure/runtime.ts'
+
+// La misma imagen que usa CI.
+const IMAGE = 'postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67'
+const CONTAINER = 'saldo-local'
+const ADMIN = 'saldo_admin'
+const MIGRATOR = 'saldo_migrator'
+
+const target = new URL(LOCAL_DATABASE_URL)
+const database = target.pathname.slice(1)
+const reset = process.argv.includes('--reset')
+
+const docker = (...args) =>
+  execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim()
+
+function startContainer() {
+  if (spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0) {
+    throw new Error('Docker no está disponible. Ábrelo y vuelve a ejecutar pnpm db:local')
+  }
+  const state = docker('ps', '-a', '--filter', `name=^/${CONTAINER}$`, '--format', '{{.State}}')
+  if (state === 'running') return
+  if (state !== '') {
+    docker('start', CONTAINER)
+    return
+  }
+  // Sin contraseña: solo se publica en la interfaz local.
+  const publish = `127.0.0.1:${target.port}:5432`
+  docker(
+    ...['run', '-d', '--name', CONTAINER, '-p', publish, '-v', `${CONTAINER}:/var/lib/postgresql/data`],
+    ...['-e', `POSTGRES_USER=${ADMIN}`, '-e', 'POSTGRES_HOST_AUTH_METHOD=trust', IMAGE],
+  )
+}
+
+async function connect(name) {
+  const url = new URL(target)
+  url.username = ADMIN
+  url.pathname = `/${name}`
+  for (let attempt = 1; ; attempt++) {
+    const client = new Client({ connectionString: url.href })
+    try {
+      await client.connect()
+      return client
+    } catch (error) {
+      await client.end().catch(() => {})
+      if (attempt === 60) throw error
+      await wait(500)
+    }
+  }
+}
+
+async function transaction(client, run) {
+  await client.query('begin')
+  try {
+    await run()
+    await client.query('commit')
+  } catch (error) {
+    await client.query('rollback')
+    throw error
+  }
+}
+
+async function prepareDatabase() {
+  const root = await connect('postgres')
+  try {
+    if (reset) await root.query(`drop database if exists ${database} with (force)`)
+    const { rowCount } = await root.query('select from pg_database where datname = $1', [database])
+    if (rowCount === 0) await root.query(`create database ${database}`)
+  } finally {
+    await root.end()
+  }
+}
+
+const read = (path) => readFileSync(new URL(`../../db/${path}`, import.meta.url), 'utf8')
+
+/** Aplica en orden lo pendiente. Una migración ya aplicada que cambió no se puede corregir sola: hay que recrear la base. */
+async function migrate(client) {
+  await client.query('create schema if not exists local')
+  await client.query('create table if not exists local.applied (name text primary key, sha256 text not null)')
+  const { rows } = await client.query('select name, sha256 from local.applied')
+  const applied = new Map(rows.map((row) => [row.name, row.sha256]))
+  const migrations = readdirSync(new URL('../../db/migrations/', import.meta.url)).filter((file) =>
+    file.endsWith('.sql'),
+  )
+  const files = ['local/platform.sql', ...migrations.sort().map((file) => `migrations/${file}`)]
+  let count = 0
+  for (const file of files) {
+    const sql = read(file)
+    const sha256 = createHash('sha256').update(sql).digest('hex')
+    if (applied.has(file)) {
+      if (applied.get(file) === sha256) continue
+      throw new Error(`${file} cambió después de aplicarse. Ejecuta pnpm db:local --reset`)
+    }
+    await transaction(client, async () => {
+      // Como en un servicio administrado, migra un rol sin superusuario.
+      if (file !== 'local/platform.sql') await client.query(`set local session authorization ${MIGRATOR}`)
+      await client.query(sql)
+      await client.query('set local session authorization default')
+      await client.query('insert into local.applied (name, sha256) values ($1, $2)', [file, sha256])
+    })
+    count++
+  }
+  return count
+}
+
+async function provisionOwner(client) {
+  const { rowCount } = await client.query(
+    'select from private.identity_links where subject = $1 and revoked_at is null',
+    [LOCAL_SUBJECT],
+  )
+  if (rowCount > 0) return
+  await transaction(client, async () => {
+    await client.query(`set local session authorization ${MIGRATOR}`)
+    await client.query('select private.provision_owner($1, $2, $3)', [LOCAL_SUBJECT, 'CLP', 'Desarrollo local'])
+  })
+}
+
+startContainer()
+await prepareDatabase()
+const client = await connect(database)
+try {
+  const count = await migrate(client)
+  await provisionOwner(client)
+  console.log(`Base local lista en ${target.host}/${database}. Migraciones aplicadas ahora: ${count}`)
+  console.log('Inicia la aplicación con pnpm dev:local')
+} finally {
+  await client.end()
+}
