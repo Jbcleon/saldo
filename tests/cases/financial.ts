@@ -73,6 +73,8 @@ export type FinancialCase = {
         expense?: bigint
         fx?: bigint
         uf?: bigint
+        /** Ajuste de redondeo neto: positivo si es ganancia. */
+        rounding?: bigint
         costOut?: bigint
         unmeasured?: boolean
         /** Asiento completo, salvo la intención y la cobertura. */
@@ -127,6 +129,42 @@ const pesoRefund = (into: bigint): Pick<FinancialCase, 'operation' | 'basis'> =>
     },
   }
 }
+
+// 25,6407 UF × 39.000,55 = 1.000.001,4 → 1.000.001. Con cuatro decimales, 25,6407 es la cantidad más cercana a todo
+// pago entre 1.000.000 y 1.000.003 pesos.
+const payUf = (clpPaid: bigint, ufCredited: bigint, rate = '39000.55', fee = 0n) =>
+  transfer('debt_payment', ['bank', clpPaid], ['mortgage', ufCredited], [quote('CLF', rate)], fee)
+const paid = (
+  name: string,
+  operation: RecordOperation,
+  expected: { uf: bigint; rounding: bigint },
+  holdings?: Holdings,
+): FinancialCase => ({
+  name,
+  operation,
+  basis: read(operation, holdings),
+  expected: { code: 'ok', fx: 0n, ...expected },
+})
+
+const official: FxQuote = {
+  ...fx,
+  rate: '910',
+  source: 'official',
+  provider: 'bcch_fx',
+  reference: 'Dólar observado sintético',
+}
+const documented: FxQuote = { ...fx, rate: '905', reference: 'Comprobante sintético' }
+const spend = (fxQuotes: FxQuote[], occurredOn = '2026-01-15') => ({
+  ...single('expense', 'dollars', 10_000n, fxQuotes),
+  occurredOn,
+  postedOn: '2026-01-19',
+})
+const valued = (name: string, operation: RecordOperation, expense: bigint): FinancialCase => ({
+  name,
+  operation,
+  basis: read(operation),
+  expected: { code: 'ok', expense },
+})
 
 /** Casos de intención + lectura confiable: el motor y las RPC deben producir el mismo asiento o el mismo código. */
 export const FINANCIAL_CASES: FinancialCase[] = [
@@ -197,6 +235,57 @@ export const FINANCIAL_CASES: FinancialCase[] = [
     'review_required',
     transfer('own_transfer', ['dollars', 1n], ['dollarSavings', 1n], at('950')),
     { dollars: null },
+  ),
+  paid(
+    'pago parcial en UF: reajuste y redondeo separados',
+    payUf(1_000_000n, 256_407n),
+    { uf: -14n, rounding: 1n },
+    {
+      mortgage: [-1_000_000n, -3_900_000n],
+    },
+  ),
+  paid('pago en UF con redondeo en contra', payUf(1_000_003n, 256_407n), { uf: 0n, rounding: -2n }),
+  paid('pago en UF con equivalente exacto', payUf(1_000_001n, 256_407n), { uf: 0n, rounding: 0n }),
+  paid('pago en UF con comisión declarada y redondeo', payUf(1_000_000n, 256_407n, '39000.55', 500n), {
+    uf: 0n,
+    rounding: 1n,
+  }),
+  // 1.000.002 ÷ 4 = 250.000,5: la mitad se aleja de cero.
+  paid('empate de redondeo en un pago en UF', payUf(1_000_002n, 250_001n, '40000'), { uf: 0n, rounding: 2n }),
+  rejected('el otro lado del empate en UF requiere revisión', 'review_required', payUf(1_000_002n, 250_000n, '40000')),
+  paid(
+    'liquidación completa en UF con redondeo',
+    payUf(1_000_000n, 256_407n),
+    { uf: -1n, rounding: 1n },
+    { mortgage: [-256_407n, -1_000_000n] },
+  ),
+  rejected('un peso menos que el redondeo admisible', 'review_required', payUf(999_999n, 256_407n)),
+  rejected('un peso más que el redondeo admisible', 'review_required', payUf(1_000_004n, 256_407n)),
+  rejected('una liquidación en UF incompleta', 'review_required', payUf(1_000_000n, 256_408n), {
+    mortgage: [-256_408n, -1_000_005n],
+  }),
+  rejected('un interés incluido en el pago en UF', 'review_required', payUf(1_000_500n, 256_407n)),
+  valued('la tasa efectiva documentada tiene prioridad sobre la oficial', spend([official, documented]), 90_500n),
+  valued('la oficial tiene prioridad sobre una tasa sin documentar', spend([fx, official]), 91_000n),
+  valued(
+    'una tasa de la operación tiene prioridad sobre una manual',
+    spend([{ ...fx, rate: '890', source: 'manual' }, fx]),
+    90_000n,
+  ),
+  valued(
+    'el dólar observado del viernes vale el domingo',
+    spend([{ ...official, date: '2026-01-16' }], '2026-01-18'),
+    91_000n,
+  ),
+  rejected(
+    'el dólar observado del viernes no vale el lunes',
+    'review_required',
+    spend([{ ...official, date: '2026-01-16' }], '2026-01-19'),
+  ),
+  valued(
+    'la UF usa su valor oficial aunque exista otra tasa documentada',
+    single('expense', 'mortgage', 10_000n, [{ ...documented, base: 'CLF', rate: '41000' }, uf]),
+    40_000n,
   ),
   rejected(
     'una liquidación en UF con un cargo incluido requiere revisión',
@@ -401,6 +490,19 @@ export const FORGED_CASES: ForgedCase[] = [
       ),
     }),
   ),
+  forged('un redondeo presentado como reajuste de UF', payUf(1_000_000n, 256_407n), {}, (from) => ({
+    ...from,
+    postings: from.postings.map((p) =>
+      p.account.kind === 'system' && p.account.role === 'rounding_gain' ? { ...p, account: system('uf_gain') } : p,
+    ),
+  })),
+  forged('un cargo presentado como redondeo', payUf(1_000_001n, 256_407n), {}, (from) => ({
+    ...from,
+    postings: [
+      ...from.postings.map((p, i) => (i === 0 ? clp(account('bank'), -1_000_501n) : p)),
+      clp(system('rounding_loss'), 500n),
+    ],
+  })),
   forged('un costo desconocido que no se declara', spending, { dollars: null }, (from) => ({
     ...from,
     unmeasuredFx: [],

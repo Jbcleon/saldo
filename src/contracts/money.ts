@@ -48,7 +48,9 @@ export function toDecimalString({ minor, scale }: Money): string {
 
 /**
  * Cotización: 1 `base` = `rate` `quote`. Se guarda siempre junto a la cantidad original.
- * `source` indica la procedencia: `operation` es la tasa efectiva de la operación, no una de mercado.
+ * `source` indica la procedencia: `operation` es la tasa efectiva de la operación, no una de mercado. Con `reference` está
+ * documentada, y entonces tiene prioridad sobre la oficial. Una oficial anterior al hecho es una cotización de
+ * referencia: se reconoce porque `date` es anterior a la fecha del asiento, y conserva su procedencia.
  */
 export const FxQuoteSchema = z
   .strictObject({

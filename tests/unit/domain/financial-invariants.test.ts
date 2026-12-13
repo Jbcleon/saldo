@@ -59,6 +59,9 @@ describe('intenciones y lecturas compartidas con persistencia', () => {
     if (expected.expense !== undefined) expect(systemOf(p, 'expense')).toBe(expected.expense)
     if (expected.fx !== undefined) expect(realizedOf(p)).toBe(expected.fx)
     if (expected.uf !== undefined) expect(-(systemOf(p, 'uf_gain') + systemOf(p, 'uf_loss'))).toBe(expected.uf)
+    if (expected.rounding !== undefined) {
+      expect(-(systemOf(p, 'rounding_gain') + systemOf(p, 'rounding_loss'))).toBe(expected.rounding)
+    }
     if (expected.costOut !== undefined) {
       expect(bookOf(p, 'dollars')).toBe(expected.costOut)
       expect(p.every((posting) => posting.fx === null && posting.valuation === 'carryover')).toBe(true)
@@ -375,10 +378,10 @@ it('el arrastre BCCh solo admite fines de semana y conserva fecha y advertencia'
     reference: 'Publicación sintética',
     date: '2026-01-16',
   }
-  expect(quoteApplicability(fx, '2026-01-18')).toBe('carried_forward')
+  expect(quoteApplicability(fx, '2026-01-18')).toBe('reference')
   expect(() => quoteApplicability(fx, '2026-01-19')).toThrow()
   const value = expectOk(valuate({ quantity: 100n, cost: 850n }, 'USD', 'CLP', fx, '2026-01-18', [fx]))
-  expect(value.value.state).toBe('estimated')
+  expect(value.value).toMatchObject({ state: 'estimated', reasons: ['reference_quote'] })
   expect(value.quote?.date).toBe('2026-01-16')
   expect(expectOk(valuate({ quantity: 100n, cost: 850n }, 'USD', 'CLP', fx, '2026-01-15', [fx])).value.state).toBe(
     'unknown',
@@ -465,4 +468,88 @@ it('una publicación del BCCh que no es de viernes no se arrastra', () => {
   }
   expect(quoteApplicability(thursday, '2026-01-15')).toBe('current')
   for (const on of ['2026-01-16', '2026-01-17']) expect(() => quoteApplicability(thursday, on)).toThrow()
+})
+
+describe('redondeo de pagos en UF', () => {
+  const rate = fc
+    .integer({ min: 3_000_000, max: 5_000_000 })
+    .map((n) => `${Math.trunc(n / 100)}.${`${n % 100}`.padStart(2, '0')}`)
+  const pay = (pesos: bigint, units: bigint, uf: string, debt = { quantity: 0n, cost: 0n }) => {
+    const fx = quote('CLF', uf)
+    const context = contextOf({ mortgage: debt }, { officialQuotes: [fx] })
+    return buildOperation(transfer('debt_payment', ['bank', pesos], ['mortgage', units], [fx]), context)
+  }
+  const roundingOf = (postings: Parameters<typeof systemOf>[0]) =>
+    systemOf(postings, 'rounding_gain') + systemOf(postings, 'rounding_loss')
+  /** UF más cercana calculada sin el código del motor: se busca el mínimo entre los vecinos, y el empate va hacia arriba. */
+  const nearest = (pesos: bigint, uf: string) => {
+    const scaled = BigInt(uf.replace('.', ''))
+    const target = pesos * 1_000_000n
+    const floor = target / scaled
+    return 2n * (target - floor * scaled) >= scaled ? floor + 1n : floor
+  }
+
+  it('resuelve la cantidad más cercana, dentro de la cota, y rechaza las vecinas', () => {
+    fc.assert(
+      fc.property(fc.bigInt({ min: 1_000n, max: 10n ** 12n }), rate, (pesos, uf) => {
+        const units = nearest(pesos, uf)
+        const { draft } = expectOk(pay(pesos, units, uf))
+        const rounding = roundingOf(draft.postings)
+        // Nunca más que media unidad de UF y medio peso.
+        const scaled = BigInt(uf.replace('.', ''))
+        expect(2n * (rounding < 0n ? -rounding : rounding) * 1_000_000n <= scaled + 1_000_000n).toBe(true)
+        for (const other of [units - 1n, units + 1n]) expect(codeOf(pay(pesos, other, uf))).toBe('review_required')
+      }),
+      { numRuns: 1000 },
+    )
+  })
+
+  it('en pagos parciales hasta liquidar, la deuda queda en cero y todo lo pagado se explica', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(fc.bigInt({ min: 5_000n, max: 5_000_000n }), rate), { minLength: 1, maxLength: 12 }),
+        rate,
+        (payments, bought) => {
+          const total = payments.reduce((sum, [pesos, uf]) => sum + nearest(pesos, uf), 0n)
+          const fx = quote('CLF', bought)
+          const context = contextOf({}, { officialQuotes: [fx] })
+          const entries = [confirm(expectOk(buildOperation(single('expense', 'mortgage', total, [fx]), context)).draft)]
+          const debtCost = -bookOf(entries[0]?.postings ?? [], 'mortgage')
+          for (const [pesos, uf] of payments) {
+            const debt = expectOk(balancesOf(entries, 'CLP')).accounts.get(idOf('mortgage'))
+            entries.push(confirm(expectOk(pay(pesos, nearest(pesos, uf), uf, debt)).draft, entries.length + 1))
+          }
+          const balances = expectOk(balancesOf(entries, 'CLP'))
+          expect(balances.accounts.get(idOf('mortgage'))).toEqual({ quantity: 0n, cost: 0n })
+          const result = expectOk(resultOf(balances, 'CLP'))
+          const spent = payments.reduce((sum, [pesos]) => sum + pesos, 0n)
+          expect(spent).toBe(debtCost - knownMinor(result.ufRealized) - knownMinor(result.ufRounding))
+          expect(knownMinor(result.fxRealized)).toBe(0n)
+          expect(knownMinor(result.expense)).toBe(debtCost)
+        },
+      ),
+      { numRuns: 500 },
+    )
+  })
+
+  it('el redondeo se conoce aunque el costo de la deuda sea desconocido', () => {
+    const fx = quote('CLF', '39000.55')
+    const context = contextOf({ mortgage: null }, { officialQuotes: [fx] })
+    const { draft } = expectOk(
+      buildOperation(transfer('debt_payment', ['bank', 1_000_000n], ['mortgage', 256_407n], [fx]), context),
+    )
+    const result = expectOk(resultOf(expectOk(balancesOf([draft], 'CLP')), 'CLP'))
+    expect(result.ufRealized.state).toBe('unknown')
+    expect(knownMinor(result.ufRounding)).toBe(1n)
+  })
+
+  it('solo se resuelve en pagos de deuda: otros traspasos entre pesos y UF siguen en revisión', () => {
+    const fx = quote('CLF', '39000.55')
+    const context = contextOf({}, { officialQuotes: [fx] })
+    const deposit = context.accounts.get(idOf('mortgage'))
+    if (deposit === undefined) throw new Error('falta la cuenta')
+    const accounts = new Map([...context.accounts, [idOf('mortgage'), { ...deposit, class: 'asset' as const }]])
+    const operation = transfer('own_transfer', ['bank', 1_000_000n], ['mortgage', 256_407n], [fx])
+    expect(codeOf(buildOperation(operation, { ...context, accounts }))).toBe('review_required')
+  })
 })

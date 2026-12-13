@@ -9,6 +9,8 @@ export const GAP_REASONS = [
   'fx_missing',
   'pending_review',
   'source_outdated',
+  /** Se usó la última publicación oficial anterior, como el dólar observado del viernes en un fin de semana. */
+  'reference_quote',
   'not_tracked',
 ] as const
 export type GapReason = (typeof GAP_REASONS)[number]
@@ -104,7 +106,10 @@ export const OverviewSchema = z.strictObject({
     expense: MeasuredAggregateMoneySchema,
     /** Ganancia menos pérdida de cambio realizada en el período. */
     fxRealized: MeasuredAggregateMoneySchema,
+    /** Reajuste económico realizado de los saldos en UF. */
     ufRealized: MeasuredAggregateMoneySchema,
+    /** Ajustes de redondeo de pagos en UF. Puede mostrarse junto a `ufRealized`, siempre con su desglose. */
+    ufRounding: MeasuredAggregateMoneySchema,
   }),
   reviewCount: z.number().int().min(0),
 })

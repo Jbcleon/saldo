@@ -92,6 +92,21 @@ export const REVERSALS: Record<string, ReversalCase> = {
       clp(system('uf_gain'), -1_000n),
     ],
   },
+  'un pago en UF con redondeo se revierte completo': {
+    steps: [
+      { record: single('expense', 'mortgage', 256_407n, [quote('CLF', '39000')]) },
+      { record: transfer('debt_payment', ['bank', 1_000_000n], ['mortgage', 256_407n], [quote('CLF', '39000.55')]) },
+    ],
+    target: 1,
+    expected: [
+      clp(account('bank'), 1_000_000n),
+      foreign(account('mortgage'), 'CLF', -256_407n, '39000.55', -1_000_001n),
+      // 25,6407 UF × 39.000 = 999.987,3: el reajuste es de 14 pesos y el redondeo, de 1.
+      carrying(account('mortgage'), 'CLF', 14n),
+      clp(system('uf_loss'), -14n),
+      clp(system('rounding_gain'), 1n),
+    ],
+  },
   'el gasto de una compra devuelta en otra moneda no se revierte': {
     steps: [
       { record: single('expense', 'dollars', 10_000n, [quote('USD', '900')]) },

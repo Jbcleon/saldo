@@ -12,7 +12,7 @@ import {
   validateDraftStructure,
   valuate,
 } from '@/domain/ledger'
-import { convert } from '@/domain/money'
+import { divideRounded } from '@/domain/money'
 import {
   ACCOUNTS,
   type AccountKey,
@@ -50,6 +50,7 @@ const minor = fc.bigInt({ min: 1n, max: 5_000_000n })
 const rate = fc
   .integer({ min: 80_000, max: 120_000 })
   .map((n) => `${Math.trunc(n / 100)}.${(n % 100).toString().padStart(2, '0')}`)
+const ufRate = fc.integer({ min: 30_000, max: 45_000 }).map((n) => `${n}.55`)
 const step = fc.record({
   type: fc.constantFrom('expense', 'income', 'own_transfer', 'debt_payment', 'refund', 'reversal'),
   key: fc.constantFrom(...KEYS),
@@ -60,7 +61,8 @@ const step = fc.record({
   second: minor,
   fee: fc.oneof(fc.constant(0n), minor),
   pick: fc.nat(),
-  rates: fc.tuple(rate, rate, rate),
+  // La UF vale decenas de miles: así los pagos en pesos casi nunca tienen un equivalente exacto.
+  rates: fc.tuple(rate, rate, ufRate),
 })
 type Step = typeof step extends fc.Arbitrary<infer T> ? T : never
 
@@ -107,12 +109,15 @@ function run(steps: readonly Step[], onRejected?: (code: string) => void): Journ
       const to = s.type === 'own_transfer' ? s.other : s.debt
       if (s.asset === to) continue
       const same = ACCOUNTS[s.asset].unit === ACCOUNTS[to].unit
-      // Las liquidaciones UF/CLP usan la publicación oficial; los importes independientes son casos de revisión.
-      const into = same ? s.amount : ACCOUNTS[to].unit === 'CLF' ? s.second + 100n : s.second
-      const out =
-        ACCOUNTS[s.asset].unit === 'CLP' && ACCOUNTS[to].unit === 'CLF'
-          ? BigInt(convert(money('CLF', into), quote('CLF', s.rates[2])).minor)
-          : s.amount
+      // Las liquidaciones UF/CLP usan la publicación oficial y la cantidad de UF más cercana a los pesos pagados.
+      const indexed = ACCOUNTS[s.asset].unit === 'CLP' && ACCOUNTS[to].unit === 'CLF'
+      const paid = s.amount + 10n
+      const into = same
+        ? s.amount
+        : indexed
+          ? divideRounded(paid * 1_000_000n, BigInt(s.rates[2].replace('.', '')))
+          : s.second
+      const out = indexed ? paid : s.amount
       operation = transfer(s.type, [s.asset, out], [to, into], fx, s.fee)
     }
     if (s.type === 'refund') {
@@ -163,7 +168,8 @@ describe('secuencias arbitrarias de operaciones', () => {
           knownMinor(result.income) -
             knownMinor(result.expense) +
             knownMinor(result.fxRealized) +
-            knownMinor(result.ufRealized),
+            knownMinor(result.ufRealized) +
+            knownMinor(result.ufRounding),
         )
       }),
       { numRuns: 300 },

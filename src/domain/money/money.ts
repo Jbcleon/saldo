@@ -42,6 +42,18 @@ export function convert(amount: Money, fx: FxQuote): Money {
 }
 
 /**
+ * Indica si `base` es la cantidad representable más cercana a `paid` con esa cotización y la regla de redondeo vigente.
+ * Es una comprobación exacta, sin tolerancia fija: la diferencia admisible resulta de las escalas y de la tasa. No
+ * invierte la tasa para registrar nada.
+ */
+export function isNearest(base: Money, paid: Money, fx: FxQuote): boolean {
+  if (fx.base !== base.unit || fx.quote !== paid.unit) throw new Fault('fx_mismatch', `${base.unit}/${paid.unit}`)
+  const [integer = '0', decimals = ''] = fx.rate.split('.')
+  const num = minorOf(paid) * power(decimals.length) * power(base.scale)
+  return divideRounded(num, BigInt(integer + decimals) * power(paid.scale)) === minorOf(base)
+}
+
+/**
  * Tasa efectiva de una operación de la que se conocen ambos importes. Falla con `out_of_range` si doce decimales no
  * bastan para reproducir `quote` exactamente.
  */
