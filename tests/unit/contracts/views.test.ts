@@ -54,6 +54,7 @@ describe('las vistas no pierden la fecha de una cotización de referencia', () =
       fxUnrealized: known,
       ufUnrealized: known,
       quotes,
+      valuations: [],
       month: {
         from: '2026-01-01',
         to: '2026-01-31',

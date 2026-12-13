@@ -248,6 +248,10 @@ describe('otras unidades y revisión', () => {
       ufUnrealized: known(-10_000n),
       month: { expense: known(95_000n), fxRealized: known(5_000n) },
     })
+    expect(overview.valuations).toMatchObject([
+      { accountId: dollars, cost: known(810_000n), value: known(855_000n), unrealized: known(45_000n) },
+      { unit: 'CLF', cost: known(390_000n), value: known(400_000n), unrealized: known(-10_000n) },
+    ])
     expect(overview.quotes.map(({ quote }) => quote.rate).sort()).toEqual(['40000', '950'])
   })
 })
