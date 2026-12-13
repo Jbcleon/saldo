@@ -120,6 +120,7 @@ describe('matriz de permisos', () => {
     'operation_basis',
     'overview_basis',
     'quote_basis',
+    'trend_basis',
   ]
   const READ_HELPERS = [
     'accounts_on',
@@ -139,6 +140,7 @@ describe('matriz de permisos', () => {
     'plans_of',
     'position_of',
     'quote_json',
+    'read_integer',
     'refunded_json',
     'refunded_of',
     'require_owner',
