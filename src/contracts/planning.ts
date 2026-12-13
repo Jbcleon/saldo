@@ -1,7 +1,10 @@
 import { z } from 'zod'
 import { CardBasisSchema } from './cards'
-import { GoalSchema } from './goals'
-import { LoanScheduleSchema } from './loans'
+import { IdempotencyKeySchema } from './commands'
+import { HorizonSchema } from './commitments'
+import { GoalCoversSchema, GoalSchema } from './goals'
+import { LoanInstallmentSchema, LoanScheduleSchema } from './loans'
+import { PositiveMoneySchema } from './money'
 import { AccountIdSchema, CalendarDateSchema, LabelSchema } from './primitives'
 import { RecurrenceSchema } from './recurrences'
 import { MeasuredAggregateMoneySchema, MeasuredMoneySchema, OverviewBasisSchema } from './views'
@@ -12,6 +15,8 @@ import { MeasuredAggregateMoneySchema, MeasuredMoneySchema, OverviewBasisSchema 
  */
 export const PlanningBasisSchema = z.strictObject({
   overview: OverviewBasisSchema,
+  /** Horizonte elegido por la persona, en meses; `DEFAULT_HORIZON` si no ha elegido uno. */
+  horizon: HorizonSchema,
   cards: z.array(CardBasisSchema),
   /** Sin las que terminaron y no tienen ocurrencias pendientes. */
   recurrences: z.array(RecurrenceSchema),
@@ -20,6 +25,23 @@ export const PlanningBasisSchema = z.strictObject({
   goals: z.array(GoalSchema),
 })
 export type PlanningBasis = z.infer<typeof PlanningBasisSchema>
+
+/** Cambia el horizonte con que se calcula el dinero libre. Es una preferencia: no modifica ninguna obligación. */
+export const SetPlanningHorizonRequestSchema = z.strictObject({
+  idempotency: IdempotencyKeySchema,
+  horizon: HorizonSchema,
+})
+export type SetPlanningHorizonRequest = z.infer<typeof SetPlanningHorizonRequestSchema>
+
+export const SavedPlanningHorizonSchema = z.strictObject({
+  outcome: z.enum(['created', 'replayed']),
+  horizon: HorizonSchema,
+})
+export type SavedPlanningHorizon = z.infer<typeof SavedPlanningHorizonSchema>
+
+export const PLANNING_RPC = {
+  set_planning_horizon: { request: SetPlanningHorizonRequestSchema, response: SavedPlanningHorizonSchema },
+} as const
 
 /**
  * Dinero libre hasta una fecha, en la unidad de contabilización:
@@ -85,3 +107,36 @@ export const AvailabilitySchema = z
   })
   .refine((view) => view.today <= view.until, { message: 'period', path: ['until'] })
 export type Availability = z.infer<typeof AvailabilitySchema>
+
+/** Avance de una meta. Lo calcula la aplicación. */
+export const GoalProgressSchema = z.strictObject({
+  goalId: z.uuid(),
+  name: LabelSchema,
+  target: PositiveMoneySchema.nullable(),
+  targetOn: CalendarDateSchema.nullable(),
+  covers: GoalCoversSchema.nullable(),
+  /** En la unidad del objetivo si todas las reservas la comparten; si no, en la de contabilización, a la tasa de hoy. */
+  reserved: MeasuredAggregateMoneySchema,
+  /** Lo que falta, nunca negativo. `null` sin objetivo. */
+  remaining: MeasuredAggregateMoneySchema.nullable(),
+  /** Aporte mensual con que se llega a la fecha, redondeado hacia arriba. `null` si falta el objetivo o la fecha, o si ya pasó. */
+  monthly: MeasuredAggregateMoneySchema.nullable(),
+})
+export type GoalProgress = z.infer<typeof GoalProgressSchema>
+
+/** Situación de un crédito según su calendario. Lo que se debe hoy es el saldo de su cuenta, no una suma de cuotas. */
+export const LoanSummarySchema = z.strictObject({
+  accountId: AccountIdSchema,
+  asOf: CalendarDateSchema,
+  /** Primera cuota pendiente desde hoy. */
+  next: LoanInstallmentSchema.nullable(),
+  /** Pendientes cuya fecha ya pasó: pueden estar pagadas y sin vincular. */
+  unconfirmed: z.array(LoanInstallmentSchema),
+  pending: z.number().int().min(0),
+  settled: z.number().int().min(0),
+  /** Suma de las cuotas pendientes, con interés y cargos, en la unidad del crédito. */
+  remaining: MeasuredAggregateMoneySchema,
+  /** Interés y cargos de las cuotas pendientes. Queda incompleto si alguna no trae desglose. */
+  cost: MeasuredAggregateMoneySchema,
+})
+export type LoanSummary = z.infer<typeof LoanSummarySchema>

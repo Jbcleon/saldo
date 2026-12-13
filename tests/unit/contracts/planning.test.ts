@@ -65,11 +65,16 @@ describe('recurrencias', () => {
 })
 
 describe('calendario de un crédito', () => {
-  const installment = (number: number, dueOn: string, total: Money, parts: [Money, Money, Money] | null = null) => ({
+  const installment = (
+    number: number,
+    dueOn: string,
+    total: Money,
+    parts: [Money, Money, Money, Money] | null = null,
+  ) => ({
     number,
     dueOn,
     total,
-    breakdown: parts && { principal: parts[0], interest: parts[1], charges: parts[2] },
+    breakdown: parts && { principal: parts[0], interest: parts[1], fees: parts[2], insurance: parts[3] },
   })
   const accepts = (...installments: unknown[]) =>
     LOAN_RPC.set_loan_schedule.request.safeParse({
@@ -79,10 +84,12 @@ describe('calendario de un crédito', () => {
   it('el desglose suma exactamente el total, o no se informa', () => {
     const total = uf(150_000n)
     expect(accepts(installment(13, '2026-02-05', total))).toBe(true)
-    expect(accepts(installment(13, '2026-02-05', total, [uf(90_000n), uf(55_000n), uf(5_000n)]))).toBe(true)
-    expect(accepts(installment(13, '2026-02-05', total, [uf(90_000n), uf(55_000n), uf(4_999n)]))).toBe(false)
-    expect(accepts(installment(13, '2026-02-05', total, [uf(150_000n), clp(0n), uf(0n)]))).toBe(false)
-    expect(accepts(installment(13, '2026-02-05', total, [uf(160_000n), uf(-10_000n), uf(0n)]))).toBe(false)
+    expect(accepts(installment(13, '2026-02-05', total, [uf(90_000n), uf(55_000n), uf(1_000n), uf(4_000n)]))).toBe(true)
+    expect(accepts(installment(13, '2026-02-05', total, [uf(90_000n), uf(55_000n), uf(1_000n), uf(3_999n)]))).toBe(
+      false,
+    )
+    expect(accepts(installment(13, '2026-02-05', total, [uf(150_000n), clp(0n), uf(0n), uf(0n)]))).toBe(false)
+    expect(accepts(installment(13, '2026-02-05', total, [uf(160_000n), uf(-10_000n), uf(0n), uf(0n)]))).toBe(false)
   })
 
   it('las cuotas van en orden, sin repetirse y en una sola unidad', () => {

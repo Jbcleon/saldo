@@ -76,7 +76,7 @@ const basis = ({ accounts = [holding('bank', 1_000_000n)], officialQuotes = [off
       },
       reviewCount: 0,
     },
-    ...{ cards: [], recurrences: [], loans: [], goals: [], ...rest },
+    ...{ horizon: 1 as const, cards: [], recurrences: [], loans: [], goals: [], ...rest },
   })
 const view = (input: Input, horizon?: Horizon) =>
   AvailabilitySchema.parse(expectOk(availabilityFrom(basis(input), horizon)))
@@ -138,7 +138,7 @@ const loan = (installments: [number, string, Money][], settled: number[] = []): 
   asOf: '2026-01-01',
   source: 'issuer',
   installments: installments.map(([number, dueOn, total]) => ({ number, dueOn, total, breakdown: null })),
-  settled,
+  settled: settled.map((number) => ({ number, entryIds: [entryId(number)] })),
 })
 
 const goal = (n: number, reserves: [AccountKey, Money][], covers: Goal['covers'] = null): Goal => ({

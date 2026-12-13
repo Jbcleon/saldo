@@ -10,6 +10,7 @@ import type {
   CloseAccountRequest,
   ClosedAccount,
   CreateCategoryRequest,
+  EndRecurrenceRequest,
   EntryDetail,
   JournalEntry,
   MovementPage,
@@ -21,6 +22,7 @@ import type {
   Overview,
   OverviewBasis,
   PeriodResult,
+  PlanningBasis,
   PostEntryRequest,
   PostedEntry,
   QueuedReview,
@@ -32,6 +34,7 @@ import type {
   RecordStatementRequest,
   RenameCategoryRequest,
   ResolvedReview,
+  ResolveOccurrenceRequest,
   ResolveReviewRequest,
   Result,
   ReverseEntryRequest,
@@ -40,9 +43,19 @@ import type {
   ReviewPage,
   ReviewQuery,
   SavedCardTerms,
+  SavedGoal,
   SavedInstallmentPlan,
+  SavedLoanSchedule,
+  SavedPlanningHorizon,
+  SavedRecurrence,
+  SaveGoalRequest,
+  SaveRecurrenceRequest,
   SetCardTermsRequest,
   SetInstallmentPlanRequest,
+  SetLoanScheduleRequest,
+  SetPlanningHorizonRequest,
+  SetReserveRequest,
+  SettleLoanInstallmentRequest,
   TrendBasis,
   TrendQuery,
 } from '@/contracts'
@@ -107,6 +120,22 @@ export interface CardStore {
   setTerms(request: SetCardTermsRequest): Promise<Result<SavedCardTerms>>
   recordStatement(request: RecordStatementRequest): Promise<Result<RecordedStatement>>
   setInstallmentPlan(request: SetInstallmentPlanRequest): Promise<Result<SavedInstallmentPlan>>
+}
+
+/**
+ * Recurrencias, calendarios de créditos, metas y reservas. No escribe asientos: una expectativa nunca mueve dinero, y el
+ * pago real va por `LedgerWriter`.
+ */
+export interface PlanningStore {
+  basis(): Promise<Result<PlanningBasis>>
+  setHorizon(request: SetPlanningHorizonRequest): Promise<Result<SavedPlanningHorizon>>
+  saveRecurrence(request: SaveRecurrenceRequest): Promise<Result<SavedRecurrence>>
+  endRecurrence(request: EndRecurrenceRequest): Promise<Result<SavedRecurrence>>
+  resolveOccurrence(request: ResolveOccurrenceRequest): Promise<Result<SavedRecurrence>>
+  setLoanSchedule(request: SetLoanScheduleRequest): Promise<Result<SavedLoanSchedule>>
+  settleLoanInstallment(request: SettleLoanInstallmentRequest): Promise<Result<SavedLoanSchedule>>
+  saveGoal(request: SaveGoalRequest): Promise<Result<SavedGoal>>
+  setReserve(request: SetReserveRequest): Promise<Result<SavedGoal>>
 }
 
 /** Lecturas con las que la aplicación calcula `LedgerReader.overview` y `LedgerReader.trend`. */

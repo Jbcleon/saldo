@@ -4,7 +4,6 @@ import {
   type Availability,
   type CalendarDate,
   type CardSummary,
-  type FxQuote,
   type GapReason,
   type Goal,
   type LoanSchedule,
@@ -21,20 +20,18 @@ import {
 import { cardCommitments, firstClosing } from '../credit'
 import { nextOnDay } from '../credit/calendar'
 import { attempt, Fault } from '../fault'
-import { sumMeasured, valuate } from '../ledger'
+import { sumMeasured } from '../ledger'
 import { aggregateOf, minorOf } from '../money'
-import { preferredQuote } from '../money/quotes'
 import { isLiquidKind } from './liquid'
+import { pendingInstallments } from './loans'
+import { bookValue, minorIn, reasonsOf, unwrap, type ValuationInput } from './measure'
 import { type Occurrence, occurrencesOf } from './occurrences'
 
-export type AvailabilityInput = {
-  readonly today: CalendarDate
+export type AvailabilityInput = ValuationInput & {
   readonly until: CalendarDate
-  readonly bookUnit: UnitCode
   /** Ya valorizado por el resumen: aquí no se vuelve a calcular. */
   readonly liquid: MeasuredAggregateMoney
   readonly accounts: readonly AccountPosition[]
-  readonly officialQuotes: readonly FxQuote[]
   readonly cards: readonly CardSummary[]
   readonly recurrences: readonly Recurrence[]
   readonly loans: readonly LoanSchedule[]
@@ -44,14 +41,6 @@ export type AvailabilityInput = {
 const MISSING: MeasuredMoney = { state: 'unknown', reasons: ['not_tracked'] }
 const UNCONFIRMED: MeasuredMoney = { state: 'unknown', reasons: ['pending_review'] }
 
-const unwrap = <T>(result: Result<T>): T => {
-  if (!result.ok) throw new Fault(result.error.code, result.error.detail)
-  return result.value
-}
-
-const reasonsOf = (measured: MeasuredAggregateMoney): GapReason[] =>
-  measured.state === 'known' ? [] : measured.reasons
-const minorIn = (measured: MeasuredAggregateMoney) => (measured.state === 'unknown' ? 0n : BigInt(measured.value.minor))
 const opposite = (measured: MeasuredAggregateMoney): MeasuredAggregateMoney =>
   measured.state === 'unknown'
     ? measured
@@ -65,7 +54,7 @@ type Owed = PlannedPayment & { readonly recurrenceId: string | null }
  */
 export const availabilityOf = (input: AvailabilityInput): Result<Availability> =>
   attempt(() => {
-    const { today, until, bookUnit, liquid, accounts, officialQuotes, cards, recurrences, loans, goals } = input
+    const { today, until, bookUnit, liquid, accounts, cards, recurrences, loans, goals } = input
     if (until < today) throw new Fault('invalid_input', 'period')
     const accountOf = (id: AccountId) => {
       const account = accounts.find(({ accountId }) => accountId === id)
@@ -74,18 +63,7 @@ export const availabilityOf = (input: AvailabilityInput): Result<Availability> =
     }
     const sum = (parts: readonly MeasuredAggregateMoney[]) => unwrap(sumMeasured(parts, bookUnit))
 
-    /** A la tasa de hoy. Lo que todavía no ocurre puede valer otra cosa cuando llegue. */
-    const inBook = (amount: MeasuredMoney, on: CalendarDate = today): MeasuredMoney => {
-      if (amount.state === 'unknown') return amount
-      const { unit } = amount.value
-      const fx = preferredQuote(officialQuotes, unit, bookUnit) ?? null
-      const position = { quantity: minorOf(amount.value), cost: 0n }
-      const { value } = unwrap(valuate(position, unit, bookUnit, fx, today, officialQuotes))
-      if (value.state === 'unknown') return value
-      const projected: GapReason[] = unit !== bookUnit && on > today ? ['projected'] : []
-      const reasons = [...new Set([...reasonsOf(amount), ...reasonsOf(value), ...projected])]
-      return reasons.length === 0 ? value : { state: 'estimated', value: value.value, reasons }
-    }
+    const inBook = (amount: MeasuredMoney, on: CalendarDate = today) => bookValue(amount, on, input)
 
     const owed: Owed[] = []
     /** Lo que falta para que el total sea completo, sin importe que sumar. */
@@ -128,8 +106,9 @@ export const availabilityOf = (input: AvailabilityInput): Result<Availability> =
 
     const scheduled = new Set<AccountId>()
     const openLoans = loans.filter(({ accountId }) => accountOf(accountId).status === 'open')
-    for (const { accountId, installments, settled } of openLoans) {
-      for (const { number, dueOn, total } of installments.filter((item) => !settled.includes(item.number))) {
+    for (const loan of openLoans) {
+      const { accountId } = loan
+      for (const { number, dueOn, total } of pendingInstallments(loan)) {
         scheduled.add(accountId)
         if (dueOn < today) {
           unconfirmed.push({ kind: 'loan', accountId, number, expectedOn: dueOn })

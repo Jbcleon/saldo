@@ -14,11 +14,12 @@ const NonNegativeMoneySchema = MoneySchema.refine((money) => !money.minor.starts
   path: ['minor'],
 })
 
-/** Seguros, impuestos y comisiones van en `charges`, separados del interés. */
+/** Solo `principal` disminuye la deuda. `fees` reúne las comisiones y los demás cargos que no son interés ni seguro. */
 export const LoanBreakdownSchema = z.strictObject({
   principal: NonNegativeMoneySchema,
   interest: NonNegativeMoneySchema,
-  charges: NonNegativeMoneySchema,
+  fees: NonNegativeMoneySchema,
+  insurance: NonNegativeMoneySchema,
 })
 export type LoanBreakdown = z.infer<typeof LoanBreakdownSchema>
 
@@ -34,7 +35,7 @@ export const LoanInstallmentSchema = z
   .refine(
     ({ total, breakdown }) => {
       if (breakdown === null) return true
-      const parts = [breakdown.principal, breakdown.interest, breakdown.charges]
+      const parts = [breakdown.principal, breakdown.interest, breakdown.fees, breakdown.insurance]
       const sum = parts.reduce((all, { minor }) => all + BigInt(minor), 0n)
       return parts.every(({ unit }) => unit === total.unit) && sum === BigInt(total.minor)
     },
@@ -74,12 +75,13 @@ export const SetLoanScheduleRequestSchema = z.strictObject({
 export type SetLoanScheduleRequest = z.infer<typeof SetLoanScheduleRequestSchema>
 
 /**
- * Declara pagada una cuota con los asientos que lo respaldan; una lista vacía la deja otra vez pendiente. Rige la última
- * declaración. Falla con `not_found` si la cuota o un asiento no existen, con `already_reversed` si alguno se revirtió y con
- * `invalid_input` si alguno ya respalda otra cuota. Revertir después cualquiera de ellos la deja pendiente.
+ * Declara pagada una cuota con los asientos que lo respaldan; una lista vacía la deja otra vez pendiente. Falla con
+ * `already_resolved` si ya está pagada con otros asientos: así un segundo pago queda a la vista en vez de reemplazar al
+ * primero, y para corregirla primero se deja pendiente. Falla con `not_found` si la cuota o un asiento no existen, con
+ * `already_reversed` si alguno se revirtió y con `invalid_input` si alguno no es un `debt_payment` a esta cuenta o ya
+ * respalda otra cuota. Revertir después cualquiera de ellos la deja pendiente.
  *
- * No compara importes: registrar el interés de una cuota todavía no tiene una operación aprobada, así que el ledger puede
- * no contener el total.
+ * No compara importes: un atraso o un pago parcial cambian lo pagado sin cambiar el calendario.
  */
 export const SettleLoanInstallmentRequestSchema = z.strictObject({
   idempotency: IdempotencyKeySchema,
@@ -95,8 +97,10 @@ export type SettleLoanInstallmentRequest = z.infer<typeof SettleLoanInstallmentR
 export const LoanScheduleSchema = z.strictObject({
   accountId: AccountIdSchema,
   ...schedule,
-  /** Números de las cuotas pagadas. */
-  settled: z.array(z.number().int().min(1).max(600)),
+  /** Cuotas pagadas, con sus asientos vigentes. */
+  settled: z.array(
+    z.strictObject({ number: z.number().int().min(1).max(600), entryIds: z.array(EntryIdSchema).min(1).max(5) }),
+  ),
 })
 export type LoanSchedule = z.infer<typeof LoanScheduleSchema>
 
