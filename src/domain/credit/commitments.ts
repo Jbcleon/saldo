@@ -19,7 +19,7 @@ import { monthsAfter } from './calendar'
 const minorIn = (measured: MeasuredMoney) => (measured.state === 'unknown' ? null : minorOf(measured.value))
 
 /** Reparte la deuda de una tarjeta en los pagos con que se cobra. Un saldo a favor no es un compromiso. */
-function cardCommitments(card: CardSummary, unit: UnitCode): Commitment[] {
+export function cardCommitments(card: CardSummary, unit: UnitCode): Commitment[] {
   const { accountId, name: accountName, statement, billed, next, future, debt, nextClosingOn, nextDueOn } = card
   const items: Commitment[] = []
   const add = (kind: Commitment['kind'], dueOn: CalendarDate | null, amount: MeasuredMoney, overdue = false) => {

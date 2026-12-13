@@ -12,7 +12,6 @@ import {
   type PeriodResult,
   type PeriodTotals,
   PRODUCT_CLASS,
-  type ProductKind,
   type Result,
   SYSTEM_ACCOUNT_ROLES,
   type SystemAccountRole,
@@ -24,10 +23,8 @@ import { attempt, Fault } from '@/domain/fault'
 import { accountStateOf, resultOf, sumMeasured, type Valuation, valuate } from '@/domain/ledger'
 import { aggregateOf, negate } from '@/domain/money'
 import { preferredQuote } from '@/domain/money/quotes'
+import { isLiquidKind } from '@/domain/planning'
 import type { OverviewSource } from './ports'
-
-/** Dinero propio disponible de inmediato. El cupo de una tarjeta no es dinero propio. */
-const LIQUID: ReadonlySet<ProductKind> = new Set(['checking', 'demand', 'cash', 'savings'])
 
 const NOT_TRACKED: MeasuredAggregateMoney = { state: 'unknown', reasons: ['not_tracked'] }
 
@@ -144,7 +141,7 @@ export const overviewOf = (basis: OverviewBasis): Result<Overview> =>
         ),
       )
     const isUf = (unit: UnitCode) => unit === 'CLF'
-    const isLiquid = ({ account }: Valued) => LIQUID.has(account.productKind)
+    const isLiquid = ({ account }: Valued) => isLiquidKind(account.productKind)
     const quotes = new Map<UnitCode, AppliedQuote>()
     for (const { valuation } of valued) if (valuation.quote) quotes.set(valuation.quote.quote.base, valuation.quote)
 

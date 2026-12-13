@@ -64,7 +64,7 @@ export type RecurrenceTerms = z.infer<typeof RecurrenceTermsSchema>
  * fecha rige la última. `kind` y `unit` no cambian: sería otra recurrencia.
  *
  * Falla con `not_found` si la recurrencia, la cuenta o la categoría no existen; con `account_closed` si la cuenta está
- * cerrada; y con `invalid_input` si cambia `kind` o `unit`, si la recurrencia ya terminó antes de `startsOn` o si la
+ * cerrada; y con `invalid_input` si es un ingreso en una tarjeta, si cambia `kind` o `unit`, si la recurrencia ya terminó antes de `startsOn` o si la
  * categoría está archivada.
  */
 export const SaveRecurrenceRequestSchema = z

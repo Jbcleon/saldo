@@ -130,6 +130,8 @@ it('el dinero libre admite datos desconocidos y un horizonte que no termina ante
     today: '2026-01-15',
     until: '2026-02-15',
     ...{ liquid: known, reserved: known, committed: unknown, covered: unknown, free: unknown, expectedIncome: unknown },
+    payments: [],
+    unconfirmed: [],
     overReserved: [],
     unscheduled: [ID],
   }

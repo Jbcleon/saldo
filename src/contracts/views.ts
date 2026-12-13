@@ -21,6 +21,8 @@ export const GAP_REASONS = [
   'reference_quote',
   /** Calculado con lo registrado; el emisor todavía no lo confirma. */
   'issuer_unconfirmed',
+  /** El importe o su tasa pueden cambiar antes de la fecha prevista. */
+  'projected',
   'not_tracked',
 ] as const
 export type GapReason = (typeof GAP_REASONS)[number]
