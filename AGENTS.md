@@ -8,6 +8,9 @@ Finanzas personales para Chile. Monolito modular en TypeScript con Next.js y Pos
 
 ```bash
 pnpm install --frozen-lockfile
+pnpm dev                # demostración de solo lectura
+pnpm db:local           # base de desarrollo en Docker con datos sintéticos; --reset la recrea
+pnpm dev:local          # aplicación sobre esa base, solo en este equipo
 pnpm check              # typecheck, lint, pruebas unitarias, escaneo y build
 pnpm test:integration   # requiere SALDO_TEST_DATABASE_URL hacia un PostgreSQL 17 local
 pnpm test:e2e           # requiere pnpm build y pnpm exec playwright install webkit

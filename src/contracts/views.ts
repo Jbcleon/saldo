@@ -1,5 +1,13 @@
 import { z } from 'zod'
-import { ENTRY_KINDS, PRODUCT_KINDS } from './ledger'
+import { SplitSchema } from './commands'
+import {
+  AccountPositionSchema,
+  ENTRY_KINDS,
+  JournalEntrySchema,
+  PRODUCT_KINDS,
+  RefundedSchema,
+  SYSTEM_ACCOUNT_ROLES,
+} from './ledger'
 import { AggregateMoneySchema, FxQuoteSchema, MoneySchema } from './money'
 import { AccountIdSchema, CalendarDateSchema, EntryIdSchema, InstantSchema, LabelSchema } from './primitives'
 import { UNIT_CODES } from './units'
@@ -66,6 +74,20 @@ export const AccountSummarySchema = z
   })
 export type AccountSummary = z.infer<typeof AccountSummarySchema>
 
+/** Una cuenta con los datos que solo necesita su detalle. */
+export const AccountDetailSchema = z
+  .strictObject({
+    account: AccountSummarySchema,
+    openedOn: CalendarDateSchema,
+    closedOn: CalendarDateSchema.nullable(),
+    openingKnown: z.boolean(),
+  })
+  .refine((detail) => (detail.account.status === 'closed') === (detail.closedOn !== null), {
+    message: 'closed_on',
+    path: ['closedOn'],
+  })
+export type AccountDetail = z.infer<typeof AccountDetailSchema>
+
 export const MOVEMENT_STATUSES = ['needs_review', 'provisional', 'confirmed', 'reconciled', 'reversed'] as const
 
 export const MovementSchema = z.strictObject({
@@ -108,6 +130,54 @@ export const MovementPageSchema = z.strictObject({
   nextCursor: z.string().max(200).nullable(),
 })
 export type MovementPage = z.infer<typeof MovementPageSchema>
+
+/** Un asiento con lo que se necesita para clasificarlo, devolverlo o revertirlo. */
+export const EntryDetailSchema = z.strictObject({
+  entry: JournalEntrySchema,
+  /** Clasificación vigente; vacía si no tiene. */
+  splits: z.array(SplitSchema).max(50),
+  /** Devoluciones vigentes; `null` si el asiento no es un gasto. */
+  refunded: RefundedSchema.nullable(),
+})
+export type EntryDetail = z.infer<typeof EntryDetailSchema>
+
+/**
+ * Sumas de las cuentas nominales en un período, por fecha del hecho (`occurredOn`) y con ambos extremos incluidos. Débito
+ * positivo, crédito negativo, en la unidad de contabilización. Las reversiones suman en su propia fecha.
+ *
+ * `unmeasuredFx` y `unmeasuredUf` reúnen las cuentas con cobertura desconocida de los asientos del período, sin contar un
+ * asiento y su reversión cuando ambos caen dentro.
+ */
+export const PeriodTotalsSchema = z
+  .strictObject({
+    from: CalendarDateSchema,
+    to: CalendarDateSchema,
+    system: z.record(z.enum(SYSTEM_ACCOUNT_ROLES), AggregateMoneySchema),
+    unmeasuredFx: z.array(AccountIdSchema),
+    unmeasuredUf: z.array(AccountIdSchema),
+  })
+  .refine((period) => period.from <= period.to, { message: 'period', path: ['to'] })
+export type PeriodTotals = z.infer<typeof PeriodTotalsSchema>
+
+/**
+ * Lo que la aplicación necesita para calcular `Overview`, leído en una sola instantánea. No trae importes valorizados:
+ * la valorización y la cobertura son reglas del dominio.
+ */
+export const OverviewBasisSchema = z.strictObject({
+  generatedAt: InstantSchema,
+  /** Fecha civil en America/Santiago de `generatedAt`. */
+  today: CalendarDateSchema,
+  bookUnit: z.enum(UNIT_CODES),
+  /** Todas las cuentas de producto, también las cerradas. */
+  accounts: z.array(AccountPositionSchema),
+  /** Publicaciones aplicables a `today`, con el mismo criterio que `OperationBasis`. */
+  officialQuotes: z.array(FxQuoteSchema).max(16),
+  /** Desde el primer día del mes hasta `today`. */
+  month: PeriodTotalsSchema,
+  /** Revisiones pendientes. */
+  reviewCount: z.number().int().min(0),
+})
+export type OverviewBasis = z.infer<typeof OverviewBasisSchema>
 
 export const OverviewSchema = z
   .strictObject({

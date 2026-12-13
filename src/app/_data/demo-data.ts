@@ -10,6 +10,7 @@ import {
 } from '@/contracts'
 
 export const DEMO_TODAY = '2026-12-12'
+export const DEMO_OPENED_ON = '2026-01-01'
 /** 1 USD = 950 CLP, tasa inventada para la demostración. */
 export const DEMO_USD_CLP = 950n
 

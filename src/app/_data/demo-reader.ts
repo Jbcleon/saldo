@@ -1,6 +1,14 @@
 import type { LedgerReader } from '@/application/ports'
 import { type AccountSummary, fail, type MeasuredMoney, type Movement, money, ok, PRODUCT_CLASS } from '@/contracts'
-import { DEMO_ACCOUNTS, DEMO_MOVEMENTS, DEMO_TODAY, DEMO_USD_CLP, DEMO_USD_QUOTE, type DemoAccount } from './demo-data'
+import {
+  DEMO_ACCOUNTS,
+  DEMO_MOVEMENTS,
+  DEMO_OPENED_ON,
+  DEMO_TODAY,
+  DEMO_USD_CLP,
+  DEMO_USD_QUOTE,
+  type DemoAccount,
+} from './demo-data'
 
 const RESERVED = 1_500_000n
 const COMMITTED = 912_400n
@@ -72,9 +80,21 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
 
   return {
     accounts: () => answer(accounts.map(summary)),
+    account: async (id) => {
+      const account = accounts.find((candidate) => candidate.id === id)
+      if (account === undefined) return fail('not_found')
+      return answer({
+        account: summary(account),
+        openedOn: DEMO_OPENED_ON,
+        closedOn: null,
+        openingKnown: account.balance !== null,
+      })
+    },
     entry: async () => fail('not_found'),
+    entryDetail: async () => fail('not_found'),
     // La demostración es de solo lectura: no hay saldos base sobre los que construir operaciones.
     operationBasis: async () => fail('unavailable'),
+    quoteBasis: async () => fail('unavailable'),
     recorded: async () => fail('unavailable'),
     movements: (query) => {
       const search = query.search ? fold(query.search) : null
