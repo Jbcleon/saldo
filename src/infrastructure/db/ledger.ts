@@ -5,6 +5,7 @@ import type {
   LedgerReader,
   LedgerWriter,
   OverviewSource,
+  PlanningStore,
   ReviewReader,
   ReviewWriter,
 } from '@/application/ports'
@@ -17,7 +18,6 @@ import {
   CardBasisQuerySchema,
   CardBasisSchema,
   CategorySchema,
-  type EndRecurrenceRequest,
   EntryDetailSchema,
   EntryIdSchema,
   type ErrorCode,
@@ -33,7 +33,7 @@ import {
   OperationBasisSchema,
   OverviewBasisSchema,
   ok,
-  type PlanningBasis,
+  PLANNING_RPC,
   PlanningBasisSchema,
   PostedEntrySchema,
   QuoteBasisQuerySchema,
@@ -41,18 +41,10 @@ import {
   RECURRENCE_RPC,
   REVIEW_RPC,
   RecordedQuerySchema,
-  type ResolveOccurrenceRequest,
   type Result,
   ReviewItemSchema,
   ReviewPageSchema,
   ReviewQuerySchema,
-  type SavedGoal,
-  type SavedLoanSchedule,
-  type SavedRecurrence,
-  type SaveGoalRequest,
-  type SaveRecurrenceRequest,
-  type SetLoanScheduleRequest,
-  type SetReserveRequest,
   TrendBasisSchema,
   TrendQuerySchema,
 } from '@/contracts'
@@ -87,10 +79,17 @@ const READ_RPC = {
   planning_basis: { request: z.strictObject({}), response: PlanningBasisSchema },
 } as const
 
-/** Sin `settle_loan_installment`: declarar pagada una cuota depende de su operación contable, que todavía no existe. */
-const PLANNING_RPC = { ...RECURRENCE_RPC, ...GOAL_RPC, set_loan_schedule: LOAN_RPC.set_loan_schedule } as const
-
-const RPC = { ...LEDGER_RPC, ...REVIEW_RPC, ...CATEGORY_RPC, ...CARD_RPC, ...PLANNING_RPC, ...READ_RPC }
+const RPC = {
+  ...LEDGER_RPC,
+  ...REVIEW_RPC,
+  ...CATEGORY_RPC,
+  ...CARD_RPC,
+  ...RECURRENCE_RPC,
+  ...LOAN_RPC,
+  ...GOAL_RPC,
+  ...PLANNING_RPC,
+  ...READ_RPC,
+}
 
 /** No reenvía el mensaje original: puede contener valores o nombres internos. */
 function errorCodeOf({ message, code = '' }: RpcError): ErrorCode {
@@ -99,17 +98,6 @@ function errorCodeOf({ message, code = '' }: RpcError): ErrorCode {
   if (code === '42501') return 'unauthenticated'
   if (code === '22003') return 'out_of_range'
   return code.startsWith('22') || code.startsWith('23') ? 'invalid_input' : 'unavailable'
-}
-
-/** Planificación. No escribe asientos: `basis` es la única lectura, en una sola instantánea. */
-export interface PlanningStore {
-  basis(): Promise<Result<PlanningBasis>>
-  saveRecurrence(request: SaveRecurrenceRequest): Promise<Result<SavedRecurrence>>
-  endRecurrence(request: EndRecurrenceRequest): Promise<Result<SavedRecurrence>>
-  resolveOccurrence(request: ResolveOccurrenceRequest): Promise<Result<SavedRecurrence>>
-  saveGoal(request: SaveGoalRequest): Promise<Result<SavedGoal>>
-  setReserve(request: SetReserveRequest): Promise<Result<SavedGoal>>
-  setLoanSchedule(request: SetLoanScheduleRequest): Promise<Result<SavedLoanSchedule>>
 }
 
 type Ledger = LedgerWriter &
@@ -185,6 +173,8 @@ export function createLedger(client: RpcClient): Ledger {
       saveGoal: (request) => call('save_goal', request),
       setReserve: (request) => call('set_reserve', request),
       setLoanSchedule: (request) => call('set_loan_schedule', request),
+      settleLoanInstallment: (request) => call('settle_loan_installment', request),
+      setHorizon: (request) => call('set_planning_horizon', request),
     },
     categories: {
       list: () => call('list_categories', {}),

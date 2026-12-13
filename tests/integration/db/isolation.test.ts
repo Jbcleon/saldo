@@ -66,6 +66,8 @@ const loanSchedule = () => ({
   ...{ idempotency: manual(), accountId: loan, asOf: '2026-01-01', source: 'manual' as const },
   installments: [{ number: 1, dueOn: '2026-02-01', total: money('CLP', 1n), breakdown: null }],
 })
+const settlement = (entryIds: EntryId[]) => ({ idempotency: manual(), accountId: loan, number: 1, entryIds })
+const horizon = () => ({ idempotency: manual(), horizon: 3 as const })
 
 const expense = (accountId: AccountId) => clpSingle('expense', accountId, 1_000n)
 
@@ -106,6 +108,9 @@ beforeAll(async () => {
   unwrap(await planning.setReserve(reserve(goalId, saved, 10n)))
   loan = await openAccount(db.ledger(ANA), 'consumer_loan', 'CLP')
   unwrap(await planning.setLoanSchedule(loanSchedule()))
+  const paid = transfer('debt_payment', [bank, money('CLP', 1n)], [loan, money('CLP', 1n)])
+  unwrap(await planning.settleLoanInstallment(settlement([unwrap(await post(db.ledger(ANA), paid)).entryId])))
+  unwrap(await planning.setHorizon(horizon()))
   await db.admin.query(`insert into public.connections (owner_id, source, label) values ($1, 'file', 'Cartola')`, [
     owners.ana,
   ])
@@ -128,8 +133,11 @@ const OWNED = [
   'journal_entries',
   'loan_installments',
   'loan_schedules',
+  'loan_settlement_entries',
+  'loan_settlements',
   'occurrence_resolutions',
   'opening_declarations',
+  'planning_horizons',
   'postings',
   'recurrence_ends',
   'recurrence_versions',
@@ -288,7 +296,10 @@ describe('comandos y consultas', () => {
     expect(await beto.planning.saveGoal(goal(null, { kind: 'debt', accountId: card }))).toEqual(notFound)
     expect(await beto.planning.setReserve(reserve(goalId, own))).toEqual(notFound)
     expect(await beto.planning.setLoanSchedule(loanSchedule())).toEqual(notFound)
-    expect(unwrap(await beto.planning.basis())).toMatchObject({ cards: [], recurrences: [], loans: [], goals: [] })
+    expect(await beto.planning.settleLoanInstallment(settlement([]))).toEqual(notFound)
+    expect(unwrap(await beto.planning.basis())).toMatchObject({
+      ...{ horizon: 1, cards: [], recurrences: [], loans: [], goals: [] },
+    })
     // Con algo propio, lo ajeno tampoco se puede usar. El nombre de una meta de Ana no impide usarlo.
     const ownRecurrence = unwrap(await beto.planning.saveRecurrence(recurrence(null, own))).recurrenceId
     expect(await beto.planning.resolveOccurrence({ ...occurrence(), recurrenceId: ownRecurrence })).toEqual(notFound)
@@ -361,6 +372,8 @@ describe('comandos y consultas', () => {
         () => ledger.planning.saveGoal(goal(null)),
         () => ledger.planning.setReserve(reserve(goalId, bank)),
         () => ledger.planning.setLoanSchedule(loanSchedule()),
+        () => ledger.planning.settleLoanInstallment(settlement([])),
+        () => ledger.planning.setHorizon(horizon()),
         () => ledger.categories.list(),
         () => ledger.categories.create({ name: 'x', parentId: null }),
         () => ledger.categories.rename({ categoryId, name: 'x' }),

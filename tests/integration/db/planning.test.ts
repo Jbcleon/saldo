@@ -419,7 +419,7 @@ describe('metas y reservas', () => {
 describe('calendarios de créditos', () => {
   const item = (number: number, dueOn: string, changes: Partial<LoanInstallment> = {}): LoanInstallment => ({
     ...{ number, dueOn, total: clp(100n) },
-    breakdown: { principal: clp(80n), interest: clp(15n), charges: clp(5n) },
+    breakdown: { principal: clp(80n), interest: clp(15n), fees: clp(2n), insurance: clp(3n) },
     ...changes,
   })
   const schedule = (accountId: AccountId, installments: LoanInstallment[]) => ({
@@ -457,7 +457,7 @@ describe('calendarios de créditos', () => {
       [item(0, '2026-02-05')],
       [item(1, '2026-02-05', { total: clp(99n) })],
       [item(1, '2026-02-05', { total: clp(0n), breakdown: null })],
-      [{ ...item(1, '2026-02-05'), breakdown: { principal: clp(80n), interest: clp(20n) } }],
+      [{ ...item(1, '2026-02-05'), breakdown: { principal: clp(80n), interest: clp(20n), fees: clp(0n) } }],
       [{ ...item(1, '2026-02-05'), breakdown: {} }],
       [{ ...item(1, '2026-02-05'), other: 1 }],
     ]
@@ -475,13 +475,103 @@ describe('calendarios de créditos', () => {
   })
 })
 
+describe('cuotas pagadas', () => {
+  const pay = (loan: AccountId, minor = 100n) =>
+    record(transfer('debt_payment', [bank, clp(minor)], [loan, clp(minor)]))
+  const settleNumber = (accountId: AccountId, number: number, entryIds: EntryId[]) =>
+    ledger.planning.settleLoanInstallment({ idempotency: manual(), accountId, number, entryIds })
+  const settled = async () => (await planning()).loans[0]?.settled
+  const schedule = (accountId: AccountId, numbers: number[]) => {
+    const item = (number: number, i: number) => ({
+      ...{ number, dueOn: addDays('2026-01-05', 30 * i), total: clp(100n), breakdown: null },
+    })
+    const reported = { accountId, asOf: '2026-01-10', source: 'issuer' as const, installments: numbers.map(item) }
+    return ledger.planning.setLoanSchedule({ idempotency: manual(), ...reported })
+  }
+  let loan: AccountId
+  beforeEach(async () => {
+    loan = await openAccount(ledger, 'consumer_loan', 'CLP')
+    unwrap(await schedule(loan, [1, 2, 3]))
+  })
+
+  it('vincula sus pagos y un segundo pago no reemplaza al primero', async () => {
+    const [first, second] = [await pay(loan, 60n), await pay(loan, 40n)]
+    const before = await written()
+    const request = { idempotency: manual(), accountId: loan, number: 2, entryIds: [first, second] }
+    expect(unwrap(await ledger.planning.settleLoanInstallment(request))).toEqual({
+      ...{ outcome: 'created', accountId: loan },
+    })
+    expect(unwrap(await ledger.planning.settleLoanInstallment(request)).outcome).toBe('replayed')
+    expect(await settled()).toEqual([{ number: 2, entryIds: [first, second] }])
+    unwrap(await settleNumber(loan, 2, [second, first]))
+    for (const others of [[first], [await pay(loan)], [first, second, await pay(loan)]])
+      expect(await settleNumber(loan, 2, others)).toEqual(code('already_resolved'))
+    expect(await settleNumber(loan, 1, [first])).toEqual(code('invalid_input'))
+    unwrap(await settleNumber(loan, 2, []))
+    expect(await settled()).toEqual([])
+    unwrap(await settleNumber(loan, 1, [first]))
+    expect(await settled()).toEqual([{ number: 1, entryIds: [first] }])
+    expect((await written()).entries).toBe(before.entries + 2)
+  })
+
+  it('solo con pagos vigentes a ese crédito y cuotas de su calendario', async () => {
+    const paid = await pay(loan)
+    const other = await openAccount(ledger, 'personal_loan', 'CLP')
+    expect(await settleNumber(loan, 4, [paid])).toEqual(code('not_found'))
+    expect(await settleNumber(other, 1, [])).toEqual(code('not_found'))
+    expect(await settleNumber(loan, 1, [randomUUID() as EntryId])).toEqual(code('not_found'))
+    expect(await settleNumber(loan, 1, [await pay(other)])).toEqual(code('invalid_input'))
+    expect(await settleNumber(loan, 1, [await spend()])).toEqual(code('invalid_input'))
+    const request = { idempotency: manual(), accountId: loan, number: 1 }
+    for (const entryIds of [[paid, paid], null, Array(6).fill(paid), [paid.toUpperCase()]])
+      expect(await raw('settle_loan_installment', { ...request, entryIds })).toBe('invalid_input')
+    await reverse(paid)
+    expect(await settleNumber(loan, 1, [paid])).toEqual(code('already_reversed'))
+  })
+
+  it('revertir un pago deja la cuota pendiente y libera a los demás', async () => {
+    const [first, second] = [await pay(loan, 60n), await pay(loan, 40n)]
+    unwrap(await settleNumber(loan, 1, [first, second]))
+    await reverse(first)
+    expect(await settled()).toEqual([])
+    unwrap(await settleNumber(loan, 2, [second]))
+    expect(await settled()).toEqual([{ number: 2, entryIds: [second] }])
+  })
+
+  it('un calendario nuevo conserva las cuotas pagadas', async () => {
+    unwrap(await settleNumber(loan, 2, [await pay(loan)]))
+    expect(await schedule(loan, [3, 4])).toEqual(code('invalid_input'))
+    unwrap(await schedule(loan, [2, 3, 4]))
+    expect((await settled())?.map(({ number }) => number)).toEqual([2])
+    unwrap(await settleNumber(loan, 2, []))
+    unwrap(await schedule(loan, [3, 4]))
+  })
+})
+
+describe('horizonte', () => {
+  it('un mes hasta que la persona elige otro', async () => {
+    expect((await planning()).horizon).toBe(1)
+    const request = { idempotency: manual(), horizon: 12 as const }
+    expect(unwrap(await ledger.planning.setHorizon(request))).toEqual({ outcome: 'created', horizon: 12 })
+    expect(unwrap(await ledger.planning.setHorizon(request))).toEqual({ outcome: 'replayed', horizon: 12 })
+    expect((await planning()).horizon).toBe(12)
+    unwrap(await ledger.planning.setHorizon({ idempotency: manual(), horizon: 3 }))
+    expect((await planning()).horizon).toBe(3)
+    for (const horizon of [2, 0, 25, null, '3'])
+      expect(await raw('set_planning_horizon', { idempotency: manual(), horizon })).toBe('invalid_input')
+    const direct = { idempotency: manual(), horizon: 6 }
+    const decimal = (text: string) => text.replace('"horizon":6', '"horizon":6.0')
+    expect(await rawText('set_planning_horizon', direct, decimal)).toBe('invalid_input')
+  })
+})
+
 describe('lectura única', () => {
   it('sin datos entrega lo mismo que el resumen y las tarjetas, y nada planificado', async () => {
     const { overview, cards, ...planned } = await planning()
     const { generatedAt: _, ...expected } = unwrap(await ledger.overviewBasis())
     expect(overview).toMatchObject(expected)
     expect(cards).toEqual(unwrap(await ledger.cards.basis({ accountId: null })))
-    expect(planned).toEqual({ recurrences: [], loans: [], goals: [] })
+    expect(planned).toEqual({ horizon: 1, recurrences: [], loans: [], goals: [] })
   })
 
   it('el dominio calcula el dinero libre sin descontar dos veces', async () => {

@@ -34,6 +34,9 @@ const TABLES = [
   'public.goal_reserves',
   'public.loan_schedules',
   'public.loan_installments',
+  'public.loan_settlements',
+  'public.loan_settlement_entries',
+  'public.planning_horizons',
 ] as const
 const REFERENCE_TABLES = ['public.units']
 

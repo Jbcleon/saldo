@@ -1,4 +1,56 @@
--- Lectura única de la planificación y comprobación de su historia.
+-- Horizonte elegido, lectura única de la planificación y comprobación de su historia.
+
+-- Una preferencia: cambia hasta cuándo se calcula, no lo que se debe. Rige la última versión.
+create table public.planning_horizons (
+  command_id  uuid primary key,
+  owner_id    uuid not null references public.owners,
+  version     integer not null check (version > 0),
+  months      smallint not null check (months in (1, 3, 6, 12, 24)),
+  recorded_at timestamptz not null default clock_timestamp(),
+  unique (owner_id, version),
+  foreign key (command_id, owner_id) references private.commands (id, owner_id)
+);
+select private.protect_history('public.planning_horizons');
+
+/* Un mes mientras la persona no elija otro. */
+create function private.current_horizon(owner uuid) returns integer
+language sql stable set search_path = ''
+as $$
+  select coalesce((
+    select chosen.months from public.planning_horizons chosen where chosen.owner_id = owner
+    order by chosen.version desc limit 1), 1)
+$$;
+
+create function private.set_planning_horizon(request jsonb) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  context private.command_context;
+  chosen smallint;
+  response jsonb;
+begin
+  perform private.require_keys(request, 'idempotency', 'horizon');
+  context := private.begin_command(request -> 'idempotency', 'set_planning_horizon', request - 'idempotency');
+  if context.replay is not null then
+    return context.replay;
+  end if;
+  chosen := private.read_integer(request -> 'horizon', 1, 24);
+  response := private.record_command(context, context.owner_id, jsonb_build_object('horizon', chosen));
+  insert into public.planning_horizons (command_id, owner_id, version, months)
+  values (
+    context.command_id, context.owner_id,
+    (select coalesce(max(previous.version), 0) + 1 from public.planning_horizons previous
+      where previous.owner_id = context.owner_id),
+    chosen);
+  perform private.require_same(request - 'idempotency', jsonb_build_object('horizon', chosen));
+  return response;
+exception
+  when unique_violation then raise;
+  when data_exception or integrity_constraint_violation then perform private.fail('invalid_input', sqlstate);
+end
+$$;
+grant execute on function private.current_horizon(uuid) to authenticated;
+select private.publish_command('set_planning_horizon');
 
 /*
  * Todo lo que se necesita para calcular lo reservado, lo comprometido y lo libre. Es una sola consulta, así que sus partes ven
@@ -15,6 +67,7 @@ begin
   overview := public.overview_basis('{}');
   return jsonb_build_object(
     'overview', overview,
+    'horizon', private.current_horizon(owner),
     'cards', public.card_basis('{"accountId": null}'),
     'recurrences', (
       with resolved as materialized (select * from private.resolved_occurrences(owner))
@@ -39,12 +92,12 @@ begin
     ),
     'loans', (
       select coalesce(jsonb_agg(private.loan_schedule_json(schedule) || jsonb_build_object(
-        'settled', private.settled_installments(schedule.account_id)
+        'settled', (
+          select coalesce(jsonb_agg(jsonb_build_object(
+            'number', settled.number, 'entryIds', settled.entry_ids) order by settled.number), '[]')
+          from private.settled_installments(owner) settled where settled.account_id = schedule.account_id)
       ) order by schedule.account_id), '[]')
-      from (
-        select distinct on (reported.account_id) reported.* from public.loan_schedules reported
-        order by reported.account_id, reported.version desc
-      ) schedule
+      from private.current_schedules(owner) schedule
     ),
     'goals', (
       select coalesce(jsonb_agg(
@@ -86,6 +139,9 @@ as $$
     when 'save_goal' then exists (select from public.goal_versions v where v.command_id = command.id)
     when 'set_reserve' then exists (select from public.goal_reserves r where r.command_id = command.id)
     when 'set_loan_schedule' then exists (select from public.loan_schedules s where s.command_id = command.id)
+    when 'settle_loan_installment' then exists (
+      select from public.loan_settlements s where s.command_id = command.id)
+    when 'set_planning_horizon' then exists (select from public.planning_horizons h where h.command_id = command.id)
     else exists (select from public.journal_entries e where e.command_id = command.id)
   end
 $$;
@@ -136,6 +192,20 @@ begin
         account.product_kind in ('personal_loan', 'consumer_loan', 'mortgage'),
         saved.version = row_number() over (partition by saved.account_id order by saved.version)
       from public.loan_schedules saved join public.accounts account on account.id = saved.account_id
+      union all
+      select saved.command_id, 'settle_loan_installment', private.settlement_content(saved),
+        jsonb_build_object('accountId', saved.account_id),
+        not exists (
+          select from public.loan_settlement_entries item join public.journal_entries entry on entry.id = item.entry_id
+          where item.settlement_id = saved.command_id
+            and private.is_payment_to(entry, saved.account_id) is not true),
+        saved.version = row_number() over (partition by saved.account_id, saved.number order by saved.version)
+      from public.loan_settlements saved
+      union all
+      select saved.command_id, 'set_planning_horizon', jsonb_build_object('horizon', saved.months),
+        jsonb_build_object('horizon', saved.months), true,
+        saved.version = row_number() over (partition by saved.owner_id order by saved.version)
+      from public.planning_horizons saved
     ) saved
     join private.commands command on command.id = saved.command_id
     where saved.valid is not true or saved.ordered is not true or command.name <> saved.name
@@ -168,6 +238,22 @@ begin
         where not other.archived and other.goal_id <> goal.goal_id and lower(other.name) = lower(goal.name))
   ) then
     raise exception using errcode = 'data_corrupted', message = 'una meta archivada tiene reservas o su nombre se repite';
+  end if;
+
+  -- Una cuota pagada está en el calendario vigente y un asiento respalda una sola.
+  if exists (
+    select from public.owners owner
+    cross join lateral private.settled_installments(owner.id) settled
+    where not exists (
+        select from private.current_schedules(owner.id) schedule
+        join public.loan_installments installment on installment.schedule_id = schedule.command_id
+        where schedule.account_id = settled.account_id and installment.number = settled.number)
+      or exists (
+        select from private.settled_installments(owner.id) other
+        where other.entry_ids && settled.entry_ids
+          and (other.account_id, other.number) <> (settled.account_id, settled.number))
+  ) then
+    raise exception using errcode = 'data_corrupted', message = 'una cuota pagada no corresponde a su calendario';
   end if;
 end
 $$;

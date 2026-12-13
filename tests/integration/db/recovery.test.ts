@@ -149,12 +149,22 @@ async function schedule(ledger: ReturnType<TestDatabase['ledger']>, bank: Accoun
   const old = { name: 'Pasada', covers: { kind: 'debt' as const, accountId: visa }, ...goal, archived: true }
   unwrap(await planning.saveGoal({ ...key(), goalId: null, ...old }))
   const accountId = await openAccount(ledger, 'consumer_loan', 'CLP')
-  const breakdown = { principal: money('CLP', 900n), interest: money('CLP', 80n), charges: money('CLP', 20n) }
+  const breakdown = {
+    principal: money('CLP', 900n),
+    interest: money('CLP', 80n),
+    fees: money('CLP', 5n),
+    insurance: money('CLP', 15n),
+  }
   const installments = [
     { number: 4, dueOn: '2026-02-05', total: money('CLP', 1_000n), breakdown },
     { number: 5, dueOn: '2026-03-05', total: money('CLP', 1_000n), breakdown: null },
   ]
   unwrap(await planning.setLoanSchedule({ ...key(), accountId, asOf: '2026-01-10', source: 'issuer', installments }))
+  const { principal, ...charges } = breakdown
+  const paid = { ...transfer('debt_payment', [bank, money('CLP', 1_000n)], [accountId, principal]), charges }
+  const entryIds = [unwrap(await post(ledger, paid)).entryId]
+  unwrap(await planning.settleLoanInstallment({ ...key(), accountId, number: 4, entryIds }))
+  unwrap(await planning.setHorizon({ ...key(), horizon: 6 }))
 }
 
 beforeAll(async () => {
@@ -314,6 +324,14 @@ describe('restauración', () => {
       (rows) => rows.replace('"interest": 80', '"interest": 70').replace('"principal": 900', '"principal": 910'),
     ],
     ['el vencimiento de una cuota', 'public.loan_installments', (rows) => rows.replace('2026-03-05', '2026-03-06')],
+    [
+      'el interés de una cuota pagada',
+      'public.journal_entries',
+      (rows) => rows.replace('"interest": {"unit": "CLP", "minor": "80"', '"interest": {"unit": "CLP", "minor": "81"'),
+    ],
+    ['la cuota pagada', 'public.loan_settlements', (rows) => rows.replace('"number": 4', '"number": 5')],
+    ['los pagos de una cuota omitidos', 'public.loan_settlement_entries', () => '[]'],
+    ['el horizonte', 'public.planning_horizons', (rows) => rows.replace('"months": 6', '"months": 12')],
     ['el calendario de un crédito sin cuotas', 'public.loan_installments', () => '[]'],
     ['una operación en revisión', 'public.reviews', (rows) => rows.replace('"minor": "1"', '"minor": "2"')],
   ])('rechaza un respaldo coherente con %s alterada', async (_, table, change) => {

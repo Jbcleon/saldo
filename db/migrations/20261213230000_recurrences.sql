@@ -184,14 +184,15 @@ as $$ select least(month + day - 1, (month + interval '1 month')::date - 1) $$;
 create function private.occurrence_dates(recurrence uuid, until date) returns setof date
 language sql stable set search_path = ''
 as $$
-  with ranged as (
+  -- Materializado: si no, el término y el límite se volverían a calcular por cada fecha.
+  with ranged as materialized (
     select terms.period, terms.every::integer as every, terms.day::integer as day, terms.starts_on,
       date_trunc('month', terms.starts_on::timestamp)::date as month,
       least(
         until, private.recurrence_end(recurrence), lead(terms.starts_on) over (order by terms.starts_on) - 1
       ) as last_day
     from private.recurrence_terms(recurrence) terms
-  ), first as (
+  ), first as materialized (
     select ranged.*, case
       when ranged.period = 'month' and private.month_day(ranged.month, ranged.day) < ranged.starts_on
         then (ranged.month + interval '1 month')::date
@@ -226,19 +227,19 @@ as $$
     select distinct on (resolution.recurrence_id, resolution.expected_on) resolution.*
     from public.occurrence_resolutions resolution where resolution.owner_id = owner
     order by resolution.recurrence_id, resolution.expected_on, resolution.number desc
-  ), dates as (
+  ), dates as materialized (
     -- Las fechas de cada recurrencia se calculan una vez, no una por ocurrencia.
     select seen.recurrence_id, expected.on_day
     from (select latest.recurrence_id, max(latest.expected_on) as last_day from latest group by latest.recurrence_id) seen
     cross join lateral private.occurrence_dates(seen.recurrence_id, seen.last_day) expected (on_day)
   ), valid as (
-    select latest.* from latest
+    select latest.*, row_number() over (partition by latest.entry_id order by latest.number desc) as claim from latest
     join dates on (dates.recurrence_id, dates.on_day) = (latest.recurrence_id, latest.expected_on)
     where latest.state <> 'pending'
       and not exists (select from public.journal_entries reversal where reversal.reverses_id = latest.entry_id)
   )
   select valid.recurrence_id, valid.expected_on, valid.state, valid.entry_id, valid.note from valid
-  where not exists (select from valid later where later.entry_id = valid.entry_id and later.number > valid.number)
+  where valid.entry_id is null or valid.claim = 1
 $$;
 
 /* -------------------------------------------------- Comandos */

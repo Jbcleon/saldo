@@ -15,9 +15,13 @@
 | `reads` | Detalle de cuenta y asiento, cotizaciones de una fecha y base del resumen |
 | `verification` (segunda) | Reemplaza la anterior: agrega aperturas posteriores y cierres |
 | `cards` | Condiciones, estados de cuenta y cuotas de tarjetas. No escribe asientos |
-| `cards_verification` | Agrega las tarjetas. Un módulo nuevo amplía `command_has_result` y `verify_cards`, no `verify_ledger` |
+| `cards_verification` | Agrega las tarjetas |
 | `card_amounts`, `trend` | Lectura de importes de tarjetas y resultados por mes |
 | `loan_payments` | Cuotas con interés, comisiones y seguros aparte del capital, y la cuenta nominal `insurance` |
+| `recurrences` | Recurrencias, sus fechas previstas y qué pasó con cada una |
+| `goals` | Metas y lo apartado para ellas en cada cuenta |
+| `loan_schedules` | Calendarios de créditos y los pagos de cada cuota |
+| `planning` | Horizonte, `planning_basis` y `verify_ledger` como lista de comprobaciones: un módulo nuevo agrega la suya ahí y amplía `command_has_result` |
 
 ## Cómo se registra una operación
 
@@ -26,6 +30,12 @@
 3. La huella de idempotencia cubre la intención, las fechas y la descripción. Un reintento devuelve el mismo resultado aunque los saldos hayan cambiado.
 
 Una cuenta creada sin conocer su saldo se completa con `record_opening`. Un saldo inicial cero no genera asiento: queda en `opening_declarations`, con el número del asiento desde el que vale, y no se puede revertir. `close_account` exige saldo conocido y cero, y es definitivo. `resolve_review` confirma con las mismas reglas de `post_journal_entry` o descarta sin tocar el ledger.
+
+## Planificación
+
+Ningún comando de planificación escribe asientos. Cada cambio agrega una versión y rige la última, así que un respaldo conserva el historial. Al guardar se reconstruye la solicitud desde las tablas y debe ser idéntica a la recibida; `verify_planning` repite esa misma reconstrucción.
+
+Las ocurrencias no se guardan: `private.occurrence_dates` las calcula igual que `src/domain/planning`, y `planning.test.ts` compara ambas con condiciones aleatorias. Una ocurrencia o una cuota vuelve a quedar pendiente si se revierte el asiento que la pagó, sin otro comando. `planning_basis` entrega todo en una sola instantánea.
 
 `recorded_entry` responde si una clave ya se registró. `enqueue_review` guarda, sin asiento, la operación que el motor no puede resolver. `tests/integration/db/engine.test.ts` compara ambos motores en secuencias aleatorias; `SALDO_ENGINE_RUNS` cambia cuántas.
 
