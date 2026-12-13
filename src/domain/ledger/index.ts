@@ -1,5 +1,6 @@
 export * from './balances'
 export { type CategoryShare, classify } from './classification'
+export { validateOpeningRequest } from './opening'
 export {
   type BuiltOperation,
   buildOpening,
@@ -9,4 +10,4 @@ export {
 } from './operations'
 export type { AccountState, Position } from './position'
 export { buildReversal, type Reversal, type ReversalContext } from './reversal'
-export { type UnitOf, validateDraft } from './validate'
+export { type UnitOf, validateDraft, validateDraftStructure, validatePostRequest } from './validate'

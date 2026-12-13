@@ -1,7 +1,11 @@
 import {
   type AccountId,
+  type CalendarDate,
+  CalendarDateSchema,
+  type EntryId,
   type FxQuote,
   type GapReason,
+  type MeasuredAggregateMoney,
   type MeasuredMoney,
   type Money,
   type Posting,
@@ -11,26 +15,44 @@ import {
   type UnitCode,
 } from '@/contracts'
 import { attempt, Fault } from '../fault'
-import { convert, minorOf, moneyOf } from '../money/money'
+import { aggregateOf, convert, minorOf, moneyOf } from '../money/money'
+import { assertOfficialQuote, quoteApplicability } from '../money/quotes'
 import { addPosting, EMPTY, type Position } from './position'
 
-type Entry = { readonly bookUnit: UnitCode; readonly postings: readonly Posting[] }
+type Entry = {
+  readonly bookUnit: UnitCode
+  readonly postings: readonly Posting[]
+  readonly id?: EntryId
+  readonly reverses?: EntryId | null
+  readonly unmeasuredFx?: readonly AccountId[] | undefined
+  readonly unmeasuredUf?: readonly AccountId[] | undefined
+}
 
 export type Balances = {
+  /** Sumas exactas; solo representan posiciones cuando se consulta la historia completa de las cuentas. */
   readonly accounts: ReadonlyMap<AccountId, Position>
   /** Valor contable de cada cuenta nominal: débito positivo, crédito negativo. */
   readonly system: Readonly<Record<SystemAccountRole, bigint>>
+  readonly unmeasuredFx: readonly AccountId[]
+  readonly unmeasuredUf: readonly AccountId[]
 }
 
 /** El saldo es la suma de las partidas. No existe otra forma de obtenerlo. */
 export const balancesOf = (entries: Iterable<Entry>, bookUnit: UnitCode): Result<Balances> =>
   attempt(() => {
     const accounts = new Map<AccountId, Position>()
+    const history = [...entries]
+    const ids = new Set(history.flatMap((entry) => (entry.id === undefined ? [] : [entry.id])))
+    const reversed = new Set(
+      history.flatMap((entry) => (entry.reverses === undefined || entry.reverses === null ? [] : [entry.reverses])),
+    )
+    const unmeasuredFx = new Set<AccountId>()
+    const unmeasuredUf = new Set<AccountId>()
     const system = Object.fromEntries(SYSTEM_ACCOUNT_ROLES.map((role) => [role, 0n])) as Record<
       SystemAccountRole,
       bigint
     >
-    for (const entry of entries) {
+    for (const entry of history) {
       if (entry.bookUnit !== bookUnit) throw new Fault('unit_mismatch', entry.bookUnit)
       for (const posting of entry.postings) {
         const { account } = posting
@@ -38,25 +60,52 @@ export const balancesOf = (entries: Iterable<Entry>, bookUnit: UnitCode): Result
         if (account.kind === 'system') system[account.role] += minorOf(posting.bookAmount)
         else accounts.set(account.id, addPosting(accounts.get(account.id) ?? EMPTY, posting))
       }
+      const canceled =
+        (entry.id !== undefined && reversed.has(entry.id)) ||
+        (entry.reverses !== undefined && entry.reverses !== null && ids.has(entry.reverses))
+      if (!canceled) {
+        const foreign = entry.postings.filter((p) => p.account.kind === 'account' && p.amount.unit !== bookUnit)
+        // Historia anterior sin cobertura explícita no acredita un costo conocido.
+        for (const id of entry.unmeasuredFx ??
+          foreign.flatMap((p) => (p.account.kind === 'account' && p.amount.unit !== 'CLF' ? [p.account.id] : [])))
+          unmeasuredFx.add(id)
+        for (const id of entry.unmeasuredUf ??
+          foreign.flatMap((p) => (p.account.kind === 'account' && p.amount.unit === 'CLF' ? [p.account.id] : [])))
+          unmeasuredUf.add(id)
+      }
     }
-    return { accounts, system }
+    return { accounts, system, unmeasuredFx: [...unmeasuredFx], unmeasuredUf: [...unmeasuredUf] }
   })
 
 /** Resultado del período. Las diferencias de cambio realizadas van aparte de los ingresos y gastos ordinarios. */
 export const resultOf = (
-  { system }: Balances,
+  { system, unmeasuredFx, unmeasuredUf }: Balances,
   bookUnit: UnitCode,
-): Result<Record<'income' | 'expense' | 'fxRealized', Money>> =>
+): Result<Record<'income' | 'expense' | 'fxRealized' | 'ufRealized', MeasuredAggregateMoney>> =>
   attempt(() => ({
-    income: moneyOf(bookUnit, -system.income),
-    expense: moneyOf(bookUnit, system.expense + system.fees + system.interest),
-    fxRealized: moneyOf(bookUnit, -(system.fx_gain + system.fx_loss)),
+    income: { state: 'known', value: aggregateOf(bookUnit, -system.income) },
+    expense: { state: 'known', value: aggregateOf(bookUnit, system.expense + system.fees + system.interest) },
+    fxRealized:
+      unmeasuredFx.length > 0
+        ? unknown('opening_unknown')
+        : { state: 'known', value: aggregateOf(bookUnit, -(system.fx_gain + system.fx_loss)) },
+    ufRealized:
+      unmeasuredUf.length > 0
+        ? unknown('opening_unknown')
+        : { state: 'known', value: aggregateOf(bookUnit, -(system.uf_gain + system.uf_loss)) },
   }))
 
 const known = (value: Money): MeasuredMoney => ({ state: 'known', value })
 const unknown = (reason: GapReason): MeasuredMoney => ({ state: 'unknown', reasons: [reason] })
 
-export type Valuation = { readonly value: MeasuredMoney; readonly unrealized: MeasuredMoney }
+export type Valuation = {
+  readonly value: MeasuredMoney
+  readonly unrealized: MeasuredMoney
+  readonly fxUnrealized: MeasuredMoney
+  readonly ufUnrealized: MeasuredMoney
+  readonly quote: FxQuote | null
+  readonly asOf: CalendarDate
+}
 
 /**
  * Valoriza un saldo vigente a la tasa del día. La diferencia no realizada solo existe aquí: nunca genera asientos y,
@@ -67,28 +116,53 @@ export const valuate = (
   unit: UnitCode,
   bookUnit: UnitCode,
   fx: FxQuote | null,
+  on: CalendarDate,
+  officialQuotes: readonly FxQuote[] = [],
 ): Result<Valuation> =>
   attempt(() => {
-    if (position === null) return { value: unknown('opening_unknown'), unrealized: unknown('opening_unknown') }
+    if (!CalendarDateSchema.safeParse(on).success) throw new Fault('invalid_input', 'valuation_date')
+    const result = (value: MeasuredMoney, unrealized: MeasuredMoney): Valuation => ({
+      value,
+      unrealized,
+      quote: fx,
+      asOf: on,
+      fxUnrealized: unit === 'CLF' ? known(moneyOf(bookUnit, 0n)) : unrealized,
+      ufUnrealized: unit === 'CLF' ? unrealized : known(moneyOf(bookUnit, 0n)),
+    })
+    if (position === null) return result(unknown('opening_unknown'), unknown('opening_unknown'))
     const amount = moneyOf(unit, position.quantity)
-    if (unit === bookUnit) return { value: known(amount), unrealized: known(moneyOf(bookUnit, 0n)) }
-    if (fx === null) return { value: unknown('fx_missing'), unrealized: unknown('fx_missing') }
+    if (unit === bookUnit) return result(known(amount), known(moneyOf(bookUnit, 0n)))
+    if (fx === null) return result(unknown('fx_missing'), unknown('fx_missing'))
     if (fx.quote !== bookUnit) throw new Fault('fx_mismatch', `${unit}/${fx.quote}`)
+    let applicability: 'current' | 'carried_forward'
+    try {
+      applicability = quoteApplicability(fx, on)
+      assertOfficialQuote(fx, officialQuotes)
+    } catch (error) {
+      if (!(error instanceof Fault) || error.code !== 'review_required') throw error
+      return result(unknown('source_outdated'), unknown('source_outdated'))
+    }
     const value = convert(amount, fx)
-    return { value: known(value), unrealized: known(moneyOf(bookUnit, minorOf(value) - position.cost)) }
+    const unrealized = moneyOf(bookUnit, minorOf(value) - position.cost)
+    if (applicability === 'carried_forward')
+      return result(
+        { state: 'estimated', value, reasons: ['source_outdated'] },
+        { state: 'estimated', value: unrealized, reasons: ['source_outdated'] },
+      )
+    return result(known(value), known(unrealized))
   })
 
 /**
  * Suma con cobertura: si falta una parte, el total es una estimación con sus motivos; si faltan todas, es desconocido.
  * Sin elementos, el total es cero y conocido.
  */
-export const sumMeasured = (parts: readonly MeasuredMoney[], unit: UnitCode): Result<MeasuredMoney> =>
+export const sumMeasured = (parts: readonly MeasuredAggregateMoney[], unit: UnitCode): Result<MeasuredAggregateMoney> =>
   attempt(() => {
     const values = parts.flatMap((part) => (part.state === 'unknown' ? [] : [part.value]))
     const reasons = [...new Set(parts.flatMap((part) => (part.state === 'known' ? [] : part.reasons)))]
     if (values.some((value) => value.unit !== unit)) throw new Fault('unit_mismatch')
     if (parts.length > 0 && values.length === 0) return { state: 'unknown', reasons }
-    const value = moneyOf(
+    const value = aggregateOf(
       unit,
       values.reduce((sum, money) => sum + minorOf(money), 0n),
     )

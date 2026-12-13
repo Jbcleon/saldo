@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AccountRef, JournalDraft, Posting, SystemAccountRole, UnitCode } from '@/contracts'
 import { money } from '@/contracts'
-import { validateDraft } from '@/domain/ledger'
+import { validateDraftStructure as validateDraft } from '@/domain/ledger'
 import { INVALID_DRAFTS, VALID_DRAFTS } from '../../cases/journal'
 import { type AccountKey, codeOf, idOf, quote, unitOf } from './support'
 

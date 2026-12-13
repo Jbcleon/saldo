@@ -9,8 +9,10 @@ import {
   resultOf,
   sumMeasured,
   validateDraft,
+  validateDraftStructure,
   valuate,
 } from '@/domain/ledger'
+import { convert } from '@/domain/money'
 import {
   ACCOUNTS,
   type AccountKey,
@@ -21,6 +23,7 @@ import {
   expectOk,
   idOf,
   keyOf,
+  knownMinor,
   quote,
   realizedOf,
   refund,
@@ -102,7 +105,13 @@ function run(steps: readonly Step[], onRejected?: (code: string) => void): Journ
       const to = s.type === 'own_transfer' ? s.other : s.debt
       if (s.asset === to) continue
       const same = ACCOUNTS[s.asset].unit === ACCOUNTS[to].unit
-      operation = transfer(s.type, [s.asset, s.amount], [to, same ? s.amount : s.second], fx, s.fee)
+      // Las liquidaciones UF/CLP usan la publicación oficial; los importes independientes son casos de revisión.
+      const into = same ? s.amount : ACCOUNTS[to].unit === 'CLF' ? s.second + 100n : s.second
+      const out =
+        ACCOUNTS[s.asset].unit === 'CLP' && ACCOUNTS[to].unit === 'CLF'
+          ? BigInt(convert(money('CLF', into), quote('CLF', s.rates[2])).minor)
+          : s.amount
+      operation = transfer(s.type, [s.asset, out], [to, into], fx, s.fee)
     }
     if (s.type === 'refund') {
       const purchases = entries.filter((e) => e.kind === 'expense' && isActive(e))
@@ -119,8 +128,9 @@ function run(steps: readonly Step[], onRejected?: (code: string) => void): Journ
       context = contextFrom(entries, { refundOf: refundOf(entry, done, credited) })
       operation = refund(keyOf(account.id), amount, entry.id, fx)
     }
-    const { draft, unmeasuredFx } = expectOk(buildOperation(operation, context))
+    const { draft, unmeasuredFx } = expectOk(buildOperation(operation, { ...context, officialQuotes: fx }))
     expect(unmeasuredFx).toEqual([])
+    expectOk(validateDraft(draft, { ...context, officialQuotes: fx }))
     entries.push(confirm(draft, entries.length + 1))
   }
   return entries
@@ -136,14 +146,17 @@ describe('secuencias arbitrarias de operaciones', () => {
         for (const { id, reverses, reversedBy, recordedAt, ...draft } of entries) {
           if (draft.kind === 'reversal') continue
           expect(JournalDraftSchema.safeParse(draft).success).toBe(true)
-          expect(codeOf(validateDraft(draft as never, unitOf))).toBe('ok')
+          expect(codeOf(validateDraftStructure(draft as never, unitOf))).toBe('ok')
         }
         const balances = expectOk(balancesOf(entries, 'CLP'))
         const netWorth = [...balances.accounts.values()].reduce((sum, { cost }) => sum + cost, 0n)
         const result = expectOk(resultOf(balances, 'CLP'))
         // Patrimonio a costo = ingresos − gastos + diferencias realizadas (sin aperturas en esta secuencia).
         expect(netWorth).toBe(
-          BigInt(result.income.minor) - BigInt(result.expense.minor) + BigInt(result.fxRealized.minor),
+          knownMinor(result.income) -
+            knownMinor(result.expense) +
+            knownMinor(result.fxRealized) +
+            knownMinor(result.ufRealized),
         )
       }),
       { numRuns: 300 },
@@ -233,7 +246,7 @@ describe('secuencias arbitrarias de operaciones', () => {
         entries = reverse(entries, target) as JournalEntry[]
         const balances = expectOk(balancesOf(entries, 'CLP'))
         expect(balances.accounts.get(idOf('dollars'))).toEqual({ quantity: 0n, cost: 0n })
-        expect(BigInt(expectOk(resultOf(balances, 'CLP')).fxRealized.minor)).toBe(proceeds - kept.price)
+        expect(knownMinor(expectOk(resultOf(balances, 'CLP')).fxRealized)).toBe(proceeds - kept.price)
         expect(undone.quantity > 0n).toBe(true)
       }),
     )
@@ -265,12 +278,12 @@ describe('valorización y cobertura', () => {
   const position = { quantity: 10_000n, cost: 90_000n }
 
   it('la diferencia no realizada es valor menos costo y no genera asientos', () => {
-    expect(expectOk(valuate(position, 'USD', 'CLP', quote('USD', '950')))).toEqual({
+    expect(expectOk(valuate(position, 'USD', 'CLP', quote('USD', '950'), '2026-01-15'))).toMatchObject({
       value: { state: 'known', value: money('CLP', 95_000n) },
       unrealized: { state: 'known', value: money('CLP', 5_000n) },
     })
     const debt = { quantity: -10_000n, cost: -90_000n }
-    expect(expectOk(valuate(debt, 'USD', 'CLP', quote('USD', '950'))).unrealized).toEqual({
+    expect(expectOk(valuate(debt, 'USD', 'CLP', quote('USD', '950'), '2026-01-15')).unrealized).toEqual({
       state: 'known',
       value: money('CLP', -5_000n),
     })
@@ -279,13 +292,19 @@ describe('valorización y cobertura', () => {
   it('sin tasa o sin apertura es desconocida, no cero', () => {
     const missing = { state: 'unknown', reasons: ['fx_missing'] }
     const opening = { state: 'unknown', reasons: ['opening_unknown'] }
-    expect(expectOk(valuate(position, 'USD', 'CLP', null))).toEqual({ value: missing, unrealized: missing })
-    expect(expectOk(valuate(null, 'USD', 'CLP', quote('USD', '950')))).toEqual({ value: opening, unrealized: opening })
-    expect(codeOf(valuate(position, 'USD', 'CLP', quote('USD', '0.9', 'EUR')))).toBe('fx_mismatch')
+    expect(expectOk(valuate(position, 'USD', 'CLP', null, '2026-01-15'))).toMatchObject({
+      value: missing,
+      unrealized: missing,
+    })
+    expect(expectOk(valuate(null, 'USD', 'CLP', quote('USD', '950'), '2026-01-15'))).toMatchObject({
+      value: opening,
+      unrealized: opening,
+    })
+    expect(codeOf(valuate(position, 'USD', 'CLP', quote('USD', '0.9', 'EUR'), '2026-01-15'))).toBe('fx_mismatch')
   })
 
   it('en la unidad de contabilización no hay diferencia', () => {
-    const { unrealized } = expectOk(valuate({ quantity: 5n, cost: 5n }, 'CLP', 'CLP', null))
+    const { unrealized } = expectOk(valuate({ quantity: 5n, cost: 5n }, 'CLP', 'CLP', null, '2026-01-15'))
     expect(unrealized).toEqual({ state: 'known', value: money('CLP', 0n) })
   })
 

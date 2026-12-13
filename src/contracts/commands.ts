@@ -1,6 +1,13 @@
 import { z } from 'zod'
-import { JournalDraftSchema, PositionVersionSchema, PRODUCT_KINDS, RefundedSchema } from './ledger'
+import {
+  JournalDraftSchema,
+  OperationDraftSchema,
+  PositionVersionSchema,
+  PRODUCT_KINDS,
+  RefundedSchema,
+} from './ledger'
 import { FxQuoteSchema, MoneySchema, PositiveMoneySchema } from './money'
+import { OperationDetailsSchema } from './operation-details'
 import { AccountIdSchema, CalendarDateSchema, CategoryIdSchema, EntryIdSchema, LabelSchema } from './primitives'
 import { UNIT_CODES } from './units'
 
@@ -22,30 +29,14 @@ export const IdempotencyKeySchema = z
 export type IdempotencyKey = z.infer<typeof IdempotencyKeySchema>
 
 const intent = { idempotency: IdempotencyKeySchema, occurredOn: CalendarDateSchema, postedOn: CalendarDateSchema }
-const operation = { ...intent, description: LabelSchema, fxQuotes: z.array(FxQuoteSchema).max(4) }
+const operation = { ...intent, description: LabelSchema }
 
 // Intenciones del usuario. Los importes son magnitudes positivas; el dominio decide débitos y créditos.
 // Pendientes, fuera de la primera ola: avances en efectivo, desembolsos de préstamos e intereses.
 export const RecordOperationSchema = z.discriminatedUnion('type', [
-  z.strictObject({ ...operation, type: z.literal('expense'), accountId: AccountIdSchema, amount: PositiveMoneySchema }),
-  z.strictObject({ ...operation, type: z.literal('income'), accountId: AccountIdSchema, amount: PositiveMoneySchema }),
-  z.strictObject({
-    ...operation,
-    type: z.enum(['own_transfer', 'debt_payment']),
-    fromAccountId: AccountIdSchema,
-    toAccountId: AccountIdSchema,
-    amountOut: PositiveMoneySchema,
-    amountIn: PositiveMoneySchema,
-    /** Comisión aparte, cobrada en la cuenta de origen. */
-    fee: PositiveMoneySchema.nullable(),
-  }),
-  z.strictObject({
-    ...operation,
-    type: z.literal('refund'),
-    accountId: AccountIdSchema,
-    amount: PositiveMoneySchema,
-    relatedEntryId: EntryIdSchema,
-  }),
+  OperationDetailsSchema.options[0].extend(operation),
+  OperationDetailsSchema.options[1].extend(operation),
+  OperationDetailsSchema.options[2].extend(operation),
 ])
 export type RecordOperation = z.infer<typeof RecordOperationSchema>
 
@@ -74,7 +65,7 @@ export type OpenAccount = z.infer<typeof OpenAccountSchema>
  */
 export const PostingBasisSchema = z
   .strictObject({
-    /** Exactamente las cuentas del asiento cuya unidad no es la de contabilización. Otra lista es `invalid_input`. */
+    /** Todas las cuentas producto del asiento, incluida la moneda base: también se comprueban sus límites. */
     positions: z.array(z.strictObject({ accountId: AccountIdSchema, version: PositionVersionSchema })).max(2),
     /** Lo ya devuelto del gasto original. Solo en devoluciones, donde es obligatorio. */
     refunded: RefundedSchema.nullable(),
@@ -90,7 +81,7 @@ export type PostingBasis = z.infer<typeof PostingBasisSchema>
  * devuelve el resultado original aunque los saldos hayan cambiado. Tras `stale_position` se recalcula con la misma clave.
  */
 export const PostEntryRequestSchema = z
-  .strictObject({ idempotency: IdempotencyKeySchema, draft: JournalDraftSchema, basis: PostingBasisSchema })
+  .strictObject({ idempotency: IdempotencyKeySchema, draft: OperationDraftSchema, basis: PostingBasisSchema })
   .refine((request) => (request.draft.kind === 'refund') === (request.basis.refunded !== null), {
     message: 'refund_basis',
     path: ['basis', 'refunded'],

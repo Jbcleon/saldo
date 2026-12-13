@@ -4,6 +4,7 @@ import type {
   FxQuote,
   JournalDraft,
   JournalEntry,
+  MeasuredAggregateMoney,
   Posting,
   RecordOperation,
   Result,
@@ -35,13 +36,19 @@ export function expectOk<T>(result: Result<T>): T {
 }
 export const codeOf = (result: Result<unknown>) => (result.ok ? 'ok' : result.error.code)
 
+export const knownMinor = (value: MeasuredAggregateMoney) => {
+  if (value.state !== 'known') throw new Error('Se esperaba un agregado conocido')
+  return BigInt(value.value.minor)
+}
+
 export const quote = (base: UnitCode, rate: string, unit: UnitCode = 'CLP'): FxQuote => ({
   base,
   quote: unit,
   rate,
   date: '2026-01-15',
-  source: 'operation',
-  reference: null,
+  source: base === 'CLF' ? 'official' : 'operation',
+  reference: base === 'CLF' ? 'Publicación UF sintética' : null,
+  ...(base === 'CLF' ? { provider: 'sii_uf' as const } : {}),
 })
 
 /** Contexto con las cuentas de los casos compartidos. Una posición omitida está vacía; `null` es desconocida. */
@@ -61,6 +68,7 @@ export const contextOf = (
           status: 'open',
           version: 1,
           position: position === undefined ? { quantity: 0n, cost: 0n } : position,
+          recorded: position ?? { quantity: 0n, cost: 0n },
         },
       ]
     }),
@@ -104,12 +112,14 @@ export const refund = (
   amount: bigint,
   related: EntryId,
   fxQuotes: FxQuote[] = [],
-): RecordOperation => ({
+  historicalAmount = money(ACCOUNTS[key].unit, amount),
+): Extract<RecordOperation, { type: 'refund' }> => ({
   ...base(fxQuotes),
   type: 'refund',
   accountId: idOf(key),
   amount: money(ACCOUNTS[key].unit, amount),
   relatedEntryId: related,
+  historicalPortion: { amount: historicalAmount, reference: 'Porción original sintética confirmada' },
 })
 
 export const transfer = (

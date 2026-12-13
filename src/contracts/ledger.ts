@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { FxQuoteSchema, MoneySchema } from './money'
+import { OperationDetailsSchema } from './operation-details'
 import { AccountIdSchema, CalendarDateSchema, EntryIdSchema, InstantSchema, LabelSchema } from './primitives'
 import { UNIT_CODES } from './units'
 
@@ -33,6 +34,8 @@ export const SYSTEM_ACCOUNTS = {
   /** Diferencias de cambio realizadas: nunca se suman a los ingresos y gastos ordinarios. */
   fx_gain: 'income',
   fx_loss: 'expense',
+  uf_gain: 'income',
+  uf_loss: 'expense',
 } as const satisfies Record<string, AccountClass>
 export type SystemAccountRole = keyof typeof SYSTEM_ACCOUNTS
 export const SYSTEM_ACCOUNT_ROLES = Object.keys(SYSTEM_ACCOUNTS) as [SystemAccountRole, ...SystemAccountRole[]]
@@ -50,19 +53,21 @@ export type AccountRef = z.infer<typeof AccountRefSchema>
  * unidad de contabilización. Si ambas unidades coinciden, son iguales y `fx` es null; si difieren, `fx` es
  * obligatorio y `bookAmount` es `amount × rate` redondeado a la unidad menor, con la mitad lejos de cero.
  *
- * Única excepción: el ajuste de costo. Al salir un saldo en otra unidad, una partida con `amount` cero y `fx` null
+ * Ajuste de costo: al salir un saldo en otra unidad, una partida con `amount` cero y `fx` null
  * lleva su costo contable al promedio ponderado, y `fx_gain` o `fx_loss` recibe la contrapartida exacta en el mismo
  * asiento. Así la cantidad original no cambia y la diferencia realizada queda separada. La no realizada no es una
  * partida: solo existe en las vistas. Por eso todo ajuste acompaña a un movimiento con `fx` de la misma cuenta.
  *
- * Una transferencia propia en la misma moneda extranjera no es una venta: ambas partidas usan como tasa el costo
- * promedio del origen (`source: 'operation'`), y no se exige ni se compara con una tasa de mercado.
+ * En una transferencia propia en la misma moneda, `valuation: 'carryover'` conserva cantidad y costo con `fx: null`.
+ * El costo puede ser cero. Cubrir una posición opuesta realiza su diferencia; no se genera una tasa sintética.
  */
 export const PostingSchema = z.strictObject({
   account: AccountRefSchema,
   amount: MoneySchema,
   bookAmount: MoneySchema,
   fx: FxQuoteSchema.nullable(),
+  /** Traslado exacto de costo histórico; no es conversión ni tasa sintética. */
+  valuation: z.literal('carryover').optional(),
 })
 export type Posting = z.infer<typeof PostingSchema>
 
@@ -84,11 +89,11 @@ export const ENTRY_KINDS = [
  */
 export const ENTRY_SYSTEM_ROLES = {
   opening: ['opening_balance'],
-  expense: ['expense', 'fees', 'interest', 'fx_gain', 'fx_loss'],
-  income: ['income', 'fees', 'fx_gain', 'fx_loss'],
-  own_transfer: ['fees', 'fx_gain', 'fx_loss'],
-  debt_payment: ['fees', 'interest', 'fx_gain', 'fx_loss'],
-  refund: ['expense', 'fx_gain', 'fx_loss'],
+  expense: ['expense', 'fees', 'interest', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss'],
+  income: ['income', 'fees', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss'],
+  own_transfer: ['fees', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss'],
+  debt_payment: ['fees', 'interest', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss'],
+  refund: ['expense', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss'],
 } as const satisfies Record<Exclude<(typeof ENTRY_KINDS)[number], 'reversal'>, readonly SystemAccountRole[]>
 
 /**
@@ -105,8 +110,29 @@ export const JournalDraftSchema = z.strictObject({
   postings: z.array(PostingSchema).min(2).max(100),
   /** Asiento al que se refiere una devolución. */
   relatedEntryId: EntryIdSchema.nullable(),
+  /** Requerida para validar nuevas operaciones; ausente solo en historia del contrato anterior. */
+  intent: OperationDetailsSchema.optional(),
+  /** Cobertura histórica persistente, también en las reversiones. */
+  unmeasuredFx: z.array(AccountIdSchema).max(2).optional(),
+  unmeasuredUf: z.array(AccountIdSchema).max(2).optional(),
 })
 export type JournalDraft = z.infer<typeof JournalDraftSchema>
+
+/** Contrato de escritura vigente. La forma anterior solo se admite para leer historia, nunca para nuevas escrituras. */
+export const OperationDraftSchema = JournalDraftSchema.extend({
+  kind: z.enum(ENTRY_KINDS).exclude(['opening', 'reversal']),
+  intent: OperationDetailsSchema,
+  unmeasuredFx: z.array(AccountIdSchema).max(2),
+  unmeasuredUf: z.array(AccountIdSchema).max(2),
+}).refine(
+  (draft) =>
+    draft.kind === draft.intent.type &&
+    (draft.kind === 'refund') === (draft.relatedEntryId !== null) &&
+    (draft.intent.type !== 'refund' || draft.intent.relatedEntryId === draft.relatedEntryId),
+  { message: 'intent_mismatch' },
+)
+export type OperationDraft = z.infer<typeof OperationDraftSchema>
+export const LEDGER_CONTRACT_VERSION = 2
 
 /** Asiento confirmado. Es inmutable: se corrige con otro asiento que lo revierte. */
 export const JournalEntrySchema = JournalDraftSchema.extend({
@@ -144,13 +170,15 @@ export const RefundedSchema = z.strictObject({
   amount: MoneySchema,
   /** Gasto que ya descontaron esas devoluciones, en la unidad de contabilización. */
   book: MoneySchema,
-  /** Gasto que ya descontaron las devoluciones recibidas en otra unidad. */
+  /** Solo historia anterior; si es distinto de cero requiere reconstruir la asignación antes de nuevas devoluciones. */
   otherBook: MoneySchema,
 })
 export type Refunded = z.infer<typeof RefundedSchema>
 
 export const OperationBasisQuerySchema = z.strictObject({
   accountIds: z.array(AccountIdSchema).min(1).max(2),
+  /** Fecha aplicable para leer publicaciones oficiales, incluyendo el fallback autorizado de la fuente. */
+  quotesOn: CalendarDateSchema,
   /** Gasto original de una devolución. */
   relatedEntryId: EntryIdSchema.nullable(),
 })
@@ -161,5 +189,7 @@ export const OperationBasisSchema = z.strictObject({
   bookUnit: z.enum(UNIT_CODES),
   accounts: z.array(AccountPositionSchema).min(1).max(2),
   refundOf: z.strictObject({ entry: JournalEntrySchema, refunded: RefundedSchema }).nullable(),
+  /** Cotizaciones oficiales obtenidas por el lector confiable; nunca se toman como oficiales por declaración del cliente. */
+  officialQuotes: z.array(FxQuoteSchema).max(16).optional(),
 })
 export type OperationBasis = z.infer<typeof OperationBasisSchema>

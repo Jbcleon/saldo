@@ -11,8 +11,10 @@ import type {
   Overview,
   PostEntryRequest,
   PostedEntry,
+  QueuedReview,
   Result,
   ReverseEntryRequest,
+  ReviewOperationRequest,
 } from '@/contracts'
 
 /**
@@ -33,4 +35,9 @@ export interface LedgerReader {
   operationBasis(query: OperationBasisQuery): Promise<Result<OperationBasis>>
   movements(query: MovementQuery): Promise<Result<MovementPage>>
   overview(): Promise<Result<Overview>>
+}
+
+/** No escribe partidas. Una reejecución de la misma intención devuelve la revisión original. */
+export interface ReviewWriter {
+  enqueue(request: ReviewOperationRequest): Promise<Result<QueuedReview>>
 }

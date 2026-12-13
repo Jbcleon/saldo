@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { ENTRY_KINDS, PRODUCT_KINDS } from './ledger'
-import { MoneySchema } from './money'
+import { AggregateMoneySchema, MoneySchema } from './money'
 import { AccountIdSchema, CalendarDateSchema, EntryIdSchema, InstantSchema, LabelSchema } from './primitives'
 import { UNIT_CODES } from './units'
 
@@ -20,6 +20,17 @@ export const MeasuredMoneySchema = z.discriminatedUnion('state', [
   z.strictObject({ state: z.literal('unknown'), reasons: z.array(z.enum(GAP_REASONS)).min(1) }),
 ])
 export type MeasuredMoney = z.infer<typeof MeasuredMoneySchema>
+
+export const MeasuredAggregateMoneySchema = z.discriminatedUnion('state', [
+  z.strictObject({ state: z.literal('known'), value: AggregateMoneySchema }),
+  z.strictObject({
+    state: z.literal('estimated'),
+    value: AggregateMoneySchema,
+    reasons: z.array(z.enum(GAP_REASONS)).min(1),
+  }),
+  z.strictObject({ state: z.literal('unknown'), reasons: z.array(z.enum(GAP_REASONS)).min(1) }),
+])
+export type MeasuredAggregateMoney = z.infer<typeof MeasuredAggregateMoneySchema>
 
 export const AccountSummarySchema = z.strictObject({
   id: AccountIdSchema,
@@ -77,21 +88,23 @@ export const OverviewSchema = z.strictObject({
   today: CalendarDateSchema,
   baseUnit: z.enum(UNIT_CODES),
   /** Dinero propio disponible de inmediato: sin cupos, inversiones ni bienes. */
-  liquid: MeasuredMoneySchema,
-  reserved: MeasuredMoneySchema,
-  committed: MeasuredMoneySchema,
-  free: MeasuredMoneySchema,
-  netWorth: MeasuredMoneySchema,
+  liquid: MeasuredAggregateMoneySchema,
+  reserved: MeasuredAggregateMoneySchema,
+  committed: MeasuredAggregateMoneySchema,
+  free: MeasuredAggregateMoneySchema,
+  netWorth: MeasuredAggregateMoneySchema,
   /** Valorización a hoy menos costo contable de los saldos en otra unidad. Ya está incluida en `netWorth`. */
-  fxUnrealized: MeasuredMoneySchema,
+  fxUnrealized: MeasuredAggregateMoneySchema,
+  ufUnrealized: MeasuredAggregateMoneySchema,
   month: z.strictObject({
     from: CalendarDateSchema,
     to: CalendarDateSchema,
     /** Ingresos y gastos ordinarios, sin diferencias de cambio. */
-    income: MeasuredMoneySchema,
-    expense: MeasuredMoneySchema,
+    income: MeasuredAggregateMoneySchema,
+    expense: MeasuredAggregateMoneySchema,
     /** Ganancia menos pérdida de cambio realizada en el período. */
-    fxRealized: MeasuredMoneySchema,
+    fxRealized: MeasuredAggregateMoneySchema,
+    ufRealized: MeasuredAggregateMoneySchema,
   }),
   reviewCount: z.number().int().min(0),
 })

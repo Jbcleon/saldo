@@ -1,6 +1,6 @@
 # Saldo — Especificación de producto e implementación
 
-**Versión:** 1.0 · 12 de diciembre de 2026  
+**Versión:** 1.1 · 12 de diciembre de 2026
 **Estado:** Fase 0 completada y auditada; Fase 1 autorizada para desarrollo local con datos sintéticos. Datos reales y producción no autorizados.  
 **Propósito:** fuente de verdad para el coordinador de Claude Code, los agentes de implementación y Codex. El resumen público de la Fase 0 está en `docs/phase-0-summary.md`.
 
@@ -140,6 +140,16 @@ Las tres reglas fueron aprobadas por el Product Owner el 12 de diciembre de 2026
 1. **Redondeo.** A la unidad menor, con la mitad lejos de cero (−2,5 → −3). Solo se redondea al convertir o prorratear, nunca entre pasos. Al repartir un total, cada parte recibe su cociente truncado hacia cero y las unidades restantes se asignan de a una, primero a los mayores residuos y, si hay empate, a las primeras partes. La suma siempre es exactamente el total: 100 CLP en 3 cuotas son 34, 33 y 33.
 2. **Diferencias de cambio.** Quedan fuera de los ingresos y gastos ordinarios. Una diferencia **realizada** nace al usar, convertir o pagar un saldo en otra unidad, y se registra en `fx_gain` o `fx_loss` dentro del mismo asiento. Una diferencia **no realizada** es la valorización del saldo vigente a la tasa del día: se calcula al consultar, nunca genera asientos y sin tasa válida es desconocida, no cero. El costo del saldo se mide por promedio ponderado. La diferencia entre dos conversiones de un mismo asiento también es realizada.
 3. **Categorías.** Son independientes de las cuentas contables. Reclasificar o dividir un movimiento cambia su clasificación, con auditoría, y nunca sus asientos. Una división suma exactamente el importe clasificado.
+
+Precisiones aprobadas por el Product Owner para el contrato contable v2:
+
+- Las transferencias propias en una misma unidad trasladan exactamente cantidad y costo histórico, incluso cero, sin crear tasas sintéticas. Cubrir un sobregiro o una posición contraria reconoce la diferencia realizada; la parte que abre una posición nueva usa su valor aplicable. La reversión sigue siendo un nuevo asiento auditable, sin recalcular retrospectivamente el historial.
+- UF se valoriza con su publicación oficial aplicable, obtenida de una lectura confiable. Sus reajustes realizados se contabilizan en `uf_gain`/`uf_loss`, y los no realizados solo se calculan en consulta. Ambos se presentan separadamente de FX, intereses, comisiones y resultado ordinario.
+- Ninguna cotización futura es aplicable. Operación y manual exigen fecha exacta; UF SII exige valor oficial vigente para esa fecha. La política BCCh permite la última publicación de viernes para sábado/domingo, conservando fecha y procedencia. Feriados y otras brechas requieren calendario oficial verificado; mientras no exista, pasan a revisión. Una valoración con publicación anterior se rotula estimada y muestra su fecha, nunca como cotización actual.
+- Una devolución identifica la porción original respaldada por evidencia y el importe realmente liquidado. La reducción del gasto corresponde al valor histórico de esa porción; la diferencia de moneda o UF se separa. Sin evidencia suficiente se deriva a revisión, sin asiento definitivo.
+- La cobertura de costo desconocido se conserva en el asiento y en sus reversiones. No se deduce el signo de una posición desconocida de su clase de cuenta. Un resultado cuya realización no puede medirse se informa como desconocido.
+- Cada posición resultante conserva el rango simétrico de Money: entre `−(2^63−1)` y `2^63−1`, tanto en cantidad como en costo. La escritura debe comprobarlo atómicamente para todas las cuentas, incluyendo moneda base. Los agregados usan cadenas exactas con hasta 78 dígitos enteros y escala por unidad, con cobertura explícita; exceder ese contrato genera `out_of_range`.
+- La forma histórica del asiento puede leerse, pero nuevas operaciones usan intención y cobertura explícitas. La validación financiera reconstruye la forma canónica con cuentas, clases, posiciones, devoluciones previas y publicaciones oficiales confiables. La comprobación de forma por sí sola no autoriza una escritura.
 
 Respaldos: frecuencia diaria, cifrado, retención configurable y restauración verificable. Objetivos: RPO de 24 horas y RTO de 4 horas. **No alcanzados** hasta ensayarlos.
 

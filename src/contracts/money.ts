@@ -19,6 +19,16 @@ export const MoneySchema = z
   .refine((money) => UNITS[money.unit]?.scale === money.scale, { message: 'scale_mismatch', path: ['scale'] })
 export type Money = z.infer<typeof MoneySchema>
 
+/** Agregado exacto, hasta 78 dígitos enteros. No es un importe admitido en una partida o posición. */
+export const AggregateMoneySchema = z
+  .strictObject({
+    unit: z.enum(UNIT_CODES),
+    scale: z.number().int().min(0).max(12),
+    minor: z.string().regex(/^(0|-?[1-9]\d{0,77})$/),
+  })
+  .refine((value) => UNITS[value.unit].scale === value.scale, { message: 'scale_mismatch', path: ['scale'] })
+export type AggregateMoney = z.infer<typeof AggregateMoneySchema>
+
 export const PositiveMoneySchema = MoneySchema.refine((money) => /^[1-9]/.test(money.minor), {
   message: 'must_be_positive',
   path: ['minor'],
@@ -48,6 +58,8 @@ export const FxQuoteSchema = z
     date: CalendarDateSchema,
     source: z.enum(['operation', 'official', 'manual']),
     reference: z.string().max(200).nullable(),
+    /** Fuente oficial reconocida por una política temporal del dominio. */
+    provider: z.enum(['sii_uf', 'bcch_fx']).optional(),
   })
   .refine((fx) => fx.base !== fx.quote, { message: 'same_unit', path: ['quote'] })
 export type FxQuote = z.infer<typeof FxQuoteSchema>

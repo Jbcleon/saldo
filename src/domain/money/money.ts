@@ -1,4 +1,13 @@
-import { type CalendarDate, type FxQuote, type Money, MoneySchema, UNITS, type UnitCode } from '@/contracts'
+import {
+  type AggregateMoney,
+  AggregateMoneySchema,
+  type CalendarDate,
+  type FxQuote,
+  type Money,
+  MoneySchema,
+  UNITS,
+  type UnitCode,
+} from '@/contracts'
 import { Fault } from '../fault'
 import { allocate, divideRounded } from './rounding'
 
@@ -10,6 +19,12 @@ export const minorOf = (money: Money) => BigInt(money.minor)
 export function moneyOf(unit: UnitCode, minor: bigint): Money {
   const parsed = MoneySchema.safeParse({ unit, scale: UNITS[unit].scale, minor: minor.toString() })
   if (!parsed.success) throw new Fault('out_of_range', unit)
+  return parsed.data
+}
+
+export function aggregateOf(unit: UnitCode, minor: bigint): AggregateMoney {
+  const parsed = AggregateMoneySchema.safeParse({ unit, scale: UNITS[unit].scale, minor: minor.toString() })
+  if (!parsed.success) throw new Fault('out_of_range', 'aggregate')
   return parsed.data
 }
 

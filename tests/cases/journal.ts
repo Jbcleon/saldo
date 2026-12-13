@@ -23,8 +23,9 @@ const quote = (base: UnitCode, rate: string): FxQuote => ({
   quote: 'CLP',
   rate,
   date: '2026-01-15',
-  source: 'operation',
-  reference: null,
+  source: base === 'CLF' ? 'official' : 'operation',
+  reference: base === 'CLF' ? 'Publicación UF sintética' : null,
+  ...(base === 'CLF' ? { provider: 'sii_uf' as const } : {}),
 })
 
 export const clp = (ref: AccountRef, amount: bigint): Posting => ({
@@ -116,8 +117,8 @@ export const VALID_DRAFTS: Record<string, JournalDraft> = {
   ]),
   // El costo promedio era 900. No es una venta: no importa la tasa de mercado ni se realiza una diferencia.
   'transferencia propia en dólares, al costo histórico': draft('own_transfer', [
-    foreign(account('dollars'), 'USD', -4_000n, '900', -36_000n),
-    foreign(account('dollarSavings'), 'USD', 4_000n, '900', 36_000n),
+    { ...foreign(account('dollars'), 'USD', -4_000n, '900', -36_000n), fx: null, valuation: 'carryover' },
+    { ...foreign(account('dollarSavings'), 'USD', 4_000n, '900', 36_000n), fx: null, valuation: 'carryover' },
   ]),
   'importe mayor que el entero seguro de JavaScript': draft('income', [
     clp(account('bank'), 9_007_199_254_740_993n),
