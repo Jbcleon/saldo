@@ -1,0 +1,224 @@
+import { createHash } from 'node:crypto'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { type AccountId, type EntryId, money, type PostEntryRequest } from '@/contracts'
+import { exportData, restoreData } from '@/infrastructure/db/backup'
+import {
+  asSession,
+  clpSingle,
+  createDatabase,
+  manual,
+  openCaseAccounts,
+  post,
+  prepare,
+  quote,
+  refund,
+  schemaVersion,
+  single,
+  type TestDatabase,
+  transfer,
+  UF,
+  unwrap,
+  user,
+} from './harness'
+
+/**
+ * Ensayo de pérdida total: se pierden la base y Auth. Se restaura en una base nueva, donde las personas reciben otros
+ * identificadores de Auth, y se autoriza cada vínculo.
+ */
+let lost: TestDatabase
+let recovered: TestDatabase
+let backup: string
+let ana: string
+let beto: string
+let purchase: EntryId
+let retry: PostEntryRequest
+
+const everyMovement = {
+  accountId: null,
+  status: null,
+  from: null,
+  to: null,
+  search: null,
+  cursor: null,
+  limit: 100,
+} as const
+const snapshot = async (db: TestDatabase, subject: string) => ({
+  accounts: unwrap(await db.ledger(user(subject)).accounts()),
+  movements: unwrap(await db.ledger(user(subject)).movements(everyMovement)),
+})
+const relink = (owner: string, subject: string) =>
+  recovered.admin.query('select private.relink_owner($1, $2, $3)', [owner, subject, 'Recuperación ensayada'])
+const UNAUTHENTICATED = { ok: false, error: { code: 'unauthenticated' } }
+
+/** Una historia con cada tipo de asiento: costo promedio, UF, traslado, devolución en otra moneda y cobertura. */
+async function history(db: TestDatabase, subject: string) {
+  const ledger = db.ledger(user(subject))
+  const { opened } = await openCaseAccounts(ledger)
+  const { bank, dollars, dollarSavings, mortgage } = opened
+  const usd = (minor: bigint) => money('USD', minor)
+  const record = async (operation: Parameters<typeof post>[1]) => unwrap(await post(ledger, operation)).entryId
+  const buy = (rate: string, spent: bigint) =>
+    transfer('own_transfer', [bank, money('CLP', spent)], [dollars, usd(10_000n)], [quote('USD', rate)])
+  await record(clpSingle('income', bank, 1_000_000n))
+  await record(buy('900', 90_000n))
+  await record(buy('1000', 100_000n))
+  await record(transfer('own_transfer', [dollars, usd(5_000n)], [dollarSavings, usd(5_000n)]))
+  const spent = await record(single('expense', dollars, usd(3_000n), [quote('USD', '990')]))
+  await record(refund(bank, money('CLP', 15_000n), spent, [], usd(1_500n)))
+  await record(single('expense', mortgage, money('CLF', 10_000n), [UF]))
+  return { ledger, bank }
+}
+
+beforeAll(async () => {
+  lost = await createDatabase()
+  recovered = await createDatabase()
+  ana = await lost.provision('auth-ana')
+  beto = await lost.provision('auth-beto')
+  await lost.publish(UF)
+  await history(lost, 'auth-beto')
+  const { ledger, bank } = await history(lost, 'auth-ana')
+  retry = unwrap(
+    await prepare(ledger, { ...clpSingle('expense', bank, 15_990n), idempotency: manual('antes-del-desastre') }),
+  )
+  purchase = unwrap(await ledger.post(retry)).entryId
+  const { rows } = await asSession(lost.api, user('auth-ana'), () =>
+    lost.api.query(`insert into public.categories (name) values ('Ñandú «100%»') returning id`),
+  )
+  const splits = [{ categoryId: rows[0].id, amount: money('CLP', 15_990n) }]
+  unwrap(await ledger.classify({ idempotency: manual(), entryId: purchase, splits }))
+  unwrap(await ledger.reverse({ idempotency: manual(), entryId: purchase, reversedOn: '2026-02-01', reason: 'Error' }))
+  unwrap(await ledger.enqueue({ operation: clpSingle('expense', bank as AccountId, 1n), reason: 'fx_missing' }))
+  // Una publicación corregida después no invalida los asientos que ya la usaron.
+  await lost.publish({ ...UF, rate: '40001', reference: 'Corrección sintética' })
+  backup = await exportData(lost.admin, schemaVersion())
+})
+afterAll(async () => {
+  await lost.drop()
+  await recovered.drop()
+})
+
+describe('restauración', () => {
+  it('rechaza un respaldo alterado, incompleto o de otro esquema sin escribir nada', async () => {
+    const altered = backup.replace('"amount": -15990', '"amount": -15991')
+    expect(altered).not.toBe(backup)
+    await expect(restoreData(recovered.admin, altered, schemaVersion())).rejects.toThrow(/alterado/)
+    const partial = backup.split('\n').slice(0, -1).join('\n')
+    await expect(restoreData(recovered.admin, partial, schemaVersion())).rejects.toThrow(/incompleto/)
+    await expect(restoreData(recovered.admin, backup, 'otra.sql')).rejects.toThrow(/esquema/)
+    expect((await recovered.admin.query('select from public.owners')).rowCount).toBe(0)
+  })
+
+  // Con las huellas rehechas y partidas que suman cero, solo la historia contable delata el cambio.
+  type Row = Record<string, unknown>
+  const where = (match: Row, change: Row) => (rows: string) => {
+    const find = Object.entries(match).map(([key, value]) => `"${key}": ${JSON.stringify(value)}`)
+    let hits = 0
+    const result = rows.replace(/\{"id": (?:[^{}]|\{[^{}]*(?:\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}[^{}]*)*\})*\}/g, (row) => {
+      if (hits > 0 || !find.every((text) => row.includes(text))) return row
+      hits++
+      return Object.entries(change).reduce(
+        (text, [key, value]) => text.replace(new RegExp(`"${key}": (?:"[^"]*"|[^,}]+)`), `"${key}": ${value}`),
+        row,
+      )
+    })
+    if (hits !== 1 || result === rows) throw new Error('la alteración no encontró su fila')
+    return result
+  }
+  it.each<[string, string, (rows: string) => string]>([
+    ['una tasa', 'public.postings', where({ fx_rate: 990 }, { fx_rate: 991 })],
+    ['la fecha de una cotización', 'public.postings', where({ fx_rate: 990 }, { fx_date: '"2026-01-14"' })],
+    ['la procedencia de una cotización', 'public.postings', where({ fx_rate: 990 }, { fx_source: '"manual"' })],
+    ['un traslado sin su marca', 'public.postings', where({ valuation: 'carryover' }, { valuation: 'null' })],
+    ['la descripción de un asiento', 'public.journal_entries', where({ kind: 'income' }, { description: '"Otra"' })],
+    ['la fecha contable', 'public.journal_entries', where({ kind: 'income' }, { posted_on: '"2026-01-20"' })],
+    ['el motivo de una reversión', 'public.journal_entries', where({ kind: 'reversal' }, { description: '"Otro"' })],
+    ['el orden de los asientos', 'public.journal_entries', where({ number: 8 }, { number: 80 })],
+    ['el resultado de un comando', 'private.commands', where({ name: 'reverse_journal_entry' }, { name: '"otro"' })],
+    [
+      'una apertura omitida',
+      'private.commands',
+      (rows) => rows.replace('"openingEntryId": null', `"openingEntryId": "${ana}"`),
+    ],
+    ['una publicación usada por un asiento', 'public.official_quotes', where({ rate: 40000 }, { rate: 40002 })],
+    ['una división', 'public.classification_splits', (rows) => rows.replace('"amount": 15990', '"amount": 15989')],
+    ['una operación en revisión', 'public.reviews', (rows) => rows.replace('"minor": "1"', '"minor": "2"')],
+  ])('rechaza un respaldo coherente con %s alterada', async (_, table, change) => {
+    const [head = '', ...contents] = backup.split('\n')
+    const manifest = JSON.parse(head)
+    const index = manifest.tables.findIndex(({ name }: { name: string }) => name === table)
+    const altered = change(contents[index] as string)
+    expect(altered).not.toBe(contents[index])
+    // PostgreSQL fija el orden y la forma del texto: así la huella y la comparación posterior también coinciden.
+    const { rows } = await lost.admin.query(
+      `select jsonb_agg(item order by item::text collate "C")::text as content from jsonb_array_elements($1::jsonb) item`,
+      [altered],
+    )
+    contents[index] = rows[0].content
+    manifest.tables[index].sha256 = createHash('sha256').update(rows[0].content).digest('hex')
+    const forged = [JSON.stringify(manifest), ...contents].join('\n')
+    await expect(restoreData(recovered.admin, forged, schemaVersion())).rejects.toMatchObject({ code: 'XX001' })
+    expect((await recovered.admin.query('select from public.owners')).rowCount).toBe(0)
+  })
+
+  it('deja una copia idéntica en una base vacía', async () => {
+    await restoreData(recovered.admin, backup, schemaVersion())
+    expect(await exportData(recovered.admin, schemaVersion())).toBe(backup)
+  })
+
+  it('no sobrescribe una base con datos', async () => {
+    await expect(restoreData(recovered.admin, backup, schemaVersion())).rejects.toThrow(/ya tiene datos/)
+  })
+
+  it('las identidades nuevas no tienen acceso hasta autorizarlas, y solo al propietario que corresponde', async () => {
+    expect(await recovered.ledger(user('auth-ana-nueva')).accounts()).toEqual(UNAUTHENTICATED)
+    await relink(ana, 'auth-ana-nueva')
+    expect(await snapshot(recovered, 'auth-ana-nueva')).toEqual(await snapshot(lost, 'auth-ana'))
+    expect(await recovered.ledger(user('auth-ana')).accounts()).toEqual(UNAUTHENTICATED)
+    expect(await recovered.ledger(user('auth-beto-nuevo')).accounts()).toEqual(UNAUTHENTICATED)
+  })
+
+  it('una identidad no puede quedar vinculada a dos propietarios y el intento no revoca nada', async () => {
+    await expect(relink(beto, 'auth-ana-nueva')).rejects.toThrow(/identity_links_active_subject/)
+    expect(await snapshot(recovered, 'auth-beto')).toEqual(await snapshot(lost, 'auth-beto'))
+    await expect(relink('00000000-0000-4000-8000-000000000000', 'auth-x')).rejects.toThrow('not_found')
+  })
+
+  it('conserva la idempotencia, las reversiones y la inmutabilidad', async () => {
+    const ledger = recovered.ledger(user('auth-ana-nueva'))
+    expect(unwrap(await ledger.post(retry))).toEqual({ outcome: 'replayed', entryId: purchase })
+    const again = { idempotency: manual(), entryId: purchase, reversedOn: '2026-03-01', reason: 'Otra vez' }
+    expect(await ledger.reverse(again)).toMatchObject({ error: { code: 'already_reversed' } })
+    await expect(recovered.admin.query('delete from public.postings')).rejects.toThrow(/inmutable/)
+    const { accountId } = retry.draft.intent as { accountId: AccountId }
+    expect(unwrap(await post(ledger, clpSingle('expense', accountId, 15_990n))).outcome).toBe('created')
+  })
+
+  it('deja rastro de quién autorizó el vínculo, y el historial no se puede reescribir', async () => {
+    const { rows } = await recovered.admin.query(
+      `select actor, detail from public.audit_events where owner_id = $1 and action = 'relink_owner'`,
+      [ana],
+    )
+    expect(rows).toEqual([
+      {
+        actor: 'admin:saldo_migrator',
+        detail: { reason: 'Recuperación ensayada', subject: 'auth-ana-nueva', previousSubject: 'auth-ana' },
+      },
+    ])
+    await expect(recovered.admin.query('update private.identity_links set revoked_at = null')).rejects.toThrow(
+      /revocar/,
+    )
+    await expect(recovered.admin.query('delete from private.identity_links')).rejects.toThrow(/inmutable/)
+  })
+})
+
+it('borrar la identidad en Auth no toca el historial', async () => {
+  // Auth no tiene ninguna relación con el dominio: el vínculo queda, pero ninguna sesión puede usarlo.
+  const { rows } = await lost.admin.query(`select count(*)::int as links from pg_constraint
+    where contype = 'f' and confrelid::regclass::text like 'auth.%'`)
+  expect(rows[0].links).toBe(0)
+})
+
+it('avisa si una tabla nueva queda fuera del respaldo', async () => {
+  await lost.admin.query('create table public.nueva (id int)')
+  await expect(exportData(lost.admin, schemaVersion())).rejects.toThrow(/public\.nueva/)
+})
