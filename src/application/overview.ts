@@ -4,6 +4,7 @@ import {
   type Overview,
   type OverviewBasis,
   ok,
+  PRODUCT_CLASS,
   type ProductKind,
   type Result,
   SYSTEM_ACCOUNT_ROLES,
@@ -12,6 +13,7 @@ import {
 } from '@/contracts'
 import { attempt, Fault } from '@/domain/fault'
 import { accountStateOf, resultOf, sumMeasured, type Valuation, valuate } from '@/domain/ledger'
+import { aggregateOf } from '@/domain/money'
 import { preferredQuote } from '@/domain/money/quotes'
 import type { OverviewSource } from './ports'
 
@@ -19,6 +21,11 @@ import type { OverviewSource } from './ports'
 const LIQUID: ReadonlySet<ProductKind> = new Set(['checking', 'demand', 'cash', 'savings'])
 
 const NOT_TRACKED: MeasuredAggregateMoney = { state: 'unknown', reasons: ['not_tracked'] }
+
+const opposite = (measured: MeasuredAggregateMoney): MeasuredAggregateMoney =>
+  measured.state === 'unknown'
+    ? measured
+    : { ...measured, value: aggregateOf(measured.value.unit, -BigInt(measured.value.minor)) }
 
 const unwrap = <T>(result: Result<T>): T => {
   if (!result.ok) throw new Fault(result.error.code, result.error.detail)
@@ -43,6 +50,8 @@ export const overviewOf = (basis: OverviewBasis): Result<Overview> =>
         ...planned,
         liquid: NOT_TRACKED,
         netWorth: NOT_TRACKED,
+        assets: NOT_TRACKED,
+        liabilities: NOT_TRACKED,
         fxUnrealized: NOT_TRACKED,
         ufUnrealized: NOT_TRACKED,
         quotes: [],
@@ -50,6 +59,7 @@ export const overviewOf = (basis: OverviewBasis): Result<Overview> =>
           ...period,
           income: NOT_TRACKED,
           expense: NOT_TRACKED,
+          result: NOT_TRACKED,
           fxRealized: NOT_TRACKED,
           ufRealized: NOT_TRACKED,
           ufRounding: NOT_TRACKED,
@@ -96,6 +106,8 @@ export const overviewOf = (basis: OverviewBasis): Result<Overview> =>
       }),
     ) as Record<SystemAccountRole, bigint>
     const { unmeasuredFx, unmeasuredUf } = month
+    const results = unwrap(resultOf({ accounts: new Map(), system, unmeasuredFx, unmeasuredUf }, bookUnit))
+    const isDebt = ({ account }: Valued) => PRODUCT_CLASS[account.productKind] === 'liability'
     return {
       ...common,
       ...planned,
@@ -104,6 +116,11 @@ export const overviewOf = (basis: OverviewBasis): Result<Overview> =>
         () => true,
         ({ value }) => value,
       ),
+      assets: total(
+        (item) => !isDebt(item),
+        ({ value }) => value,
+      ),
+      liabilities: opposite(total(isDebt, ({ value }) => value)),
       liquid: valued.some(isLiquid) ? total(isLiquid, ({ value }) => value) : NOT_TRACKED,
       fxUnrealized: total(
         ({ unit }) => unit !== bookUnit && !isUf(unit),
@@ -116,7 +133,8 @@ export const overviewOf = (basis: OverviewBasis): Result<Overview> =>
       quotes: [...quotes.values()],
       month: {
         ...period,
-        ...unwrap(resultOf({ accounts: new Map(), system, unmeasuredFx, unmeasuredUf }, bookUnit)),
+        ...results,
+        result: unwrap(sumMeasured([results.income, opposite(results.expense)], bookUnit)),
       },
     }
   })

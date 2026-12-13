@@ -13,6 +13,7 @@ const month: Overview['month'] = {
   to: '2026-12-13',
   income: known(100n),
   expense: known(50n),
+  result: known(50n),
   fxRealized: known(0n),
   ufRealized: known(0n),
   ufRounding: known(0n),

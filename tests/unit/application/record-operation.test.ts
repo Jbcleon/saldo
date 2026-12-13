@@ -1,16 +1,22 @@
 import { describe, expect, it, vi } from 'vitest'
-import { recordOperation } from '@/application/record-operation'
+import { withEffectiveRate, withOfficialQuotes } from '@/application/quotes'
+import { confirmReview, recordMovement, recordOperation } from '@/application/record-operation'
 import {
+  CategoryIdSchema,
+  type FxQuote,
   fail,
   money,
   type OperationBasis,
   ok,
   type PostEntryRequest,
   type RecordedQuery,
+  type RecordOperation,
+  type ResolveReviewRequest,
+  type ReviewItem,
   ReviewOperationRequestSchema,
 } from '@/contracts'
 import { FINANCIAL_CASES } from '../../cases/financial'
-import { entryId, systemOf } from '../domain/support'
+import { confirm, entryId, expectOk, quote, refundOf, single, systemOf, transfer } from '../domain/support'
 
 /** Ledger mínimo: aplica la idempotencia del contrato y delega las lecturas en la prueba. */
 function ledgerWith(basisOf: (posted: PostEntryRequest[]) => OperationBasis) {
@@ -184,5 +190,172 @@ describe('saldos modificados por otra operación', () => {
     const ports = contested(Number.POSITIVE_INFINITY)
     expect(await recordOperation(purchase.operation, ports)).toEqual(fail('stale_position'))
     expect(ports.ledger.post).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('cotizaciones oficiales', () => {
+  const dollar: FxQuote = {
+    ...quote('USD', '910'),
+    source: 'official',
+    provider: 'bcch_fx',
+    reference: 'Dólar observado sintético',
+  }
+  const spend = single('expense', 'dollars', 10_000n)
+  const basis: OperationBasis = { ...caseNamed('compra en dólares').basis, officialQuotes: [dollar, quote('CLF', '1')] }
+
+  it('el servidor las completa: quien registra no tiene que conocerlas', async () => {
+    const ports = ledgerWith(() => basis)
+    expect(await recordOperation(spend, ports)).toMatchObject({ ok: true, value: { state: 'posted' } })
+    expect(ports.posted[0]?.draft.intent.fxQuotes).toEqual([dollar])
+    expect(systemOf(ports.posted[0]?.draft.postings ?? [], 'expense')).toBe(91_000n)
+    expect(await recordOperation(spend, ports)).toMatchObject({ value: { posted: { outcome: 'replayed' } } })
+    expect(ports.posted).toHaveLength(1)
+  })
+
+  it('a revisión va lo que pidió la persona', async () => {
+    const ports = ledgerWith(() => ({ ...basis, officialQuotes: [] }))
+    expect(await recordOperation(spend, ports)).toMatchObject({ value: { state: 'needs_review' } })
+    expect(ports.review.enqueue).toHaveBeenCalledWith({ operation: spend, reason: 'fx_missing USD/CLP' })
+  })
+
+  it('sin saldos, un reintento informa la caída y no un conflicto falso', async () => {
+    const ports = ledgerWith(() => basis)
+    await recordOperation(spend, ports)
+    const reader = { ...ports.reader, operationBasis: vi.fn(async () => fail('unavailable')) }
+    expect(await recordOperation(spend, { ...ports, reader })).toEqual(fail('unavailable'))
+  })
+
+  it('no agrega las que no corresponden ni repite una declarada', () => {
+    const pesos = single('expense', 'bank', 1n)
+    expect(withOfficialQuotes(pesos, basis)).toBe(pesos)
+    const declared = { ...spend, fxQuotes: [dollar] }
+    expect(withOfficialQuotes(declared, basis)).toBe(declared)
+  })
+
+  it('un comprobante fija la tasa de una compra de dólares', async () => {
+    const buy = transfer('own_transfer', ['bank', 92_000n], ['dollars', 10_000n])
+    const settled = {
+      ...basis,
+      accounts: caseNamed('ganancia de cambio realizada al vender dólares').basis.accounts,
+    }
+    const run = async (reference: string | null) => {
+      const ports = ledgerWith(() => settled)
+      expectOk(await recordOperation(expectOk(withEffectiveRate(buy, 'CLP', reference)), ports))
+      return systemOf(ports.posted[0]?.draft.postings ?? [], 'fx_loss')
+    }
+    expect(await run('Comprobante sintético')).toBe(0n)
+    // Sin comprobante prevalece la oficial: 92.000 pagados por 91.000.
+    expect(await run(null)).toBe(1_000n)
+  })
+
+  it('la tasa efectiva no se deduce en UF, entre monedas extranjeras ni fuera de un traspaso', () => {
+    for (const operation of [
+      transfer('debt_payment', ['bank', 40_000n], ['mortgage', 10_000n]),
+      transfer('own_transfer', ['dollars', 100n], ['euros', 90n]),
+      transfer('own_transfer', ['bank', 100n], ['savings', 100n]),
+      spend,
+    ]) {
+      expect(withEffectiveRate(operation, 'CLP', 'Comprobante')).toEqual(fail('invalid_input', 'effective_rate'))
+    }
+  })
+})
+
+it('un hecho futuro no se registra', async () => {
+  const ports = ledgerWith(() => purchase.basis)
+  const now = () => new Date('2026-01-15T15:00:00Z')
+  const { operation } = purchase
+  expect(await recordOperation({ ...operation, postedOn: '2026-01-16' }, ports, now)).toEqual(
+    fail('invalid_input', 'future_date'),
+  )
+  expect(await recordOperation({ ...operation, postedOn: '2026-01-15' }, ports, now)).toMatchObject({ ok: true })
+})
+
+describe('movimiento con categorías', () => {
+  const categoryId = CategoryIdSchema.parse('00000000-0000-4000-a000-000000000001')
+  const splits = [{ categoryId, amount: money('CLP', 15_990n) }]
+  const portsWith = (classify = vi.fn(async () => ok({ outcome: 'created' as const, entryId: entryId(20) }))) => {
+    const ports = ledgerWith(() => purchase.basis)
+    const entryDetail = async () => {
+      const entry = confirm(ports.posted[0]?.draft as never, 20)
+      return ok({ entry, splits: [], refunded: refundOf(entry)?.refunded ?? null })
+    }
+    return {
+      ...ports,
+      reader: { ...ports.reader, entryDetail },
+      ledger: { ...ports.ledger, classify },
+      categories: { list: async () => ok([{ id: categoryId, parentId: null, name: 'Comida', archived: false }]) },
+    }
+  }
+
+  it('registra y clasifica con claves estables', async () => {
+    const ports = portsWith()
+    const { operation } = purchase
+    for (let n = 0; n < 2; n++) {
+      expect(await recordMovement({ operation, splits }, ports)).toMatchObject({
+        ok: true,
+        value: { state: 'posted', classification: { ok: true } },
+      })
+    }
+    expect(ports.posted).toHaveLength(1)
+    const keys = ports.ledger.classify.mock.calls.map((call) => JSON.stringify((call as unknown[])[0]))
+    expect(new Set(keys).size).toBe(1)
+    expect(keys[0]).not.toContain(JSON.stringify(operation.idempotency))
+  })
+
+  it('si falla la clasificación, el movimiento queda registrado y el fallo a la vista', async () => {
+    const ports = portsWith(vi.fn(async () => fail('unavailable')) as never)
+    expect(await recordMovement({ operation: purchase.operation, splits }, ports)).toMatchObject({
+      ok: true,
+      value: { state: 'posted', classification: { ok: false, error: { code: 'unavailable' } } },
+    })
+  })
+})
+
+describe('confirmar una revisión', () => {
+  const pending = (operation: RecordOperation, status: ReviewItem['status'] = 'pending'): ReviewItem => ({
+    id: '00000000-0000-4000-8000-000000000090',
+    operation,
+    reason: 'fx_missing USD/CLP',
+    status,
+    accountName: 'Dólares',
+    counterAccountName: null,
+    recordedAt: '2026-01-16T12:00:00Z',
+  })
+  const spend = single('expense', 'dollars', 10_000n)
+  const basis = caseNamed('compra en dólares').basis
+  const setup = (item: ReviewItem) => {
+    const ports = ledgerWith(() => basis)
+    const resolve = vi.fn(async (request: ResolveReviewRequest) => {
+      if (request.action !== 'confirm') throw new Error('debía confirmar')
+      const posted = await ports.ledger.post(request.entry)
+      return posted.ok ? ok({ ...posted.value, reviewId: request.reviewId }) : posted
+    })
+    return { ...ports, reviews: { get: vi.fn(async () => ok(item)), resolve } }
+  }
+  const reviewId = pending(spend).id
+
+  it('con la tasa que faltaba registra una sola vez, con la clave original', async () => {
+    const ports = setup(pending(spend))
+    const corrected = {
+      ...spend,
+      idempotency: { ...spend.idempotency, reference: 'otra' },
+      fxQuotes: [quote('USD', '905')],
+    }
+    for (const outcome of ['created', 'replayed']) {
+      expect(await confirmReview({ reviewId, operation: corrected }, ports)).toMatchObject({ value: { outcome } })
+    }
+    expect(ports.posted.map((p) => p.idempotency)).toEqual([spend.idempotency])
+  })
+
+  it('si aún falta evidencia sigue pendiente, con el motivo', async () => {
+    const ports = setup(pending(spend))
+    expect(await confirmReview({ reviewId }, ports)).toEqual(fail('review_required', 'fx_missing USD/CLP'))
+    expect(ports.reviews.resolve).not.toHaveBeenCalled()
+  })
+
+  it('una revisión descartada no se confirma', async () => {
+    const ports = setup(pending(purchase.operation, 'dismissed'))
+    expect(await confirmReview({ reviewId }, ports)).toEqual(fail('already_resolved'))
+    expect(ports.reader.operationBasis).not.toHaveBeenCalled()
   })
 })

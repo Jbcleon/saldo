@@ -53,8 +53,18 @@ function totals() {
     account.balance === null ? [] : [{ account, base: toBase(account, account.balance) }],
   )
   const liquid = sum(valued.filter((v) => LIQUID_KINDS.has(v.account.productKind)).map((v) => v.base))
-  const netWorth = sum(valued.map((v) => (PRODUCT_CLASS[v.account.productKind] === 'liability' ? -v.base : v.base)))
-  return { liquid, netWorth }
+  const isDebt = (v: (typeof valued)[number]) => PRODUCT_CLASS[v.account.productKind] === 'liability'
+  const liabilities = sum(valued.filter(isDebt).map((v) => v.base))
+  const assets = sum(valued.filter((v) => !isDebt(v)).map((v) => v.base))
+  return { liquid, assets, liabilities, netWorth: assets - liabilities }
+}
+
+/** Un total con su cobertura: los motivos son los de las cuentas que lo componen. */
+function covered(total: bigint, accounts: readonly DemoAccount[]): MeasuredMoney {
+  const reasons = new Set(
+    accounts.map(summary).flatMap(({ baseBalance }) => (baseBalance.state === 'known' ? [] : baseBalance.reasons)),
+  )
+  return reasons.size === 0 ? known(total) : { state: 'estimated', value: money('CLP', total), reasons: [...reasons] }
 }
 
 function monthTotal(filter: (movement: Movement) => boolean) {
@@ -122,6 +132,8 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
           committed: unknown,
           free: unknown,
           netWorth: unknown,
+          assets: unknown,
+          liabilities: unknown,
           fxUnrealized: unknown,
           ufUnrealized: unknown,
           quotes: [],
@@ -129,6 +141,7 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
             ...month,
             income: unknown,
             expense: unknown,
+            result: unknown,
             fxRealized: unknown,
             ufRealized: unknown,
             ufRounding: unknown,
@@ -136,7 +149,9 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
           reviewCount: 0,
         })
       }
-      const { liquid, netWorth } = totals()
+      const { liquid, assets, liabilities, netWorth } = totals()
+      const income = monthTotal((m) => m.kind === 'income')
+      const expense = -monthTotal((m) => m.kind === 'expense' || m.kind === 'refund')
       return answer({
         ...base,
         // El total incluye dólares valorizados con una cotización de referencia.
@@ -153,14 +168,23 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
           value: money('CLP', netWorth),
           reasons: ['opening_unknown', 'source_outdated', 'reference_quote'],
         },
+        assets: covered(
+          assets,
+          accounts.filter((a) => PRODUCT_CLASS[a.productKind] === 'asset'),
+        ),
+        liabilities: covered(
+          liabilities,
+          accounts.filter((a) => PRODUCT_CLASS[a.productKind] === 'liability'),
+        ),
         fxUnrealized: { state: 'estimated', value: money('CLP', 37_500n), reasons: ['reference_quote'] },
         // La demostración no tiene saldos en UF: el reajuste es un cero conocido, no un dato faltante.
         ufUnrealized: known(0n),
         quotes: [DEMO_USD_QUOTE],
         month: {
           ...month,
-          income: known(monthTotal((m) => m.kind === 'income')),
-          expense: known(-monthTotal((m) => m.kind === 'expense' || m.kind === 'refund')),
+          income: known(income),
+          expense: known(expense),
+          result: known(income - expense),
           fxRealized: known(0n),
           ufRealized: known(0n),
           ufRounding: known(0n),
