@@ -291,10 +291,15 @@ export const recordOpening: Handler = async (app, form) => {
   if (!accounts) return NO_READ
   const account = accounts(form, 'accountId')
   const openedOn = required(form, 'openedOn', 'la fecha de apertura')
+  const openingBalance = amount(form, 'openingBalance', account.unit, 'el saldo (0 si no tenía)', true)
+  // Un saldo inicial cero no genera asiento, así que no hay nada que revertir.
+  if (openingBalance.minor === '0' && text(form, 'confirm') !== 'on') {
+    throw new Invalid('Declarar saldo cero no se puede deshacer: marca la confirmación.')
+  }
   const command = parsed(RecordOpeningSchema, {
     idempotency: keyOf(form),
     accountId: account.id,
-    openingBalance: amount(form, 'openingBalance', account.unit, 'el saldo (0 si no tenía)', true),
+    openingBalance,
     fxQuotes: quotes(form, 'rate', account.unit, openedOn),
   })
   return outcome(await recordOpeningCase(command, { reader: app.reader, ledger: app.ledger }), () => ({
@@ -304,6 +309,7 @@ export const recordOpening: Handler = async (app, form) => {
 }
 
 export const closeAccount: Handler = async (app, form) => {
+  if (text(form, 'confirm') !== 'on') throw new Invalid('Marca la confirmación antes de cerrar la cuenta.')
   const command = parsed(CloseAccountRequestSchema, {
     idempotency: keyOf(form),
     accountId: text(form, 'accountId'),

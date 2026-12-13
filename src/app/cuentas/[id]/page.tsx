@@ -65,6 +65,10 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
               {account.unit === 'CLP' ? null : (
                 <AmountField label="Tasa en pesos" name="rate" hint="Opcional. Solo si tienes la tasa real." />
               )}
+              <label className="check-row field-wide">
+                <input type="checkbox" name="confirm" />
+                Si el saldo era cero, confirmo que lo sé: no se puede deshacer
+              </label>
             </ActionForm>
           </Section>
         ) : null}
@@ -89,6 +93,10 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
                 max={civilDate(new Date())}
                 required
               />
+              <label className="check-row field-wide">
+                <input type="checkbox" name="confirm" required />
+                Confirmo que quiero cerrarla: no se puede reabrir
+              </label>
             </ActionForm>
           </Section>
         ) : null}

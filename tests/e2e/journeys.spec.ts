@@ -144,6 +144,81 @@ test('lo que no tiene evidencia queda en revisión y se puede descartar', async 
   await expect(page.getByRole('listitem').filter({ hasText: 'Devolución sin respaldo' })).toHaveCount(0)
 })
 
+test('tarjeta: cupo, compra en cuotas, estado de cuenta y pago', async ({ page }) => {
+  await createAccount(page, 'Recorrido crédito', 'Tarjeta de crédito', '0')
+  await page.goto(`${base}/tarjetas`)
+  await page
+    .locator('section', { has: page.getByRole('heading', { name: 'Recorrido crédito' }) })
+    .getByRole('link', { name: 'Ver y administrar' })
+    .click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Recorrido crédito' })).toBeVisible()
+  const card = page.url()
+  await page.getByLabel('Cupo total').fill('500.000')
+  await page.getByLabel('Día de cierre').fill('20')
+  await page.getByLabel('Día de vencimiento').fill('5')
+  await page.getByRole('button', { name: 'Guardar condiciones' }).click()
+  await expect(page.getByText('Condiciones guardadas.')).toBeVisible()
+
+  await page.goto(`${base}/registrar`)
+  await page.getByLabel('Cuenta', { exact: true }).selectOption(optionFor('Recorrido crédito'))
+  await page.getByLabel('Importe', { exact: true }).fill('100.000')
+  await page.getByLabel('Cuotas sin interés').fill('3')
+  await page.getByLabel('Descripción').fill('Cuotas recorrido')
+  await page.getByRole('button', { name: 'Registrar gasto' }).click()
+  await expect(page.getByText('Movimiento registrado.')).toBeVisible()
+
+  const figure = (label: string) => page.locator('.card-figures > div', { hasText: label }).first().locator('.amount')
+  await page.goto(card)
+  await expect(figure('Deuda')).toHaveText('$100.000')
+  await expect(figure('Cupo disponible')).toHaveText('$400.000')
+  // El primer resto va a la primera cuota.
+  await expect(page.getByRole('link', { name: 'Cuotas recorrido, cuota 1 de 3' })).toBeVisible()
+  await expect(page.getByText('$33.334').first()).toBeVisible()
+
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date())
+  const later = new Date(Date.parse(`${today}T00:00:00Z`) + 15 * 86_400_000).toISOString().slice(0, 10)
+  // Solo cuentan los pagos posteriores al cierre, así que el cierre informado es de ayer.
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+  await page.getByLabel('Fecha de cierre').fill(yesterday)
+  await page.getByLabel('Fecha de vencimiento').fill(later)
+  await page.getByLabel('Total facturado').fill('33.334')
+  await page.getByRole('button', { name: 'Guardar estado de cuenta' }).click()
+  await expect(page.getByText(/Estado de cuenta guardado/)).toBeVisible()
+  await page.goto(card)
+  await expect(page.getByText(/Pendiente de pago\./)).toBeVisible()
+
+  await register(page, 'pago', {
+    Desde: 'Recorrido corriente',
+    'Deuda que pagas': 'Recorrido crédito',
+    'Importe que sale': '33.334',
+    Descripción: 'Pago de cuota',
+  })
+  await expect(page.getByText('Movimiento registrado.')).toBeVisible()
+  await page.goto(card)
+  await expect(page.getByText(/^Pagado\. Vence/)).toBeVisible()
+  await expect(figure('Deuda')).toHaveText('$66.666')
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
+test('saldo inicial posterior y cierre piden confirmación', async ({ page }) => {
+  await page.goto(`${base}/cuentas/nueva`)
+  await page.getByLabel('Nombre').fill('Recorrido sin saldo')
+  await page.getByLabel('Saldo inicial').selectOption('unknown')
+  await page.getByRole('button', { name: 'Crear cuenta' }).click()
+  await page.getByRole('link', { name: 'Ver la cuenta' }).click()
+  await page.getByLabel(/^Saldo al/).fill('0')
+  await page.getByRole('button', { name: 'Guardar saldo inicial' }).click()
+  await expect(page.getByText(/no se puede deshacer: marca la confirmación/)).toBeVisible()
+  await page.getByLabel(/Si el saldo era cero/).check()
+  await page.getByRole('button', { name: 'Guardar saldo inicial' }).click()
+  await expect(page.getByRole('button', { name: 'Guardar saldo inicial' })).toHaveCount(0)
+  await page.getByLabel(/Confirmo que quiero cerrarla/).check()
+  await page.getByRole('button', { name: 'Cerrar cuenta' }).click()
+  await expect(page.getByText(/cerrada el/)).toBeVisible()
+})
+
 test('las pantallas con datos guardados son accesibles y sin desborde', async ({ page }) => {
   for (const route of ['/', '/movimientos', '/cuentas', '/registrar', '/tarjetas', '/configuracion/categorias']) {
     await page.goto(`${base}${route}`)
