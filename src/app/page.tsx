@@ -3,18 +3,20 @@ import Link from 'next/link'
 import { MovementList } from '@/components/movements/movement-list'
 import { Available } from '@/components/overview/available'
 import { MonthFlow } from '@/components/overview/month-flow'
+import { Upcoming } from '@/components/planning/upcoming'
 import { buttonStyles } from '@/components/ui/button'
 import { formatFullDay, formatMonth } from '@/components/ui/format'
 import { isKnownZero, Measured } from '@/components/ui/money'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
-import { getMode, getReader, type SearchParams } from './_data/reader'
+import { getCommitments, getMode, getReader, type SearchParams } from './_data/reader'
 
 export default async function HomePage({ searchParams }: { searchParams: SearchParams }) {
   const reader = getReader(await searchParams)
-  const [overview, recent] = await Promise.all([
+  const [overview, recent, commitments] = await Promise.all([
     reader.overview(),
     reader.movements({ accountId: null, status: null, from: null, to: null, search: null, cursor: null, limit: 5 }),
+    getCommitments(1),
   ])
 
   if (!overview.ok || !recent.ok) {
@@ -123,10 +125,25 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
         </aside>
       </div>
       <div className="overview-footnotes">
-        <Section title="Lo que viene">
-          <Notice title="Proyección y obligaciones aún no disponibles">
-            Todavía no calculamos vencimientos ni saldo proyectado.
-          </Notice>
+        <Section
+          title="Lo que viene"
+          action={
+            commitments ? (
+              <Link href="/planificacion" aria-label="Ver la planificación" className="icon-link">
+                <ArrowUpRight aria-hidden="true" className="size-4" />
+              </Link>
+            ) : undefined
+          }
+        >
+          {commitments === null ? (
+            <Notice title="Proyección y obligaciones aún no disponibles">
+              Todavía no calculamos vencimientos ni saldo proyectado.
+            </Notice>
+          ) : commitments.ok ? (
+            <Upcoming commitments={commitments.value} />
+          ) : (
+            <LoadError />
+          )}
         </Section>
         <Section title="Sincronización">
           <Notice icon={RefreshCwOff} title="Ninguna fuente conectada">
