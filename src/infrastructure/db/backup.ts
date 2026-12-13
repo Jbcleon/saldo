@@ -13,13 +13,18 @@ const TABLES = [
   'public.connections',
   'private.commands',
   'public.reviews',
+  'public.review_dismissals',
   'public.audit_events',
   'public.accounts',
+  'public.opening_declarations',
   'public.journal_entries',
   'public.postings',
   'public.categories',
   'public.classifications',
   'public.classification_splits',
+  'public.card_terms',
+  'public.card_statements',
+  'public.installment_plans',
 ] as const
 const REFERENCE_TABLES = ['public.units']
 
