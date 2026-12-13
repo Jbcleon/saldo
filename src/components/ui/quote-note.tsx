@@ -1,4 +1,5 @@
 import type { AppliedQuote } from '@/contracts'
+import { Detail } from './detail'
 import { formatFullDay } from './format'
 
 const PROVIDER = { bcch_fx: 'Banco Central de Chile', sii_uf: 'SII' } as const
@@ -12,9 +13,9 @@ export function QuoteNote({ applied }: { applied: AppliedQuote | null }) {
   const { quote } = applied
   const origin = [quote.provider ? PROVIDER[quote.provider] : SOURCE[quote.source], quote.reference]
   return (
-    <span className="block text-ink-soft text-xs">
+    <Detail label="Cotización de referencia">
       Cotización de referencia del {formatFullDay(quote.date)}: 1 {quote.base} ={' '}
       {rate.format(quote.rate as Intl.StringNumericLiteral)} {quote.quote}. Fuente: {origin.filter(Boolean).join(', ')}.
-    </span>
+    </Detail>
   )
 }

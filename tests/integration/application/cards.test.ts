@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { openAccount } from '@/application/accounts'
 import { readCards, recordInstallmentPurchase, recordStatement, setCardTerms } from '@/application/cards'
+import { readCommitments } from '@/application/commitments'
 import { reverseEntry } from '@/application/entries'
 import { recordOperation } from '@/application/record-operation'
 import { fail, money } from '@/contracts'
@@ -116,6 +117,20 @@ it('cuotas, estado de cuenta y pago parcial reparten la deuda sin crear gastos',
     future: value(100_000n),
     upcoming: [{ total: clp(100_000n) }, { total: clp(100_000n) }],
   })
+  const commitments = unwrap(await readCommitments(12, session))
+  expect(commitments.items.map(({ kind, amount }) => [kind, amount.state === 'unknown' ? null : amount.value])).toEqual(
+    [
+      ['statement', clp(45_000n)],
+      ['next_statement', clp(160_000n)],
+      ['installments', clp(100_000n)],
+    ],
+  )
+  expect(commitments).toMatchObject({
+    undated: [],
+    unscheduled: [],
+    totals: [{ unit: 'CLP', amount: value(305_000n) }],
+  })
+
   // Un gasto por el total y el de hoy: ni las cuotas, ni el estado de cuenta, ni el pago suman gastos.
   const { items } = unwrap(
     await session.reader.movements({

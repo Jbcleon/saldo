@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import type { Movement } from '@/contracts'
 import { cn } from '../ui/cn'
 import { formatFullDay } from '../ui/format'
@@ -26,10 +27,13 @@ export function MovementList({
   items,
   headingLevel = 2,
   compact = false,
+  linked = false,
 }: {
   items: Movement[]
   headingLevel?: 2 | 3
   compact?: boolean
+  /** Enlaza cada asiento confirmado con su detalle. */
+  linked?: boolean
 }) {
   const Heading = `h${headingLevel}` as const
   return (
@@ -45,7 +49,13 @@ export function MovementList({
                 </span>
                 <div className="movement-text">
                   <p className={cn('break-words font-medium', movement.status === 'reversed' && 'line-through')}>
-                    {movement.description}
+                    {linked && movement.entryId ? (
+                      <Link href={`/movimientos/${movement.entryId}`} className="entry-link">
+                        {movement.description}
+                      </Link>
+                    ) : (
+                      movement.description
+                    )}
                   </p>
                   <p className="movement-detail break-words text-ink-soft text-sm">{detail(movement)}</p>
                   {movement.quotes.map((applied) => (

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { overviewOf, readOverview } from '@/application/overview'
+import { describe, expect, it, vi } from 'vitest'
+import { overviewOf, readOverview, readTrend } from '@/application/overview'
 import {
   type AccountPosition,
   type FxQuote,
@@ -165,6 +165,40 @@ describe('resumen', () => {
     expect(result.ufUnrealized).toEqual(known(-100_000n))
   })
 
+  it('cada cuenta en otra unidad muestra su costo, su valor y su diferencia, que suman el total', () => {
+    const accounts = [...holdings, holding('euros', 5_000n, 50_000n), holding('dollarCard', -1_000n, -8_000n)]
+    const { valuations, fxUnrealized, ufUnrealized } = view(basis(accounts))
+    const of = (key: AccountKey) => valuations.find(({ accountId }) => accountId === idOf(key))
+    expect(valuations).toHaveLength(4)
+    expect(of('dollars')).toEqual({
+      accountId: idOf('dollars'),
+      unit: 'USD',
+      balance: { state: 'known', value: money('USD', 10_000n) },
+      cost: known(90_000n),
+      value: known(95_000n),
+      unrealized: known(5_000n),
+      quote: { quote: dollar, role: 'current' },
+    })
+    // Una deuda se muestra en positivo; que haya subido es una pérdida.
+    expect(of('mortgage')).toMatchObject({
+      cost: known(3_900_000n),
+      value: known(4_000_000n),
+      unrealized: known(-100_000n),
+    })
+    expect(of('dollarCard')).toMatchObject({ cost: known(8_000n), value: known(9_500n), unrealized: known(-1_500n) })
+    // Sin cotización se conoce lo que costó, no lo que vale.
+    expect(of('euros')).toMatchObject({
+      cost: known(50_000n),
+      value: unknown('fx_missing'),
+      unrealized: unknown('fx_missing'),
+      quote: null,
+    })
+    expect(fxUnrealized).toEqual(estimated(3_500n, 'fx_missing'))
+    expect(ufUnrealized).toEqual(known(-100_000n))
+    const [hidden] = view(basis([holding('dollars', 10n, 10n, false)])).valuations
+    expect(hidden).toMatchObject({ balance: unknown('opening_unknown'), cost: unknown('opening_unknown') })
+  })
+
   it('un saldo en cero no necesita cotización', () => {
     const result = view(basis([holding('bank', 1_000n), holding('dollars', 0n, 0n)], {}, { officialQuotes: [] }))
     expect(result.netWorth).toEqual(known(1_000n))
@@ -190,5 +224,48 @@ describe('resumen', () => {
   it('un fallo de lectura se informa, sin un resumen parcial', async () => {
     expect(await readOverview({ overviewBasis: async () => fail('unavailable') })).toEqual(fail('unavailable'))
     expect(await readOverview({ overviewBasis: async () => ok(basis(holdings)) })).toMatchObject({ ok: true })
+  })
+})
+
+describe('evolución mensual', () => {
+  const month = (from: string, to: string, system: Partial<Record<SystemAccountRole, bigint>>, extra = {}) => ({
+    ...basis([], system).month,
+    from,
+    to,
+    ...extra,
+  })
+
+  it('cada mes separa el resultado ordinario del cambio y de la UF, y conserva su propia cobertura', async () => {
+    const months = [
+      month('2025-12-01', '2025-12-31', { income: -10n, fx_gain: -4n }, { unmeasuredFx: [idOf('dollars')] }),
+      month('2026-01-01', TODAY, { income: -100n, expense: 130n, fx_loss: 7n, uf_gain: -3n, rounding_loss: 1n }),
+    ]
+    const trendBasis = vi.fn(async () => ok({ bookUnit: 'CLP' as const, months }))
+    const trend = expectOk(await readTrend({ months: 2 }, { trendBasis }))
+    expect(trend).toEqual([
+      {
+        from: '2025-12-01',
+        to: '2025-12-31',
+        income: known(10n),
+        expense: known(0n),
+        result: known(10n),
+        fxRealized: unknown('opening_unknown'),
+        ufRealized: known(0n),
+        ufRounding: known(0n),
+      },
+      {
+        from: '2026-01-01',
+        to: TODAY,
+        income: known(100n),
+        expense: known(130n),
+        result: known(-30n),
+        fxRealized: known(-7n),
+        ufRealized: known(3n),
+        ufRounding: known(-1n),
+      },
+    ])
+    expect(await readTrend({ months: 25 }, { trendBasis })).toEqual(fail('invalid_input'))
+    expect(trendBasis).toHaveBeenCalledTimes(1)
+    expect(await readTrend({ months: 2 }, { trendBasis: async () => fail('unavailable') })).toEqual(fail('unavailable'))
   })
 })
