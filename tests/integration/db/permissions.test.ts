@@ -20,43 +20,57 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
   authenticated: {
     'public.accounts': 'SELECT',
     'public.audit_events': 'SELECT',
-    'public.categories': 'SELECT, INSERT (name, parent_id), UPDATE (archived_at, name)',
+    'public.categories': 'SELECT',
     'public.classification_splits': 'SELECT',
     'public.classifications': 'SELECT',
     'public.connections': 'SELECT',
     'public.journal_entries': 'SELECT',
     'public.official_quotes': 'SELECT',
+    'public.opening_declarations': 'SELECT',
     'public.owners': 'SELECT',
     'public.postings': 'SELECT',
+    'public.review_dismissals': 'SELECT',
     'public.reviews': 'SELECT',
     'public.units': 'SELECT',
   },
   saldo_ledger: {
     'private.commands': 'SELECT, INSERT',
     'private.identity_links': 'SELECT',
-    'public.accounts': 'SELECT, INSERT',
+    // Solo la fecha de cierre, y el trigger impide cambiarla después.
+    'public.accounts': 'SELECT, INSERT, UPDATE (closed_on)',
     'public.audit_events': 'SELECT, INSERT',
-    'public.categories': 'SELECT',
+    'public.categories': 'SELECT, INSERT (name, owner_id, parent_id), UPDATE (archived_at, name)',
     'public.classification_splits': 'SELECT, INSERT',
     'public.classifications': 'SELECT, INSERT',
     'public.connections': 'SELECT',
     'public.journal_entries': 'SELECT, INSERT',
     'public.official_quotes': 'SELECT',
+    'public.opening_declarations': 'SELECT, INSERT',
     'public.owners': 'SELECT',
     'public.postings': 'SELECT, INSERT',
+    'public.review_dismissals': 'SELECT, INSERT',
     'public.reviews': 'SELECT, INSERT',
     'public.units': 'SELECT',
   },
 }
 
 const COMMANDS = [
+  'archive_category',
   'classify_entry',
+  'close_account',
+  'create_category',
   'enqueue_review',
   'open_account',
   'post_journal_entry',
+  'record_opening',
   'recorded_entry',
+  'rename_category',
+  'resolve_review',
   'reverse_journal_entry',
 ]
+
+/** Lecturas que necesitan ver claves o vínculos que la app no puede leer. Solo entregan lo del propietario. */
+const STATES = ['current_owner', 'review_states']
 
 describe('matriz de permisos', () => {
   it.each(Object.entries(TABLE_PRIVILEGES))('tablas de %s', async (role, expected) => {
@@ -84,11 +98,24 @@ describe('matriz de permisos', () => {
     expect(Object.fromEntries(rows.map((row) => [row.name, row.privileges]))).toEqual(expected)
   })
 
-  const QUERIES = ['get_entry', 'list_accounts', 'list_movements', 'operation_basis']
+  const QUERIES = [
+    'get_account',
+    'get_entry',
+    'get_entry_detail',
+    'get_review',
+    'list_accounts',
+    'list_categories',
+    'list_movements',
+    'list_reviews',
+    'operation_basis',
+    'overview_basis',
+    'quote_basis',
+  ]
   const READ_HELPERS = [
     'accounts_on',
     'applicable_quotes',
     'applied_quote',
+    'category_json',
     'convert_amount',
     'entry_json',
     'fail',
@@ -96,16 +123,19 @@ describe('matriz de permisos', () => {
     'money_json',
     'movement_of',
     'opening_known',
+    'opening_recorded',
+    'period_totals',
     'position_of',
     'quote_json',
     'refunded_json',
     'refunded_of',
     'require_owner',
+    'review_json',
   ]
   it.each([
     ['anon', [], []],
     ['service_role', [], []],
-    ['authenticated', [...COMMANDS, ...QUERIES], [...COMMANDS, ...READ_HELPERS, 'current_owner']],
+    ['authenticated', [...COMMANDS, ...QUERIES], [...COMMANDS, ...READ_HELPERS, ...STATES]],
   ])('funciones de %s', async (role, published, internal) => {
     for (const [schema, expected] of [
       ['public', published],
@@ -145,14 +175,14 @@ describe('estructura de seguridad', () => {
     expect(loose).toEqual([])
   })
 
-  it('solo los comandos, la consulta por clave y la resolución de identidad elevan privilegios, con un rol mínimo', async () => {
+  it('solo los comandos, las consultas por clave y la resolución de identidad elevan privilegios, con un rol mínimo', async () => {
     const { rows } = await db.admin.query(
       `select format('%s.%s', pronamespace::regnamespace, proname) as name, proowner::regrole::text as owner
        from pg_proc where prosecdef and pronamespace in ('public'::regnamespace, 'private'::regnamespace)
        order by proname`,
     )
     expect(rows).toEqual(
-      [...COMMANDS, 'current_owner'].sort().map((name) => ({ name: `private.${name}`, owner: 'saldo_ledger' })),
+      [...COMMANDS, ...STATES].sort().map((name) => ({ name: `private.${name}`, owner: 'saldo_ledger' })),
     )
     const { rows: role } = await db.admin.query(
       `select rolcanlogin, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolinherit,

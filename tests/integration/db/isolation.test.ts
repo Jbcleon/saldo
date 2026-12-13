@@ -5,6 +5,7 @@ import {
   ANON,
   asSession,
   clpSingle,
+  createCategory,
   createDatabase,
   manual,
   openAccount,
@@ -40,8 +41,7 @@ beforeAll(async () => {
   bank = await openAccount(db.ledger(ANA), 'checking', 'CLP')
   await openAccount(db.ledger(BETO), 'checking', 'CLP')
   entryId = unwrap(await post(db.ledger(ANA), expense(bank))).entryId
-  const created = await sql(ANA, `insert into public.categories (name) values ('Comida') returning id`)
-  categoryId = created.rows[0].id
+  categoryId = await createCategory(db.ledger(ANA), 'Comida')
   unwrap(
     await db.ledger(ANA).classify({
       idempotency: manual(),
@@ -50,6 +50,10 @@ beforeAll(async () => {
     }),
   )
   unwrap(await db.ledger(ANA).enqueue({ operation: expense(bank), reason: 'fx_missing' }))
+  const dismissed = unwrap(await db.ledger(ANA).enqueue({ operation: expense(bank), reason: 'fx_missing' }))
+  unwrap(await db.ledger(ANA).resolve({ action: 'dismiss', reviewId: dismissed.reviewId, note: null }))
+  const unopened = await openAccount(db.ledger(ANA), 'cash', 'CLP', false)
+  unwrap(await db.ledger(ANA).recordOpening({ idempotency: manual(), accountId: unopened, opening: null }))
   await db.admin.query(`insert into public.connections (owner_id, source, label) values ($1, 'file', 'Cartola')`, [
     owners.ana,
   ])
@@ -64,7 +68,9 @@ const OWNED = [
   'classifications',
   'connections',
   'journal_entries',
+  'opening_declarations',
   'postings',
+  'review_dismissals',
   'reviews',
 ]
 
@@ -119,6 +125,17 @@ describe('escritura directa', () => {
     ['borrar la auditoría', 'delete from public.audit_events'],
     ['borrar una categoría', 'delete from public.categories'],
     ['borrar una revisión', 'delete from public.reviews'],
+    ['crear una categoría', `insert into public.categories (name) values ('x')`],
+    ['renombrar una categoría', `update public.categories set name = 'x'`],
+    [
+      'declarar un saldo inicial',
+      `insert into public.opening_declarations (command_id, owner_id, account_id, since)
+       select gen_random_uuid(), owner_id, id, 1 from public.accounts`,
+    ],
+    [
+      'descartar una revisión',
+      'insert into public.review_dismissals (review_id, owner_id) select id, owner_id from public.reviews',
+    ],
     [
       'publicar una tasa oficial',
       `insert into public.official_quotes (provider, base, quote, rate, published_for, reference)
@@ -141,15 +158,27 @@ describe('escritura directa', () => {
   })
 
   it('no se puede crear una categoría para otro propietario', async () => {
+    const { error } = await db.rpc(BETO).rpc('create_category', {
+      request: { name: 'x', parentId: null, ownerId: owners.ana },
+    })
+    expect(error?.message).toBe('invalid_input')
+    const { create, rename, archive } = db.ledger(BETO).categories
+    expect(await create({ name: 'x', parentId: categoryId })).toEqual({ ok: false, error: { code: 'invalid_input' } })
+    const notFound = { ok: false, error: { code: 'not_found' } }
+    expect(await rename({ categoryId, name: 'x' })).toEqual(notFound)
+    expect(await archive({ categoryId, archived: true })).toEqual(notFound)
+    expect(await db.ledger(STRANGER).categories.create({ name: 'x', parentId: null })).toEqual({
+      ok: false,
+      error: { code: 'unauthenticated' },
+    })
+    // Aunque el rol de los comandos intentara escribir por otro, la política lo impide.
+    await db.admin.query('begin')
+    await db.admin.query(`set local role saldo_ledger`)
+    await db.admin.query(`select set_config('request.jwt.claims', '{"sub": "auth-beto"}', true)`)
     await expect(
-      sql(BETO, `insert into public.categories (name, owner_id) values ('x', $1)`, [owners.ana]),
-    ).rejects.toThrow(/permission denied/)
-    await expect(
-      sql(BETO, `insert into public.categories (name, parent_id) values ('x', $1)`, [categoryId]),
-    ).rejects.toThrow(/foreign key/)
-    const { rowCount } = await sql(BETO, `update public.categories set name = 'x' where id = $1`, [categoryId])
-    expect(rowCount).toBe(0)
-    await expect(sql(STRANGER, `insert into public.categories (name) values ('x')`)).rejects.toThrow()
+      db.admin.query(`insert into public.categories (name, owner_id) values ('x', $1)`, [owners.ana]),
+    ).rejects.toThrow(/row-level security/)
+    await db.admin.query('rollback')
   })
 })
 
@@ -179,6 +208,22 @@ describe('comandos y consultas', () => {
       await beto.reverse({ idempotency: manual(), entryId, reversedOn: '2026-02-01', reason: 'Intento ajeno' }),
     ).toEqual(notFound)
     expect(await beto.classify({ idempotency: manual(), entryId, splits: [] })).toEqual(notFound)
+    expect(await beto.entryDetail(entryId)).toEqual(notFound)
+    expect(await beto.account(bank)).toEqual(notFound)
+    const idempotency = manual()
+    expect(await beto.recordOpening({ idempotency, accountId: bank, opening: null })).toEqual(notFound)
+    expect(await beto.closeAccount({ idempotency, accountId: bank, closedOn: '2026-12-01' })).toEqual(notFound)
+    const [pending] = unwrap(await db.ledger(ANA).reviews.list({ cursor: null, limit: 1 })).items
+    if (pending === undefined) throw new Error('falta la revisión de Ana')
+    expect(await beto.reviews.get(pending.id)).toEqual(notFound)
+    expect(await beto.resolve({ action: 'dismiss', reviewId: pending.id, note: null })).toEqual(notFound)
+    expect(await beto.reviews.list({ cursor: pending.id, limit: 1 })).toEqual({
+      ok: false,
+      error: { code: 'invalid_input' },
+    })
+    expect(unwrap(await beto.reviews.list({ cursor: null, limit: 10 })).items).toEqual([])
+    expect(unwrap(await beto.categories.list())).toEqual([])
+    expect(unwrap(await beto.overviewBasis())).toMatchObject({ accounts: [{}, { accountId: own }], reviewCount: 0 })
 
     const mine = unwrap(await post(beto, expense(own))).entryId
     expect(
@@ -203,7 +248,23 @@ describe('comandos y consultas', () => {
       expect(await ledger.accounts()).toEqual({ ok: false, error: { code: 'unauthenticated' } })
       expect(await ledger.post(request)).toEqual({ ok: false, error: { code: 'unauthenticated' } })
       const review = { operation: expense(bank), reason: 'fx_missing' }
-      expect(await ledger.enqueue(review)).toEqual({ ok: false, error: { code: 'unauthenticated' } })
+      for (const call of [
+        () => ledger.enqueue(review),
+        () => ledger.resolve({ action: 'dismiss', reviewId: entryId, note: null }),
+        () => ledger.reviews.list({ cursor: null, limit: 1 }),
+        () => ledger.reviews.get(entryId),
+        () => ledger.account(bank),
+        () => ledger.entryDetail(entryId),
+        () => ledger.quoteBasis({ quotesOn: '2026-01-15' }),
+        () => ledger.overviewBasis(),
+        () => ledger.recordOpening({ idempotency: manual(), accountId: bank, opening: null }),
+        () => ledger.closeAccount({ idempotency: manual(), accountId: bank, closedOn: '2026-12-01' }),
+        () => ledger.categories.list(),
+        () => ledger.categories.create({ name: 'x', parentId: null }),
+        () => ledger.categories.rename({ categoryId, name: 'x' }),
+        () => ledger.categories.archive({ categoryId, archived: true }),
+      ])
+        expect(await call()).toEqual({ ok: false, error: { code: 'unauthenticated' } })
     }
   })
 

@@ -1,20 +1,27 @@
 // Base de desarrollo en Docker, solo en este equipo y con datos sintéticos. Se puede repetir: aplica lo que falte.
-// `--reset` borra su contenido y la crea de nuevo.
+// `--reset` borra su contenido y la crea de nuevo. Con `SALDO_DATABASE_URL` en otro puerto usa un contenedor aparte, para
+// que dos worktrees no compartan la base.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { setTimeout as wait } from 'node:timers/promises'
 import { Client } from 'pg'
-import { LOCAL_DATABASE_URL, LOCAL_SUBJECT } from '../../src/infrastructure/runtime.ts'
+import { LOCAL_DATABASE_URL, LOCAL_SUBJECT, requireLoopback } from '../../src/infrastructure/runtime.ts'
+import { publishQuotes, seedOwner } from './seed.mjs'
 
 // La misma imagen que usa CI.
 const IMAGE = 'postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67'
-const CONTAINER = 'saldo-local'
 const ADMIN = 'saldo_admin'
 const MIGRATOR = 'saldo_migrator'
 
-const target = new URL(LOCAL_DATABASE_URL)
+const target = new URL(
+  requireLoopback('SALDO_DATABASE_URL', process.env.SALDO_DATABASE_URL || LOCAL_DATABASE_URL, ['postgresql:']),
+)
 const database = target.pathname.slice(1)
+// El nombre entra en sentencias SQL y `--reset` borra esa base: nunca una que no sea de este script.
+if (!/^saldo_local(_[a-z0-9]+)?$/.test(database)) throw new Error('La base local debe llamarse saldo_local')
+const isDefault = target.port === new URL(LOCAL_DATABASE_URL).port
+const CONTAINER = isDefault ? 'saldo-local' : `saldo-local-${target.port}`
 const reset = process.argv.includes('--reset')
 
 const docker = (...args) =>
@@ -58,8 +65,9 @@ async function connect(name) {
 async function transaction(client, run) {
   await client.query('begin')
   try {
-    await run()
+    const result = await run()
     await client.query('commit')
+    return result
   } catch (error) {
     await client.query('rollback')
     throw error
@@ -127,7 +135,10 @@ const client = await connect(database)
 try {
   const count = await migrate(client)
   await provisionOwner(client)
+  await transaction(client, () => publishQuotes(client, MIGRATOR))
+  const seeded = await transaction(client, () => seedOwner(client, LOCAL_SUBJECT))
   console.log(`Base local lista en ${target.host}/${database}. Migraciones aplicadas ahora: ${count}`)
+  console.log(`Datos sintéticos creados ahora: ${seeded.categories} categorías y ${seeded.accounts} cuentas`)
   console.log('Inicia la aplicación con pnpm dev:local')
 } finally {
   await client.end()

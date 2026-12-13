@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { recordOperation } from '@/application/record-operation'
 import { type AccountId, money, type RecordOperation } from '@/contracts'
 import {
@@ -8,6 +8,7 @@ import {
   manual,
   openAccount,
   post,
+  prepare,
   quote,
   single,
   type TestDatabase,
@@ -122,4 +123,141 @@ it('repetir una operación tras perder la respuesta no la duplica, aunque los sa
     state: 'posted',
     posted: { outcome: 'replayed', entryId: first.posted.entryId },
   })
+})
+
+describe('resolución', () => {
+  const invalid = { ok: false, error: { code: 'invalid_input' } }
+  const resolved = { ok: false, error: { code: 'already_resolved' } }
+  const queue = async (operation: RecordOperation, reason = 'fx_missing') =>
+    unwrap(await ledger.enqueue({ operation, reason })).reviewId
+  const statusOf = async (id: string) => unwrap(await ledger.reviews.get(id)).status
+  const confirmation = async (operation: RecordOperation) => unwrap(await prepare(ledger, operation))
+
+  it('confirmar registra la operación completada con su clave original, una sola vez', async () => {
+    const reviewId = await queue(spend)
+    expect(unwrap(await ledger.reviews.get(reviewId))).toMatchObject({
+      id: reviewId,
+      operation: spend,
+      reason: 'fx_missing',
+      status: 'pending',
+      accountName: 'checking USD',
+      counterAccountName: null,
+    })
+    const complete = { ...spend, fxQuotes: [quote('USD', '900')] }
+    const entry = await confirmation(complete)
+    const first = unwrap(await ledger.resolve({ action: 'confirm', reviewId, entry }))
+    expect(first).toMatchObject({ outcome: 'created', reviewId })
+    expect(await statusOf(reviewId)).toBe('confirmed')
+
+    const entries = await count('public.journal_entries')
+    const again = await ledger.resolve({ action: 'confirm', reviewId, entry: await confirmation(complete) })
+    expect(unwrap(again)).toEqual({ ...first, outcome: 'replayed' })
+    const other = await confirmation({ ...complete, fxQuotes: [quote('USD', '901')] })
+    expect(await ledger.resolve({ action: 'confirm', reviewId, entry: other })).toEqual(conflict)
+    expect(await ledger.resolve({ action: 'dismiss', reviewId, note: null })).toEqual(resolved)
+    expect(await count('public.journal_entries')).toBe(entries)
+  })
+
+  it('confirmar exige la clave de la revisión y las reglas del ledger', async () => {
+    const operation = clpSingle('expense', bank, 70n)
+    const reviewId = await queue(operation)
+    const entry = await confirmation({ ...operation, idempotency: manual() })
+    expect(await ledger.resolve({ action: 'confirm', reviewId, entry })).toEqual(invalid)
+    const stale = await confirmation(operation)
+    unwrap(await post(ledger, clpSingle('expense', bank, 1n)))
+    expect(await ledger.resolve({ action: 'confirm', reviewId, entry: stale })).toMatchObject({
+      error: { code: 'stale_position' },
+    })
+    expect(await statusOf(reviewId)).toBe('pending')
+  })
+
+  it('descartar no escribe en el ledger y se puede repetir', async () => {
+    const reviewId = await queue(spend)
+    const before = [await count('public.journal_entries'), await count('private.commands')]
+    const dismiss = (note: string | null) => ledger.resolve({ action: 'dismiss', reviewId, note })
+    expect(unwrap(await dismiss('Era duplicada'))).toEqual({ outcome: 'created', reviewId, entryId: null })
+    expect(unwrap(await dismiss(null))).toEqual({ outcome: 'replayed', reviewId, entryId: null })
+    expect(await statusOf(reviewId)).toBe('dismissed')
+    const entry = await confirmation({ ...spend, fxQuotes: [quote('USD', '900')] })
+    expect(await ledger.resolve({ action: 'confirm', reviewId, entry })).toEqual(resolved)
+    expect([await count('public.journal_entries'), await count('private.commands')]).toEqual(before)
+    const { rows } = await db.admin.query(
+      `select detail from public.audit_events where entity_id = $1 and action = 'resolve_review'`,
+      [reviewId],
+    )
+    expect(rows).toEqual([{ detail: { action: 'dismiss' } }])
+  })
+
+  it('una operación registrada por otra vía con la misma clave también cierra su revisión', async () => {
+    const operation = clpSingle('expense', bank, 80n)
+    const reviewId = await queue(operation)
+    unwrap(await post(ledger, operation))
+    expect(await statusOf(reviewId)).toBe('confirmed')
+    // Si la clave la usó otro comando, la operación no se registró: sigue pendiente y solo se puede descartar.
+    const taken = clpSingle('expense', bank, 90n)
+    const stuck = await queue(taken)
+    const { entryId } = unwrap(await post(ledger, clpSingle('expense', bank, 5n)))
+    unwrap(await ledger.reverse({ idempotency: taken.idempotency, entryId, reversedOn: '2026-02-01', reason: 'Error' }))
+    expect(await statusOf(stuck)).toBe('pending')
+    expect(await ledger.resolve({ action: 'confirm', reviewId: stuck, entry: await confirmation(taken) })).toEqual(
+      conflict,
+    )
+    unwrap(await ledger.resolve({ action: 'dismiss', reviewId: stuck, note: null }))
+  })
+
+  it('enviadas a la vez, confirmar y descartar no se cumplen las dos', async () => {
+    const ledgers = await Promise.all(Array.from({ length: 6 }, async () => db.ledger(ANA, await db.connect())))
+    for (let round = 0; round < 4; round++) {
+      const operation = clpSingle('expense', bank, BigInt(1_000 + round))
+      const reviewId = await queue(operation)
+      const entry = await confirmation(operation)
+      const results = await Promise.all(
+        ledgers.map((each, i) =>
+          each.resolve(
+            i % 2 === 0 ? { action: 'confirm', reviewId, entry } : { action: 'dismiss', reviewId, note: null },
+          ),
+        ),
+      )
+      const status = await statusOf(reviewId)
+      const losers = results.filter((_, i) => (i % 2 === 0) !== (status === 'confirmed'))
+      expect(losers).toEqual(Array(3).fill(resolved))
+      expect(results.filter((result) => result.ok && result.value.outcome === 'created')).toHaveLength(1)
+    }
+  })
+
+  it('rechaza solicitudes mal formadas que no pasaron por los contratos', async () => {
+    const reviewId = await queue(clpSingle('expense', bank, 1n))
+    const send = async (request: unknown) => (await db.rpc(ANA).rpc('resolve_review', { request })).error?.message
+    expect(await send({ action: 'borrar', reviewId, note: null })).toBe('invalid_input')
+    expect(await send({ action: 'dismiss', reviewId })).toBe('invalid_input')
+    expect(await send({ action: 'dismiss', reviewId, note: '' })).toBe('invalid_input')
+    expect(await send({ action: 'dismiss', reviewId, note: null, entry: {} })).toBe('invalid_input')
+    expect(await send({ action: 'confirm', reviewId, entry: {} })).toBe('invalid_input')
+    expect(await send({ action: 'dismiss', reviewId: bank, note: null })).toBe('not_found')
+    expect(await statusOf(reviewId)).toBe('pending')
+  })
+})
+
+it('la cola entrega solo pendientes, paginadas, de la más reciente a la más antigua', async () => {
+  const subject = 'auth-cola'
+  await db.provision(subject)
+  const own = db.ledger(user(subject))
+  const [from, to] = [await openAccount(own, 'checking', 'CLP'), await openAccount(own, 'credit_card', 'CLP')]
+  const ids: string[] = []
+  for (let i = 1; i <= 5; i++) {
+    const amount = money('CLP', BigInt(i))
+    const operation = transfer('debt_payment', [from, amount], [to, amount])
+    ids.unshift(unwrap(await own.enqueue({ operation, reason: 'publication_gap' })).reviewId)
+  }
+  const page = async (cursor: string | null, limit = 2) => unwrap(await own.reviews.list({ cursor, limit }))
+  const first = await page(null)
+  expect(first.items.map(({ id }) => id)).toEqual(ids.slice(0, 2))
+  expect(first.items[0]).toMatchObject({ accountName: 'checking CLP', counterAccountName: 'credit_card CLP' })
+  // Resolver la última entregada no mueve el cursor.
+  unwrap(await own.resolve({ action: 'dismiss', reviewId: ids[1] as string, note: null }))
+  unwrap(await own.resolve({ action: 'dismiss', reviewId: ids[3] as string, note: null }))
+  expect(await page(first.nextCursor)).toMatchObject({ items: [{ id: ids[2] }, { id: ids[4] }], nextCursor: null })
+  expect(unwrap(await own.overviewBasis()).reviewCount).toBe(3)
+  for (const cursor of ['x', '00000000-0000-4000-8000-000000000000'])
+    expect(await own.reviews.list({ cursor, limit: 2 })).toMatchObject({ error: { code: 'invalid_input' } })
 })
