@@ -1,10 +1,12 @@
 import {
   type AccountId,
+  type AppliedQuote,
   type CalendarDate,
   CalendarDateSchema,
   type EntryId,
   type FxQuote,
   type GapReason,
+  type JournalEntry,
   type MeasuredAggregateMoney,
   type MeasuredMoney,
   type Money,
@@ -105,7 +107,8 @@ export type Valuation = {
   readonly unrealized: MeasuredMoney
   readonly fxUnrealized: MeasuredMoney
   readonly ufUnrealized: MeasuredMoney
-  readonly quote: FxQuote | null
+  /** Cotización usada, o `null` si no se necesitó o no era aplicable. */
+  readonly quote: AppliedQuote | null
   readonly asOf: CalendarDate
 }
 
@@ -123,10 +126,10 @@ export const valuate = (
 ): Result<Valuation> =>
   attempt(() => {
     if (!CalendarDateSchema.safeParse(on).success) throw new Fault('invalid_input', 'valuation_date')
-    const result = (value: MeasuredMoney, unrealized: MeasuredMoney): Valuation => ({
+    const result = (value: MeasuredMoney, unrealized: MeasuredMoney, quote: AppliedQuote | null = null): Valuation => ({
       value,
       unrealized,
-      quote: fx,
+      quote,
       asOf: on,
       fxUnrealized: unit === 'CLF' ? known(moneyOf(bookUnit, 0n)) : unrealized,
       ufUnrealized: unit === 'CLF' ? unrealized : known(moneyOf(bookUnit, 0n)),
@@ -136,9 +139,9 @@ export const valuate = (
     if (unit === bookUnit) return result(known(amount), known(moneyOf(bookUnit, 0n)))
     if (fx === null) return result(unknown('fx_missing'), unknown('fx_missing'))
     if (fx.quote !== bookUnit) throw new Fault('fx_mismatch', `${unit}/${fx.quote}`)
-    let applicability: QuoteApplicability
+    let role: QuoteApplicability
     try {
-      applicability = quoteApplicability(fx, on)
+      role = quoteApplicability(fx, on)
       assertOfficialQuote(fx, officialQuotes)
     } catch (error) {
       if (!(error instanceof Fault) || error.code !== 'review_required') throw error
@@ -146,13 +149,30 @@ export const valuate = (
     }
     const value = convert(amount, fx)
     const unrealized = moneyOf(bookUnit, minorOf(value) - position.cost)
-    if (applicability === 'reference')
+    const applied: AppliedQuote = { quote: fx, role }
+    if (role === 'reference')
       return result(
         { state: 'estimated', value, reasons: ['reference_quote'] },
         { state: 'estimated', value: unrealized, reasons: ['reference_quote'] },
+        applied,
       )
-    return result(known(value), known(unrealized))
+    return result(known(value), known(unrealized), applied)
   })
+
+/**
+ * Cotizaciones distintas que usó un asiento, para mostrar su fecha y procedencia. Una reversión conserva las del original
+ * y se juzgan con la fecha de ese hecho, no con la de la reversión.
+ */
+export function appliedQuotes(
+  { postings }: Pick<JournalEntry, 'postings'>,
+  { occurredOn }: Pick<JournalEntry, 'occurredOn'>,
+): AppliedQuote[] {
+  const distinct = new Map(postings.flatMap(({ fx }) => (fx === null ? [] : [[fx.base, fx] as const])))
+  return [...distinct.values()].map((quote) => ({
+    quote,
+    role: quote.source === 'official' && quote.date < occurredOn ? 'reference' : 'current',
+  }))
+}
 
 /**
  * Suma con cobertura: si falta una parte, el total es una estimación con sus motivos; si faltan todas, es desconocido.
