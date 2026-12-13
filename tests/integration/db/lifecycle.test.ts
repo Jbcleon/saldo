@@ -271,6 +271,16 @@ describe('cierre', () => {
     unwrap(await close(id, '2026-01-16'))
   })
 
+  it('la fecha no puede ser posterior a hoy en Santiago', async () => {
+    const id = await openAccount(ledger, 'checking', 'CLP')
+    const { rows } = await db.admin.query(`
+      select today::text, (today + 1)::text as tomorrow
+      from (select (now() at time zone 'America/Santiago')::date as today) now`)
+    expect(await close(id, rows[0].tomorrow)).toEqual(code('invalid_input'))
+    expect(await detail(id)).toMatchObject({ closedOn: null, account: { status: 'open' } })
+    unwrap(await close(id, rows[0].today))
+  })
+
   it('cerrada, no admite apertura, movimientos ni reversiones', async () => {
     const id = await openAccount(ledger, 'checking', 'CLP')
     const { entryId } = unwrap(await post(ledger, clpSingle('income', id, 10n)))

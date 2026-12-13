@@ -251,6 +251,10 @@ describe('comandos y consultas', () => {
     expect(unwrap(await beto.categories.list())).toEqual([])
     expect(unwrap(await beto.overviewBasis())).toMatchObject({ accounts: [{}, { accountId: own }], reviewCount: 0 })
 
+    const trend = await db.rpc(BETO).rpc('trend_basis', { request: { months: 24 } })
+    const { months } = trend.data as { months: { system: { expense: { minor: string } } }[] }
+    expect(new Set(months.map(({ system }) => system.expense.minor))).toEqual(new Set(['0']))
+
     const mine = unwrap(await post(beto, expense(own))).entryId
     expect(
       await beto.classify({ idempotency: manual(), entryId: mine, splits: [{ categoryId, amount: clpMoney }] }),
@@ -273,6 +277,8 @@ describe('comandos y consultas', () => {
       const ledger = db.ledger(session)
       expect(await ledger.accounts()).toEqual({ ok: false, error: { code: 'unauthenticated' } })
       expect(await ledger.post(request)).toEqual({ ok: false, error: { code: 'unauthenticated' } })
+      const trend = await db.rpc(session).rpc('trend_basis', { request: { months: 24 } })
+      expect(trend.error?.message).toMatch(/^(unauthenticated|permission denied)/)
       const review = { operation: expense(bank), reason: 'fx_missing' }
       for (const call of [
         () => ledger.enqueue(review),

@@ -12,6 +12,7 @@ import {
   type ProductKind,
   type UnitCode,
 } from '@/contracts'
+import { monthsAfter } from '@/domain/credit/calendar'
 import { createDatabase, manual, type TestDatabase, unwrap } from '../db/harness'
 import { OPENED_ON, operationOf, sessionFor, TODAY } from './support'
 
@@ -26,7 +27,13 @@ const clp = (minor: bigint) => money('CLP', minor)
 const ALL = { accountId: null, status: null, from: null, to: null, search: null, cursor: null, limit: 100 } as const
 type Session = Awaited<ReturnType<typeof sessionFor>>
 
-const open = async (session: Session, productKind: ProductKind, openingBalance: Money | null, unit: UnitCode = 'CLP') =>
+const open = async (
+  session: Session,
+  productKind: ProductKind,
+  openingBalance: Money | null,
+  unit: UnitCode = 'CLP',
+  openedOn = OPENED_ON,
+) =>
   unwrap(
     await openAccount(
       {
@@ -35,7 +42,7 @@ const open = async (session: Session, productKind: ProductKind, openingBalance: 
         institution: 'Banco sintético',
         productKind,
         unit,
-        openedOn: OPENED_ON,
+        openedOn,
         openingBalance,
         fxQuotes: [],
       },
@@ -253,6 +260,107 @@ describe('otras unidades y revisión', () => {
       { unit: 'CLF', cost: known(390_000n), value: known(400_000n), unrealized: known(-10_000n) },
     ])
     expect(overview.quotes.map(({ quote }) => quote.rate).sort()).toEqual(['40000', '950'])
+  })
+})
+
+describe('evolución mensual', () => {
+  it('cada mes conserva lo suyo: cambio y UF aparte, y una reversión cuenta en su propia fecha', async () => {
+    const session = await sessionFor(db, 'evolucion')
+    const { reader } = session
+    expect(unwrap(await reader.trend({ months: 12 }))).toEqual([])
+
+    const openedOn = monthsAfter(TODAY, -2, 5)
+    const lastMonth = monthsAfter(TODAY, -1, 10)
+    const official = { quote: 'CLP', source: 'official', reference: 'Publicación sintética' } as const
+    const usd = { ...official, base: 'USD', provider: 'bcch_fx' } as const
+    const uf = { ...official, base: 'CLF', provider: 'sii_uf' } as const
+    await db.publish({ ...usd, rate: '900', date: openedOn })
+    await db.publish({ ...uf, rate: '39000', date: openedOn })
+    await db.publish({ ...usd, rate: '950', date: lastMonth })
+    await db.publish({ ...uf, rate: '39500', date: lastMonth })
+    const checking = await open(session, 'checking', clp(1_000_000n), 'CLP', openedOn)
+    const dollars = await open(session, 'demand', money('USD', 100_000n), 'USD', openedOn)
+    const mortgage = await open(session, 'mortgage', money('CLF', 100_000n), 'CLF', openedOn)
+
+    await post(session, { type: 'income', accountId: checking, amount: clp(300_000n) }, lastMonth)
+    const mistaken = await post(session, { type: 'expense', accountId: checking, amount: clp(40_000n) }, lastMonth)
+    await post(session, { type: 'expense', accountId: dollars, amount: money('USD', 10_000n) }, lastMonth)
+    await post(
+      session,
+      {
+        type: 'debt_payment',
+        fromAccountId: checking,
+        toAccountId: mortgage,
+        amountOut: clp(39_500n),
+        amountIn: money('CLF', 10_000n),
+        fee: null,
+      },
+      lastMonth,
+    )
+    await post(session, { type: 'income', accountId: checking, amount: clp(50_000n) })
+    unwrap(
+      await reverseEntry(
+        { idempotency: manual(), entryId: mistaken, reversedOn: TODAY, reason: 'Corrección sintética' },
+        session,
+      ),
+    )
+
+    const monthOf = (months: number) => ({ from: monthsAfter(TODAY, months, 1), to: monthsAfter(TODAY, months, 31) })
+    const zero = known(0n)
+    const trend = unwrap(await reader.trend({ months: 12 }))
+    // Pide doce y recibe tres: antes de la primera apertura no hay datos, y no se muestran ceros.
+    expect(trend).toEqual([
+      {
+        ...monthOf(-2),
+        income: zero,
+        expense: zero,
+        result: zero,
+        fxRealized: zero,
+        ufRealized: zero,
+        ufRounding: zero,
+      },
+      {
+        ...monthOf(-1),
+        income: known(300_000n),
+        // 40.000 en pesos y 100 dólares a 950.
+        expense: known(135_000n),
+        result: known(165_000n),
+        // Los dólares costaron 900. La UF debida subió de 39.000 a 39.500.
+        fxRealized: known(5_000n),
+        ufRealized: known(-500n),
+        ufRounding: zero,
+      },
+      {
+        from: monthOf(0).from,
+        to: TODAY,
+        income: known(50_000n),
+        expense: known(-40_000n),
+        result: known(90_000n),
+        fxRealized: zero,
+        ufRealized: zero,
+        ufRounding: zero,
+      },
+    ])
+    // El mes en curso es el mismo del resumen, y pedir menos meses no cambia sus cifras.
+    expect(trend.at(-1)).toEqual(unwrap(await reader.overview()).month)
+    expect(unwrap(await reader.trend({ months: 2 }))).toEqual(trend.slice(1))
+  })
+
+  it('una salida sin costo conocido solo deja desconocido el cambio de su mes', async () => {
+    const session = await sessionFor(db, 'evolucion-incompleta')
+    const openedOn = monthsAfter(TODAY, -1, 1)
+    const spentOn = monthsAfter(TODAY, -1, 10)
+    await db.publish({
+      ...{ base: 'USD', quote: 'CLP', source: 'official', provider: 'bcch_fx' },
+      ...{ rate: '950', date: spentOn, reference: 'Publicación sintética' },
+    })
+    const dollars = await open(session, 'demand', null, 'USD', openedOn)
+    await post(session, { type: 'expense', accountId: dollars, amount: money('USD', 10_000n) }, spentOn)
+    const unmeasured = { state: 'unknown', reasons: ['opening_unknown'] }
+    expect(unwrap(await session.reader.trend({ months: 24 }))).toMatchObject([
+      { expense: known(95_000n), fxRealized: unmeasured, ufRealized: known(0n) },
+      { expense: known(0n), fxRealized: known(0n) },
+    ])
   })
 })
 
