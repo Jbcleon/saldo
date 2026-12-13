@@ -44,6 +44,7 @@ export const contextOf = (
         {
           unit: ACCOUNTS[key].unit,
           class: PRODUCT_CLASS[ACCOUNTS[key].productKind],
+          isCard: ACCOUNTS[key].productKind === 'credit_card',
           status: 'open',
           version: 1,
           position: position === undefined ? { quantity: 0n, cost: 0n } : position,

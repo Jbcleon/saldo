@@ -86,7 +86,10 @@ export const resultOf = (
 ): Result<Record<'income' | 'expense' | 'fxRealized' | 'ufRealized' | 'ufRounding', MeasuredAggregateMoney>> =>
   attempt(() => ({
     income: { state: 'known', value: aggregateOf(bookUnit, -system.income) },
-    expense: { state: 'known', value: aggregateOf(bookUnit, system.expense + system.fees + system.interest) },
+    expense: {
+      state: 'known',
+      value: aggregateOf(bookUnit, system.expense + system.fees + system.interest + system.insurance),
+    },
     fxRealized:
       unmeasuredFx.length > 0
         ? unknown('opening_unknown')
