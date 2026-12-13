@@ -42,6 +42,10 @@ it('lee y escribe solo como el propietario sintético, por las mismas RPC', asyn
   expect(unwrap(await reader.accounts())).toMatchObject([
     { id: accountId, balance: { state: 'known', value: money('CLP', 9_007_199_254_740_993n) } },
   ])
+  expect(unwrap(await reader.overview())).toMatchObject({
+    netWorth: { state: 'known', value: money('CLP', 9_007_199_254_740_993n) },
+    reviewCount: 0,
+  })
   unwrap(await reviews.enqueue({ operation: clpSingle('expense', accountId, 1n), reason: 'fx_missing' }))
   expect(unwrap(await reviews.list({ cursor: null, limit: 10 })).items).toHaveLength(1)
   unwrap(await categories.create({ name: 'Comida', parentId: null }))

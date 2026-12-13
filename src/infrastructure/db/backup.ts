@@ -22,6 +22,9 @@ const TABLES = [
   'public.categories',
   'public.classifications',
   'public.classification_splits',
+  'public.card_terms',
+  'public.card_statements',
+  'public.installment_plans',
 ] as const
 const REFERENCE_TABLES = ['public.units']
 

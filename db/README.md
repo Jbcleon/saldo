@@ -14,6 +14,8 @@
 | `reviews_and_categories` | Confirmar o descartar revisiones, su lectura, y categorías |
 | `reads` | Detalle de cuenta y asiento, cotizaciones de una fecha y base del resumen |
 | `verification` (segunda) | Reemplaza la anterior: agrega aperturas posteriores y cierres |
+| `cards` | Condiciones, estados de cuenta y cuotas de tarjetas. No escribe asientos |
+| `cards_verification` | Agrega las tarjetas. Un módulo nuevo amplía `command_has_result` y `verify_cards`, no `verify_ledger` |
 
 ## Cómo se registra una operación
 
