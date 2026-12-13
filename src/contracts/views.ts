@@ -19,6 +19,8 @@ export const GAP_REASONS = [
   'source_outdated',
   /** Se usó la última publicación oficial anterior, como el dólar observado del viernes en un fin de semana. */
   'reference_quote',
+  /** Calculado con lo registrado; el emisor todavía no lo confirma. */
+  'issuer_unconfirmed',
   'not_tracked',
 ] as const
 export type GapReason = (typeof GAP_REASONS)[number]
@@ -189,7 +191,12 @@ export const OverviewSchema = z
     reserved: MeasuredAggregateMoneySchema,
     committed: MeasuredAggregateMoneySchema,
     free: MeasuredAggregateMoneySchema,
+    /** Activos menos pasivos. */
     netWorth: MeasuredAggregateMoneySchema,
+    /** Por clase de cuenta: una cuenta corriente sobregirada resta de los activos. */
+    assets: MeasuredAggregateMoneySchema,
+    /** Lo que se debe, en positivo. */
+    liabilities: MeasuredAggregateMoneySchema,
     /** Valorización a hoy menos costo contable de los saldos en otra unidad. Ya está incluida en `netWorth`. */
     fxUnrealized: MeasuredAggregateMoneySchema,
     ufUnrealized: MeasuredAggregateMoneySchema,
@@ -201,6 +208,8 @@ export const OverviewSchema = z
       /** Ingresos y gastos ordinarios, sin diferencias de cambio. */
       income: MeasuredAggregateMoneySchema,
       expense: MeasuredAggregateMoneySchema,
+      /** Ingresos menos gastos ordinarios. No incluye diferencias de cambio, reajustes ni redondeos. */
+      result: MeasuredAggregateMoneySchema,
       /** Ganancia menos pérdida de cambio realizada en el período. */
       fxRealized: MeasuredAggregateMoneySchema,
       /** Reajuste económico realizado de los saldos en UF. */
@@ -217,7 +226,10 @@ export const OverviewSchema = z
   .refine(
     (view) =>
       view.quotes.some(isReference) ||
-      ![view.liquid, view.reserved, view.committed, view.free, view.netWorth, view.fxUnrealized].some(isReferenced),
+      ![
+        ...[view.liquid, view.reserved, view.committed, view.free],
+        ...[view.netWorth, view.assets, view.liabilities, view.fxUnrealized],
+      ].some(isReferenced),
     { message: 'reference_quote', path: ['quotes'] },
   )
 export type Overview = z.infer<typeof OverviewSchema>
