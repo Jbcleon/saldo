@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { type AccountId, type FxQuote, money, type RecordOperation, SYSTEM_ACCOUNT_ROLES } from '@/contracts'
+import {
+  type AccountId,
+  type FxQuote,
+  money,
+  type OverviewBasis,
+  type RecordOperation,
+  SYSTEM_ACCOUNT_ROLES,
+} from '@/contracts'
 import {
   clpSingle,
   createCategory,
@@ -181,5 +188,66 @@ describe('base del resumen', () => {
       unwrap(await post(own, on(today, single('income', account, clp(limit)))))
     }
     expect(unwrap(await own.overviewBasis()).month.system.income.minor).toBe(String(-2n * limit))
+  })
+})
+
+describe('evolución mensual', () => {
+  const opened = async (own: typeof ledger, openedOn: string) =>
+    unwrap(
+      await own.openAccount({
+        idempotency: manual(),
+        account: { name: 'Cuenta', institution: null, productKind: 'checking', unit: 'CLP', openedOn },
+        opening: null,
+        openingKnown: true,
+      }),
+    ).accountId
+  const read = async (subject: string, months: number) => {
+    const { data, error } = await db.rpc(user(subject)).rpc('trend_basis', { request: { months } })
+    if (error !== null) throw new Error(error.message)
+    return data as Pick<OverviewBasis, 'bookUnit'> & { months: OverviewBasis['month'][] }
+  }
+
+  it('va del mes de la primera apertura a hoy, con los mismos totales del resumen', async () => {
+    const subject = 'auth-evolucion'
+    await db.provision(subject)
+    const own = db.ledger(user(subject))
+    expect(await read(subject, 24)).toEqual({ bookUnit: 'CLP', months: [] })
+
+    // Cada mes con su primer día, su día 10 y el último que se informa.
+    const { rows } = await db.admin.query(
+      `select first::text as "from", (first + 9)::text as middle,
+         least((first + interval '1 month')::date - 1, $1::date)::text as "to"
+       from (select (date_trunc('month', $1::date) - make_interval(months => back))::date as first
+         from generate_series(3, 0, -1) back) month order by first`,
+      [today],
+    )
+    const [first, second, third, current] = rows
+    // La segunda cuenta es más antigua que la primera.
+    const recent = await opened(own, third.middle)
+    const account = await opened(own, first.middle)
+    const spend = async (date: string, minor: bigint) =>
+      unwrap(await post(own, on(date, clpSingle('expense', account, minor)))).entryId
+    await spend(first.to, 100n)
+    await spend(second.from, 20n)
+    const mistaken = await spend(second.to, 3n)
+    unwrap(await post(own, on(current.from, clpSingle('income', recent, 5_000n))))
+    unwrap(await own.reverse({ idempotency: manual(), entryId: mistaken, reversedOn: current.from, reason: 'Error' }))
+
+    const all = (await read(subject, 24)).months
+    expect(all.map(({ from, to }) => ({ from, to }))).toEqual(rows.map(({ from, to }) => ({ from, to })))
+    expect(all.map(({ system }) => [system.income.minor, system.expense.minor])).toEqual([
+      ['0', '100'],
+      ['0', '23'],
+      ['0', '0'],
+      ['-5000', '-3'],
+    ])
+    expect(all.at(-1)).toEqual(unwrap(await own.overviewBasis()).month)
+    expect((await read(subject, 2)).months).toEqual(all.slice(-2))
+    expect((await read(subject, 1)).months).toEqual(all.slice(-1))
+  })
+
+  it('admite de 1 a 24 meses', async () => {
+    for (const request of [{}, { months: 0 }, { months: 25 }, { months: 1.5 }, { months: '3' }, { months: null }])
+      expect((await db.rpc(ANA).rpc('trend_basis', { request })).error?.message).toBe('invalid_input')
   })
 })
