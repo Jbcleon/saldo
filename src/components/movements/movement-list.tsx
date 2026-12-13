@@ -1,0 +1,84 @@
+import type { Movement } from '@/contracts'
+import { cn } from '../ui/cn'
+import { formatFullDay } from '../ui/format'
+import { Amount } from '../ui/money'
+import { QuoteNote } from '../ui/quote-note'
+import { MovementIcon } from './movement-icon'
+import { StatusMark } from './status'
+
+/** Agrupa por día conservando el orden en que llegan los movimientos. */
+export function byDay(items: Movement[]): [string, Movement[]][] {
+  const days = new Map<string, Movement[]>()
+  for (const item of items) {
+    const day = days.get(item.occurredOn)
+    if (day) day.push(item)
+    else days.set(item.occurredOn, [item])
+  }
+  return [...days]
+}
+
+function detail(movement: Movement) {
+  const counter = movement.counterAccountName
+  return [movement.category, movement.accountName, counter ? `con ${counter}` : null].filter(Boolean).join(', ')
+}
+
+export function MovementList({
+  items,
+  headingLevel = 2,
+  compact = false,
+}: {
+  items: Movement[]
+  headingLevel?: 2 | 3
+  compact?: boolean
+}) {
+  const Heading = `h${headingLevel}` as const
+  return (
+    <div className={cn('movement-list', compact && 'movement-list-compact')}>
+      {byDay(items).map(([date, movements]) => (
+        <div key={date}>
+          <Heading className="movement-date">{formatFullDay(date)}</Heading>
+          <ul className="divide-y divide-rule">
+            {movements.map((movement) => (
+              <li key={movement.id} className="movement-row">
+                <span aria-hidden="true" className="movement-symbol">
+                  <MovementIcon movement={movement} />
+                </span>
+                <div className="movement-text">
+                  <p className={cn('break-words font-medium', movement.status === 'reversed' && 'line-through')}>
+                    {movement.description}
+                  </p>
+                  <p className="movement-detail break-words text-ink-soft text-sm">{detail(movement)}</p>
+                  {movement.quotes.map((applied) => (
+                    <QuoteNote key={`${applied.quote.base}-${applied.quote.quote}`} applied={applied} />
+                  ))}
+                  {compact ? (
+                    <p className="movement-category text-ink-soft text-sm">{movement.category ?? 'Sin categoría'}</p>
+                  ) : null}
+                  <p className="mt-1 empty:hidden">
+                    <StatusMark status={movement.status} />
+                  </p>
+                </div>
+                {compact ? (
+                  <p className="movement-account text-ink-soft text-sm">
+                    {movement.accountName}
+                    {movement.counterAccountName ? (
+                      <span className="block text-xs">con {movement.counterAccountName}</span>
+                    ) : null}
+                  </p>
+                ) : null}
+                <Amount
+                  value={movement.amount}
+                  sign
+                  className={cn(
+                    'movement-amount font-semibold',
+                    movement.kind === 'income' || movement.kind === 'refund' ? 'text-brand' : 'text-ink',
+                  )}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  )
+}

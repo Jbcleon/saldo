@@ -1,0 +1,152 @@
+import type { LedgerReader } from '@/application/ports'
+import { type AccountSummary, fail, type MeasuredMoney, type Movement, money, ok, PRODUCT_CLASS } from '@/contracts'
+import { DEMO_ACCOUNTS, DEMO_MOVEMENTS, DEMO_TODAY, DEMO_USD_CLP, DEMO_USD_QUOTE, type DemoAccount } from './demo-data'
+
+const RESERVED = 1_500_000n
+const COMMITTED = 912_400n
+const LIQUID_KINDS = new Set(['checking', 'demand', 'cash', 'savings'])
+
+const known = (minor: bigint): MeasuredMoney => ({ state: 'known', value: money('CLP', minor) })
+
+// USD tiene 2 decimales y CLP ninguno. Los saldos de demostración dan conversiones exactas.
+const toBase = (account: DemoAccount, balance: bigint) =>
+  account.unit === 'USD' ? (balance * DEMO_USD_CLP) / 100n : balance
+
+function summary(account: DemoAccount): AccountSummary {
+  const { balance, unit } = account
+  const measured = (value: bigint, valueUnit: typeof unit): MeasuredMoney =>
+    account.outdated
+      ? { state: 'estimated', value: money(valueUnit, value), reasons: ['source_outdated'] }
+      : { state: 'known', value: money(valueUnit, value) }
+  const unknown: MeasuredMoney = { state: 'unknown', reasons: ['opening_unknown'] }
+  return {
+    id: account.id,
+    name: account.name,
+    institution: account.institution,
+    productKind: account.productKind,
+    unit,
+    balance: balance === null ? unknown : measured(balance, unit),
+    baseBalance:
+      balance === null
+        ? unknown
+        : unit === 'USD'
+          ? { state: 'estimated', value: money('CLP', toBase(account, balance)), reasons: ['reference_quote'] }
+          : measured(toBase(account, balance), 'CLP'),
+    baseQuote: balance !== null && unit === 'USD' ? DEMO_USD_QUOTE : null,
+    status: 'open',
+    lastPostedOn: account.lastPostedOn,
+  }
+}
+
+const sum = (values: bigint[]) => values.reduce((total, value) => total + value, 0n)
+
+function totals() {
+  const valued = DEMO_ACCOUNTS.flatMap((account) =>
+    account.balance === null ? [] : [{ account, base: toBase(account, account.balance) }],
+  )
+  const liquid = sum(valued.filter((v) => LIQUID_KINDS.has(v.account.productKind)).map((v) => v.base))
+  const netWorth = sum(valued.map((v) => (PRODUCT_CLASS[v.account.productKind] === 'liability' ? -v.base : v.base)))
+  return { liquid, netWorth }
+}
+
+function monthTotal(filter: (movement: Movement) => boolean) {
+  return sum(
+    DEMO_MOVEMENTS.filter(
+      (m) => m.occurredOn.startsWith(DEMO_TODAY.slice(0, 7)) && m.postedOn && m.status !== 'reversed' && filter(m),
+    ).map((m) => BigInt(m.amount.minor)),
+  )
+}
+
+const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+export type Scenario = 'normal' | 'vacio' | 'error' | 'lento'
+
+/** Sustituto de `LedgerReader` mientras no exista persistencia. Se reemplaza en `reader.ts`. */
+export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
+  const accounts = scenario === 'vacio' ? [] : DEMO_ACCOUNTS
+  const movements = scenario === 'vacio' ? [] : DEMO_MOVEMENTS
+  const answer = async <T>(value: T) => {
+    if (scenario === 'lento') await new Promise((resolve) => setTimeout(resolve, 2000))
+    return scenario === 'error' ? fail('unavailable') : ok(value)
+  }
+
+  return {
+    accounts: () => answer(accounts.map(summary)),
+    entry: async () => fail('not_found'),
+    // La demostración es de solo lectura: no hay saldos base sobre los que construir operaciones.
+    operationBasis: async () => fail('unavailable'),
+    recorded: async () => fail('unavailable'),
+    movements: (query) => {
+      const search = query.search ? fold(query.search) : null
+      const matches = movements.filter(
+        (m) =>
+          (!query.accountId || m.accountId === query.accountId) &&
+          (!query.status || m.status === query.status) &&
+          (!query.from || m.occurredOn >= query.from) &&
+          (!query.to || m.occurredOn <= query.to) &&
+          (!search || fold(`${m.description} ${m.category ?? ''}`).includes(search)),
+      )
+      const start = /^\d{1,6}$/.test(query.cursor ?? '') ? Number.parseInt(query.cursor as string, 10) : 0
+      const end = start + query.limit
+      return answer({ items: matches.slice(start, end), nextCursor: end < matches.length ? String(end) : null })
+    },
+    overview: () => {
+      const month = { from: `${DEMO_TODAY.slice(0, 7)}-01`, to: DEMO_TODAY }
+      const base = { generatedAt: `${DEMO_TODAY}T12:00:00Z`, today: DEMO_TODAY, baseUnit: 'CLP' as const }
+      if (scenario === 'vacio') {
+        const unknown: MeasuredMoney = { state: 'unknown', reasons: ['not_tracked'] }
+        return answer({
+          ...base,
+          liquid: unknown,
+          reserved: unknown,
+          committed: unknown,
+          free: unknown,
+          netWorth: unknown,
+          fxUnrealized: unknown,
+          ufUnrealized: unknown,
+          quotes: [],
+          month: {
+            ...month,
+            income: unknown,
+            expense: unknown,
+            fxRealized: unknown,
+            ufRealized: unknown,
+            ufRounding: unknown,
+          },
+          reviewCount: 0,
+        })
+      }
+      const { liquid, netWorth } = totals()
+      return answer({
+        ...base,
+        // El total incluye dólares valorizados con una cotización de referencia.
+        liquid: { state: 'estimated', value: money('CLP', liquid), reasons: ['reference_quote'] },
+        reserved: known(RESERVED),
+        committed: { state: 'estimated', value: money('CLP', COMMITTED), reasons: ['pending_review'] },
+        free: {
+          state: 'estimated',
+          value: money('CLP', liquid - RESERVED - COMMITTED),
+          reasons: ['pending_review', 'reference_quote'],
+        },
+        netWorth: {
+          state: 'estimated',
+          value: money('CLP', netWorth),
+          reasons: ['opening_unknown', 'source_outdated', 'reference_quote'],
+        },
+        fxUnrealized: { state: 'estimated', value: money('CLP', 37_500n), reasons: ['reference_quote'] },
+        // La demostración no tiene saldos en UF: el reajuste es un cero conocido, no un dato faltante.
+        ufUnrealized: known(0n),
+        quotes: [DEMO_USD_QUOTE],
+        month: {
+          ...month,
+          income: known(monthTotal((m) => m.kind === 'income')),
+          expense: known(-monthTotal((m) => m.kind === 'expense' || m.kind === 'refund')),
+          fxRealized: known(0n),
+          ufRealized: known(0n),
+          ufRounding: known(0n),
+        },
+        reviewCount: movements.filter((m) => m.status === 'needs_review').length,
+      })
+    },
+  }
+}
