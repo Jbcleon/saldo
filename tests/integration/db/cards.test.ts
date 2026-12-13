@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { readCards } from '@/application/cards'
 import { type AccountId, type EntryId, money, type RecordOperation } from '@/contracts'
 import {
+  asSession,
   clpSingle,
   createDatabase,
   DAY,
@@ -149,6 +150,29 @@ describe('estados de cuenta', () => {
     unwrap(await post(ledger, on('2026-01-28', back)))
     expect(await since()).toEqual({ quantityAtClosing: clp(-9_900n), payments: clp(4_000n) })
   })
+})
+
+it.each([
+  ['set_card_terms', 'creditLimit', terms],
+  ['record_statement', 'total', statement],
+  ['record_statement', 'minimum', statement],
+] as const)('%s admite una sola escritura de cada importe: %s', async (name, field, build) => {
+  const request = build()
+  const send = (text: string) =>
+    asSession(db.api, user(subject), () => db.api.query(`select public.${name}($1::jsonb)`, [text]))
+  const text = JSON.stringify(request)
+  const written = JSON.stringify(request[field as keyof typeof request])
+  for (const scale of ['0.0', '0.000']) {
+    const other = text.replace(
+      `"${field}":${written}`,
+      `"${field}":${written.replace('"scale":0', `"scale":${scale}`)}`,
+    )
+    expect(other).not.toBe(text)
+    await expect(send(other)).rejects.toThrow('invalid_input')
+  }
+  expect(await basis()).toMatchObject({ terms: null, statement: null })
+  await send(text)
+  await db.admin.query('select private.verify_ledger()')
 })
 
 describe('cuotas', () => {
