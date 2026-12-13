@@ -16,7 +16,7 @@ import {
 } from '@/contracts'
 import { attempt, Fault } from '../fault'
 import { aggregateOf, convert, minorOf, moneyOf } from '../money/money'
-import { assertOfficialQuote, quoteApplicability } from '../money/quotes'
+import { assertOfficialQuote, type QuoteApplicability, quoteApplicability } from '../money/quotes'
 import { addPosting, EMPTY, type Position } from './position'
 
 type Entry = {
@@ -81,7 +81,7 @@ export const balancesOf = (entries: Iterable<Entry>, bookUnit: UnitCode): Result
 export const resultOf = (
   { system, unmeasuredFx, unmeasuredUf }: Balances,
   bookUnit: UnitCode,
-): Result<Record<'income' | 'expense' | 'fxRealized' | 'ufRealized', MeasuredAggregateMoney>> =>
+): Result<Record<'income' | 'expense' | 'fxRealized' | 'ufRealized' | 'ufRounding', MeasuredAggregateMoney>> =>
   attempt(() => ({
     income: { state: 'known', value: aggregateOf(bookUnit, -system.income) },
     expense: { state: 'known', value: aggregateOf(bookUnit, system.expense + system.fees + system.interest) },
@@ -93,6 +93,8 @@ export const resultOf = (
       unmeasuredUf.length > 0
         ? unknown('opening_unknown')
         : { state: 'known', value: aggregateOf(bookUnit, -(system.uf_gain + system.uf_loss)) },
+    // No depende del costo del saldo: se conoce aunque la apertura sea desconocida.
+    ufRounding: { state: 'known', value: aggregateOf(bookUnit, -(system.rounding_gain + system.rounding_loss)) },
   }))
 
 const known = (value: Money): MeasuredMoney => ({ state: 'known', value })
@@ -134,7 +136,7 @@ export const valuate = (
     if (unit === bookUnit) return result(known(amount), known(moneyOf(bookUnit, 0n)))
     if (fx === null) return result(unknown('fx_missing'), unknown('fx_missing'))
     if (fx.quote !== bookUnit) throw new Fault('fx_mismatch', `${unit}/${fx.quote}`)
-    let applicability: 'current' | 'carried_forward'
+    let applicability: QuoteApplicability
     try {
       applicability = quoteApplicability(fx, on)
       assertOfficialQuote(fx, officialQuotes)
@@ -144,10 +146,10 @@ export const valuate = (
     }
     const value = convert(amount, fx)
     const unrealized = moneyOf(bookUnit, minorOf(value) - position.cost)
-    if (applicability === 'carried_forward')
+    if (applicability === 'reference')
       return result(
-        { state: 'estimated', value, reasons: ['source_outdated'] },
-        { state: 'estimated', value: unrealized, reasons: ['source_outdated'] },
+        { state: 'estimated', value, reasons: ['reference_quote'] },
+        { state: 'estimated', value: unrealized, reasons: ['reference_quote'] },
       )
     return result(known(value), known(unrealized))
   })

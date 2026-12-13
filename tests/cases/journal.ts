@@ -198,6 +198,39 @@ export const INVALID_DRAFTS: Record<string, { draft: JournalDraft; code: ErrorCo
       clp(system('fx_loss'), 500n),
     ]),
   },
+  'redondeo en un pago sin UF': {
+    code: 'fx_mismatch',
+    draft: draft('debt_payment', [
+      clp(account('bank'), -1_001n),
+      clp(account('card'), 1_000n),
+      clp(system('rounding_loss'), 1n),
+    ]),
+  },
+  'redondeo a favor registrado como pérdida': {
+    code: 'fx_mismatch',
+    draft: draft('debt_payment', [
+      clp(account('bank'), -1_000_000n),
+      foreign(account('mortgage'), 'CLF', 256_407n, '39000.55', 1_000_001n),
+      clp(system('rounding_loss'), -1n),
+    ]),
+  },
+  'redondeo fuera de un pago de deuda': {
+    code: 'invalid_input',
+    draft: draft('own_transfer', [
+      clp(account('bank'), -1_001n),
+      clp(account('savings'), 1_000n),
+      clp(system('rounding_loss'), 1n),
+    ]),
+  },
+  'reajuste de UF registrado como redondeo': {
+    code: 'fx_mismatch',
+    draft: draft('debt_payment', [
+      clp(account('bank'), -40_000n),
+      foreign(account('mortgage'), 'CLF', 10_000n, '40000', 40_000n),
+      carrying(account('mortgage'), 'CLF', -1_000n),
+      clp(system('rounding_loss'), 1_000n),
+    ]),
+  },
   'gasto dentro de un pago de deuda': {
     code: 'invalid_input',
     draft: draft('debt_payment', [clp(account('bank'), -1_000n), clp(system('expense'), 1_000n)]),

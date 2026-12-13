@@ -37,6 +37,12 @@ export const SYSTEM_ACCOUNTS = {
   /** Reajustes realizados de saldos en UF: tampoco son ordinarios y se informan aparte del cambio de moneda. */
   uf_gain: 'income',
   uf_loss: 'expense',
+  /**
+   * Ajuste de redondeo al pagar en pesos una deuda en UF. No es reajuste, interés ni comisión: solo existe porque los
+   * pesos pagados no tienen un equivalente exacto en UF con cuatro decimales.
+   */
+  rounding_gain: 'income',
+  rounding_loss: 'expense',
 } as const satisfies Record<string, AccountClass>
 export type SystemAccountRole = keyof typeof SYSTEM_ACCOUNTS
 export const SYSTEM_ACCOUNT_ROLES = Object.keys(SYSTEM_ACCOUNTS) as [SystemAccountRole, ...SystemAccountRole[]]
@@ -93,7 +99,7 @@ export const ENTRY_SYSTEM_ROLES = {
   expense: ['expense', 'fees', 'interest', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss'],
   income: ['income', 'fees', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss'],
   own_transfer: ['fees', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss'],
-  debt_payment: ['fees', 'interest', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss'],
+  debt_payment: ['fees', 'interest', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss', 'rounding_gain', 'rounding_loss'],
   refund: ['expense', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss'],
 } as const satisfies Record<Exclude<(typeof ENTRY_KINDS)[number], 'reversal'>, readonly SystemAccountRole[]>
 

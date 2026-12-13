@@ -1,4 +1,4 @@
-import { type CalendarDate, CalendarDateSchema, type FxQuote, FxQuoteSchema } from '@/contracts'
+import { type CalendarDate, CalendarDateSchema, type FxQuote, FxQuoteSchema, type UnitCode } from '@/contracts'
 import { Fault } from '../fault'
 
 /** La fuente declarada por el comando debe coincidir con una lectura oficial confiable del servidor. */
@@ -20,12 +20,36 @@ export function assertOfficialQuote(fx: FxQuote, trusted: readonly FxQuote[]) {
   }
 }
 
+/** `reference`: última publicación oficial anterior. Sirve para valorizar, pero se identifica como tal. */
+export type QuoteApplicability = 'current' | 'reference'
+
+/**
+ * Orden de preferencia entre cotizaciones del mismo par: la tasa efectiva documentada de la operación, la oficial, la
+ * efectiva sin documentar y la manual. La UF no tiene tasa efectiva: siempre vale la oficial.
+ */
+function rank({ base, source, reference }: FxQuote) {
+  if (source === 'official') return 1
+  if (source === 'manual') return 3
+  return reference !== null && base !== 'CLF' ? 0 : 2
+}
+
+/** Elige la cotización de un par. No invierte tasas ni decide entre dos de la misma preferencia. */
+export function preferredQuote(quotes: readonly FxQuote[], base: UnitCode, quote: UnitCode): FxQuote | undefined {
+  const [first, second] = quotes
+    .filter((fx) => fx.base === base && fx.quote === quote)
+    .sort((a, b) => rank(a) - rank(b))
+  if (first !== undefined && second !== undefined && rank(first) === rank(second)) {
+    throw new Fault('invalid_input', `duplicated_quote ${base}/${quote}`)
+  }
+  return first
+}
+
 /**
  * Política por fuente: operación/manual y UF SII exigen fecha exacta. BCCh admite arrastre solo en fines de semana,
  * desde la última publicación del viernes. Feriados u otras brechas necesitan calendario oficial y van a revisión.
  * `date` es fecha de vigencia del valor publicado, no fecha de descarga ni fecha de anuncio.
  */
-export function quoteApplicability(fx: FxQuote, on: CalendarDate): 'current' | 'carried_forward' {
+export function quoteApplicability(fx: FxQuote, on: CalendarDate): QuoteApplicability {
   if (!CalendarDateSchema.safeParse(on).success || !FxQuoteSchema.safeParse(fx).success)
     throw new Fault('invalid_input', 'quote')
   if (fx.date > on) throw new Fault('review_required', 'future_quote')
@@ -46,5 +70,5 @@ export function quoteApplicability(fx: FxQuote, on: CalendarDate): 'current' | '
   const applicable = new Date(`${on}T00:00:00Z`)
   const days = (applicable.getTime() - publication.getTime()) / 86400000
   if (publication.getUTCDay() !== 5 || days < 1 || days > 2) throw new Fault('review_required', 'publication_gap')
-  return 'carried_forward'
+  return 'reference'
 }

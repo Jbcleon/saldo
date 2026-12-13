@@ -23,8 +23,8 @@ import {
   RecordOperationSchema,
 } from '@/contracts'
 import { attempt, Fault } from '../fault'
-import { convert, minorOf, moneyOf } from '../money/money'
-import { assertOfficialQuote, quoteApplicability } from '../money/quotes'
+import { convert, isNearest, minorOf, moneyOf } from '../money/money'
+import { assertOfficialQuote, preferredQuote, quoteApplicability } from '../money/quotes'
 import { divideRounded } from '../money/rounding'
 import { movementOf } from './classification'
 import { type AccountState, accountStateOf, addPosting, assertPosition, carryingValue, EMPTY } from './position'
@@ -60,13 +60,6 @@ export type BuiltOperation = {
   readonly unmeasuredUf: readonly AccountId[]
 }
 
-/** Cotización única hacia la unidad de contabilización. No se invierten tasas ni se elige entre dos. */
-function findQuote(quotes: readonly FxQuote[], base: UnitCode, quote: UnitCode): FxQuote | undefined {
-  const [found, ...others] = quotes.filter((fx) => fx.base === base && fx.quote === quote)
-  if (others.length > 0) throw new Fault('invalid_input', `duplicated_quote ${base}/${quote}`)
-  return found
-}
-
 function requireQuote(
   quotes: readonly FxQuote[],
   base: UnitCode,
@@ -74,7 +67,7 @@ function requireQuote(
   on: string,
   official: readonly FxQuote[] = [],
 ): FxQuote {
-  const found = findQuote(quotes, base, quote)
+  const found = preferredQuote(quotes, base, quote)
   if (found === undefined) throw new Fault('review_required', `fx_missing ${base}/${quote}`)
   quoteApplicability(found, on)
   assertOfficialQuote(found, official)
@@ -191,6 +184,11 @@ class EntryBuilder {
     this.movements.push(this.nominal(role, minor))
   }
 
+  /** Redondeo de un pago en UF, en su propia cuenta para no confundirlo con el reajuste. */
+  rounding(minor: bigint) {
+    if (minor !== 0n) this.differences.push(this.nominal(minor > 0n ? 'rounding_loss' : 'rounding_gain', minor))
+  }
+
   /** Débito: pérdida. Crédito: ganancia. */
   difference(minor: bigint, uf = false) {
     if (minor !== 0n)
@@ -296,6 +294,12 @@ function recordTransfer(entry: EntryBuilder, operation: Transfer, bookUnit: Unit
     ((from.unit === 'CLF' && to.unit === bookUnit) || (to.unit === 'CLF' && from.unit === bookUnit)) &&
     sent !== received
   ) {
+    // Solo el pago en pesos de una deuda en UF se resuelve, y solo si los UF son los más cercanos a los pesos pagados.
+    // Cualquier otra diferencia puede ser un interés, una comisión o un pago incompleto.
+    if (type === 'debt_payment' && to.unit === 'CLF' && isNearest(amountIn, amountOut, entry.quoteFor('CLF'))) {
+      entry.rounding(sent - received)
+      return entry.build()
+    }
     throw new Fault('review_required', 'uf_settlement_difference')
   }
   entry.difference(sent - received)
