@@ -36,6 +36,11 @@ let beto: string
 let purchase: EntryId
 let retry: PostEntryRequest
 
+const CARD = {
+  ...{ name: 'Tarjeta', institution: null, productKind: 'credit_card' as const, unit: 'CLP' as const },
+  ...{ openedOn: '2026-01-01', fxQuotes: [] },
+}
+
 const everyMovement = {
   accountId: null,
   status: null,
@@ -47,6 +52,7 @@ const everyMovement = {
 } as const
 const snapshot = async (db: TestDatabase, subject: string) => ({
   accounts: unwrap(await db.ledger(user(subject)).accounts()),
+  cards: unwrap(await db.ledger(user(subject)).cards.basis({ accountId: null })),
   movements: unwrap(await db.ledger(user(subject)).movements(everyMovement)),
 })
 const relink = (owner: string, subject: string) =>
@@ -123,6 +129,18 @@ beforeAll(async () => {
   unwrap(await ledger.classify({ idempotency: manual(), entryId: purchase, splits }))
   unwrap(await ledger.reverse({ idempotency: manual(), entryId: purchase, reversedOn: '2026-02-01', reason: 'Error' }))
   unwrap(await ledger.enqueue({ operation: clpSingle('expense', bank as AccountId, 1n), reason: 'fx_missing' }))
+  const { accountId: visa } = unwrap(
+    await ledger.openAccount(
+      unwrap(buildOpening({ ...CARD, idempotency: manual(), openingBalance: money('CLP', 0n) }, 'CLP')),
+    ),
+  )
+  const bought = unwrap(await post(ledger, clpSingle('expense', visa, 90_000n))).entryId
+  const terms = { effectiveFrom: '2026-01-01', creditLimit: money('CLP', 800_000n), closingDay: 20, dueDay: null }
+  unwrap(await ledger.cards.setTerms({ idempotency: manual(), accountId: visa, ...terms }))
+  const statement = { closingOn: '2026-01-20', dueOn: '2026-02-05', total: money('CLP', 30_000n), minimum: null }
+  unwrap(await ledger.cards.recordStatement({ idempotency: manual(), accountId: visa, ...statement }))
+  const plan = { count: 3, interest: 'none' as const, firstClosingOn: '2026-01-20' }
+  unwrap(await ledger.cards.setInstallmentPlan({ idempotency: manual(), entryId: bought, ...plan }))
   const discarded = { operation: clpSingle('expense', bank, 3n), reason: 'fx_missing' }
   const { reviewId } = unwrap(await ledger.enqueue(discarded))
   unwrap(await ledger.resolve({ action: 'dismiss', reviewId, note: 'Duplicada' }))
@@ -222,6 +240,10 @@ describe('restauración', () => {
     ['la fecha de un cierre', 'public.accounts', where({ closed_on: '2026-02-01' }, { closed_on: '"2026-02-02"' })],
     ['un cierre omitido', 'public.accounts', where({ closed_on: '2026-02-01' }, { closed_on: 'null' })],
     ['un cierre sin comando', 'public.accounts', where(DECLARED, { closed_on: '"2026-02-01"' })],
+    ['un cupo', 'public.card_terms', (rows) => rows.replace('"credit_limit": 800000', '"credit_limit": 800001')],
+    ['un estado de cuenta', 'public.card_statements', (rows) => rows.replace('"total": 30000', '"total": 29999')],
+    ['el número de cuotas', 'public.installment_plans', (rows) => rows.replace('"count": 3', '"count": 4')],
+    ['un plan de cuotas omitido', 'public.installment_plans', () => '[]'],
     ['una operación en revisión', 'public.reviews', (rows) => rows.replace('"minor": "1"', '"minor": "2"')],
   ])('rechaza un respaldo coherente con %s alterada', async (_, table, change) => {
     const [head = '', ...contents] = backup.split('\n')

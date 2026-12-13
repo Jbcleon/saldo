@@ -20,10 +20,13 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
   authenticated: {
     'public.accounts': 'SELECT',
     'public.audit_events': 'SELECT',
+    'public.card_statements': 'SELECT',
+    'public.card_terms': 'SELECT',
     'public.categories': 'SELECT',
     'public.classification_splits': 'SELECT',
     'public.classifications': 'SELECT',
     'public.connections': 'SELECT',
+    'public.installment_plans': 'SELECT',
     'public.journal_entries': 'SELECT',
     'public.official_quotes': 'SELECT',
     'public.opening_declarations': 'SELECT',
@@ -39,10 +42,13 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
     // Solo la fecha de cierre, y el trigger impide cambiarla después.
     'public.accounts': 'SELECT, INSERT, UPDATE (closed_on)',
     'public.audit_events': 'SELECT, INSERT',
+    'public.card_statements': 'SELECT, INSERT',
+    'public.card_terms': 'SELECT, INSERT',
     'public.categories': 'SELECT, INSERT (name, owner_id, parent_id), UPDATE (archived_at, name)',
     'public.classification_splits': 'SELECT, INSERT',
     'public.classifications': 'SELECT, INSERT',
     'public.connections': 'SELECT',
+    'public.installment_plans': 'SELECT, INSERT',
     'public.journal_entries': 'SELECT, INSERT',
     'public.official_quotes': 'SELECT',
     'public.opening_declarations': 'SELECT, INSERT',
@@ -63,10 +69,13 @@ const COMMANDS = [
   'open_account',
   'post_journal_entry',
   'record_opening',
+  'record_statement',
   'recorded_entry',
   'rename_category',
   'resolve_review',
   'reverse_journal_entry',
+  'set_card_terms',
+  'set_installment_plan',
 ]
 
 /** Lecturas que necesitan ver claves o vínculos que la app no puede leer. Solo entregan lo del propietario. */
@@ -99,6 +108,7 @@ describe('matriz de permisos', () => {
   })
 
   const QUERIES = [
+    'card_basis',
     'get_account',
     'get_entry',
     'get_entry_detail',
@@ -110,6 +120,7 @@ describe('matriz de permisos', () => {
     'operation_basis',
     'overview_basis',
     'quote_basis',
+    'trend_basis',
   ]
   const READ_HELPERS = [
     'accounts_on',
@@ -124,13 +135,17 @@ describe('matriz de permisos', () => {
     'movement_of',
     'opening_known',
     'opening_recorded',
+    'optional_money',
     'period_totals',
+    'plans_of',
     'position_of',
     'quote_json',
+    'read_integer',
     'refunded_json',
     'refunded_of',
     'require_owner',
     'review_json',
+    'since_closing',
   ]
   it.each([
     ['anon', [], []],
