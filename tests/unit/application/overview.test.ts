@@ -97,6 +97,8 @@ describe('resumen', () => {
     expect(result).toMatchObject({
       liquid: known(1_095_000n),
       netWorth: known(-2_955_000n),
+      assets: known(1_095_000n),
+      liabilities: known(4_050_000n),
       fxUnrealized: known(5_000n),
       ufUnrealized: known(-100_000n),
       month: {
@@ -104,6 +106,7 @@ describe('resumen', () => {
         to: TODAY,
         income: known(800_000n),
         expense: known(125_000n),
+        result: known(675_000n),
         fxRealized: known(6_000n),
         ufRealized: known(-500n),
         ufRounding: known(-3n),
@@ -124,11 +127,11 @@ describe('resumen', () => {
   })
 
   it('sin cuentas, nada se informa como cero', () => {
-    const { liquid, netWorth, fxUnrealized, ufUnrealized, month } = view(basis([]))
-    const { income, expense, fxRealized, ufRealized, ufRounding } = month
+    const { liquid, netWorth, assets, liabilities, fxUnrealized, ufUnrealized, month } = view(basis([]))
+    const { result, income, expense, fxRealized, ufRealized, ufRounding } = month
     for (const value of [
-      ...[liquid, netWorth, fxUnrealized, ufUnrealized],
-      ...[income, expense, fxRealized, ufRealized, ufRounding],
+      ...[liquid, netWorth, assets, liabilities, fxUnrealized, ufUnrealized],
+      ...[result, income, expense, fxRealized, ufRealized, ufRounding],
     ]) {
       expect(value).toEqual(unknown('not_tracked'))
     }
@@ -138,6 +141,14 @@ describe('resumen', () => {
     const { liquid, netWorth } = view(basis([holding('card', -50_000n)]))
     expect(liquid).toEqual(unknown('not_tracked'))
     expect(netWorth).toEqual(known(-50_000n))
+  })
+
+  it('una deuda desconocida no ensucia los activos, y un sobregiro resta de ellos', () => {
+    const accounts = [holding('bank', -30_000n), holding('card', -1n, -1n, false)]
+    const { assets, liabilities, netWorth } = view(basis(accounts))
+    expect(assets).toEqual(known(-30_000n))
+    expect(liabilities).toEqual(unknown('opening_unknown'))
+    expect(netWorth).toEqual(estimated(-30_000n, 'opening_unknown'))
   })
 
   it('una apertura desconocida vuelve estimado el total y no inventa una diferencia de cambio', () => {
