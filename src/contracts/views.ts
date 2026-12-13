@@ -19,6 +19,8 @@ export const GAP_REASONS = [
   'source_outdated',
   /** Se usó la última publicación oficial anterior, como el dólar observado del viernes en un fin de semana. */
   'reference_quote',
+  /** Calculado con lo registrado; el emisor todavía no lo confirma. */
+  'issuer_unconfirmed',
   'not_tracked',
 ] as const
 export type GapReason = (typeof GAP_REASONS)[number]
