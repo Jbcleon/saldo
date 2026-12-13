@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
-import { THEME_COOKIE, type Theme } from './theme'
+import { useEffect, useState } from 'react'
+import { parseTheme, THEME_COOKIE, type Theme } from './theme'
+import { syncThemeColor } from './theme-color'
 
 const OPTIONS: { value: Theme; label: string }[] = [
   { value: 'light', label: 'Claro' },
@@ -11,6 +12,9 @@ const OPTIONS: { value: Theme; label: string }[] = [
 
 export function ThemeSwitch({ initial }: { initial: Theme }) {
   const [theme, setTheme] = useState(initial)
+  useEffect(() => {
+    setTheme(parseTheme(document.documentElement.dataset.theme ?? 'system'))
+  }, [])
 
   function choose(next: Theme) {
     setTheme(next)
@@ -18,6 +22,7 @@ export function ThemeSwitch({ initial }: { initial: Theme }) {
     else document.documentElement.dataset.theme = next
     // biome-ignore lint/suspicious/noDocumentCookie: Cookie Store API no está en todas las versiones de Safari.
     document.cookie = `${THEME_COOKIE}=${next}; Path=/; Max-Age=31536000; SameSite=Lax`
+    syncThemeColor(next)
   }
 
   return (

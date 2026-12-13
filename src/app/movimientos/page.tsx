@@ -41,6 +41,9 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
   const filtered = FILTERS.some((key) => key !== 'cursor' && query[key])
   const next = new URLSearchParams()
   for (const key of FILTERS) if (query[key]) next.set(key, query[key])
+  const latest = new URLSearchParams(next)
+  latest.delete('cursor')
+  const latestHref = latest.size ? `/movimientos?${latest}` : '/movimientos'
   if (page.value.nextCursor) next.set('cursor', page.value.nextCursor)
 
   return (
@@ -75,7 +78,7 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
 
       <nav aria-label="Páginas" className="flex flex-wrap gap-3 pt-6 empty:hidden">
         {query.cursor ? (
-          <Link href="/movimientos" className={buttonStyles()}>
+          <Link href={latestHref} className={buttonStyles()}>
             Volver a los más recientes
           </Link>
         ) : null}

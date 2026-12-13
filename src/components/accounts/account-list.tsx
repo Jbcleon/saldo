@@ -32,21 +32,25 @@ export function AccountRow({ account, groupedBy }: { account: AccountSummary; gr
   return (
     <li>
       <Link href={`/movimientos?accountId=${account.id}`} className="account-row">
-        <span aria-hidden="true" className="account-symbol">
-          {debt ? (
-            <CreditCard className="size-4" />
-          ) : account.productKind === 'cash' ? (
-            <Wallet className="size-4" />
-          ) : (
-            <Landmark className="size-4" />
-          )}
-        </span>
-        <span className="account-meta">
-          <span className="block break-words font-medium">{account.name}</span>
-          <span className="block text-ink-soft text-sm empty:hidden">{detail}</span>
-          {account.lastPostedOn ? (
-            <span className="block text-ink-soft text-sm">Último registro: {formatFullDay(account.lastPostedOn)}</span>
-          ) : null}
+        <span className="account-identity">
+          <span aria-hidden="true" className="account-symbol">
+            {debt ? (
+              <CreditCard className="size-4" />
+            ) : account.productKind === 'cash' ? (
+              <Wallet className="size-4" />
+            ) : (
+              <Landmark className="size-4" />
+            )}
+          </span>
+          <span className="account-meta">
+            <span className="block break-words font-medium">{account.name}</span>
+            <span className="block text-ink-soft text-sm empty:hidden">{detail}</span>
+            {account.lastPostedOn ? (
+              <span className="block text-ink-soft text-sm">
+                Último registro: {formatFullDay(account.lastPostedOn)}
+              </span>
+            ) : null}
+          </span>
         </span>
         <span className="ml-auto max-w-full text-right">
           {debt ? <span className="block text-ink-soft text-sm">Debes</span> : null}

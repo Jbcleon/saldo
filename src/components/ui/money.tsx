@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import type { MeasuredMoney, Money } from '@/contracts'
 import { cn } from './cn'
 import { formatMoney, GAP_LABEL } from './format'
@@ -6,9 +7,18 @@ import { formatMoney, GAP_LABEL } from './format'
 export const isKnownZero = (value: MeasuredMoney) => value.state === 'known' && value.value.minor === '0'
 
 export function Amount({ value, sign, className }: { value: Money; sign?: boolean; className?: string }) {
+  const formatted = formatMoney(value, { sign: sign ?? false })
+  // Un salto entre grupos no cambia el texto copiado ni la precisión del importe.
+  const groups = formatted.split(/(?<=\.)/)
   return (
-    <span translate="no" className={cn('whitespace-nowrap tabular-nums', className)}>
-      {formatMoney(value, { sign: sign ?? false })}
+    <span translate="no" className={cn('amount tabular-nums', className)}>
+      {groups.map((group, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: los grupos conservan su posición dentro del importe.
+        <Fragment key={index}>
+          {index > 0 ? <wbr /> : null}
+          {group}
+        </Fragment>
+      ))}
     </span>
   )
 }

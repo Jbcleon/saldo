@@ -119,7 +119,7 @@ test('el enlace para saltar al contenido es lo primero al usar teclado', async (
 
 test('cada ruta respeta el presupuesto de 200 KB de JavaScript comprimido', async ({ page, request }, info) => {
   test.skip(info.project.name !== 'mac', 'basta medir una vez')
-  for (const path of ['/', '/movimientos', '/cuentas', '/configuracion']) {
+  for (const path of ROUTES) {
     const scripts = new Set<string>()
     page.removeAllListeners('response')
     page.on('response', (r) => {

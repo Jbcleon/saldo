@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { MonthFlow } from '@/components/overview/month-flow'
 import { isKnownZero, Measured } from '@/components/ui/money'
 import { QuoteNote } from '@/components/ui/quote-note'
-import { type AppliedQuote, type MeasuredAggregateMoney, money, type Overview } from '@/contracts'
+import { AggregateMoneySchema, type AppliedQuote, type MeasuredAggregateMoney, money, type Overview } from '@/contracts'
 
 const known = (minor: bigint): MeasuredAggregateMoney => ({ state: 'known', value: money('CLP', minor) })
 const unknown: MeasuredAggregateMoney = { state: 'unknown', reasons: ['opening_unknown'] }
@@ -19,9 +19,17 @@ const month: Overview['month'] = {
 }
 
 const render = (element: Parameters<typeof renderToStaticMarkup>[0]) =>
-  renderToStaticMarkup(element).replace(/\s/g, ' ')
+  renderToStaticMarkup(element).replaceAll('<wbr/>', '').replace(/\s/g, ' ')
 
 describe('cobertura y resultados de los contratos financieros v2', () => {
+  it('permite saltos entre miles sin cambiar ningún dígito del agregado máximo', () => {
+    const value = AggregateMoneySchema.parse({ unit: 'CLP', scale: 0, minor: '9'.repeat(78) })
+    const html = renderToStaticMarkup(createElement(Measured, { value: { state: 'known', value } }))
+    expect(html).toContain('<wbr/>')
+    expect(html.replaceAll('<wbr/>', '')).toContain(`$${Array(26).fill('999').join('.')}`)
+    expect(html).not.toContain('whitespace-nowrap')
+  })
+
   it('conserva visibles los resultados desconocidos, incluidos UF y redondeo', () => {
     const html = render(
       createElement(MonthFlow, { month: { ...month, fxRealized: unknown, ufRealized: unknown, ufRounding: unknown } }),

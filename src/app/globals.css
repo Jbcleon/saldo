@@ -11,6 +11,7 @@
   h2,
   h3 {
     text-wrap: balance;
+    overflow-wrap: anywhere;
   }
   a,
   button,
@@ -52,6 +53,13 @@ button,
 summary {
   cursor: pointer;
 }
+a,
+button,
+input,
+select,
+summary {
+  scroll-margin-block: 24px calc(4em + 48px + env(safe-area-inset-bottom));
+}
 a:active,
 button:active {
   opacity: 0.8;
@@ -75,6 +83,7 @@ button:active {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  flex-wrap: wrap;
   padding: calc(env(safe-area-inset-top) + 20px) 20px 16px;
 }
 .sidebar {
@@ -87,7 +96,7 @@ button:active {
 .workspace-content {
   max-width: 1360px;
   margin-inline: auto;
-  padding: 8px 20px 112px;
+  padding: 8px 20px calc(4em + 48px + env(safe-area-inset-bottom));
 }
 .demo-banner {
   display: flex;
@@ -123,6 +132,7 @@ button:active {
 .section-heading {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 20px;
@@ -220,11 +230,12 @@ button:active {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   padding-block: 16px;
 }
 .movement-text {
-  min-width: 0;
+  min-width: min(100%, 12em);
   flex: 1;
 }
 .movement-symbol {
@@ -251,9 +262,16 @@ button:active {
   color: var(--brand);
   background: var(--tint);
 }
+.account-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: min(100%, 12em);
+}
 .account-row .account-meta {
   flex: 1;
-  min-width: 120px;
+  min-width: 0;
 }
 .portfolio-heading {
   padding: 24px 0 28px;
@@ -276,9 +294,15 @@ button:active {
   align-self: start;
 }
 .settings-row {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 24px;
   padding-bottom: 12px;
+}
+.settings-row > p {
+  flex: 1 1 18em;
 }
 .unavailable-content {
   max-width: 680px;
@@ -305,7 +329,7 @@ button:active {
 @media (min-width: 768px) {
   .app-shell {
     display: grid;
-    grid-template-columns: 88px minmax(0, 1fr);
+    grid-template-columns: max(88px, 5.5em) minmax(0, 1fr);
   }
   .mobile-header {
     display: none;
@@ -347,7 +371,7 @@ button:active {
   }
   .availability {
     display: grid;
-    grid-template-columns: 1.05fr 1fr;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
     gap: 28px;
     padding: 12px 0 32px;
   }
@@ -374,10 +398,6 @@ button:active {
     background: var(--paper);
     color: var(--ink-soft);
   }
-  .settings-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-  }
 }
 @media (min-width: 1100px) {
   .overview-columns {
@@ -395,14 +415,11 @@ button:active {
 }
 @media (min-width: 1280px) {
   .app-shell {
-    grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+    grid-template-columns: max(var(--sidebar-width), 14em) minmax(0, 1fr);
   }
   .sidebar {
     gap: 28px;
     padding: 36px 16px 24px;
-  }
-  .sidebar-label {
-    white-space: nowrap;
   }
   .sidebar-brand {
     text-align: left;
@@ -652,5 +669,58 @@ button:active {
   .overview-aside {
     border-left: 0;
     padding-left: 0;
+  }
+}
+
+/* El texto crece sin comprimir las cifras ni ocultar destinos. */
+.amount {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.availability > *,
+dd,
+fieldset {
+  min-width: 0;
+  max-width: 100%;
+}
+.available-breakdown dl > div {
+  flex-wrap: wrap;
+}
+.available-breakdown dt,
+.available-breakdown dd {
+  flex: 1 1 8em;
+  min-width: 0;
+}
+.movement-row > .amount {
+  margin-inline-start: auto;
+  text-align: right;
+}
+.overview-aside dl > div {
+  flex-wrap: wrap;
+}
+.nav-label {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.sidebar-nav-link,
+.tab-link {
+  min-width: 0;
+}
+.tab-link {
+  padding-inline: 4px;
+  text-align: center;
+}
+@media (min-width: 1100px) {
+  .movement-list-compact .movement-text {
+    min-width: 0;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1279px) {
+  .sidebar-nav-link {
+    padding-inline: 0;
   }
 }

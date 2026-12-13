@@ -4,7 +4,8 @@ import type { Metadata, Viewport } from 'next'
 import { cookies } from 'next/headers'
 import type { ReactNode } from 'react'
 import { Shell } from '@/components/shell/shell'
-import { parseTheme, THEME_COOKIE } from '@/components/shell/theme'
+import { parseTheme, THEME_COOKIE, themeColors } from '@/components/shell/theme'
+import { ThemeColor } from '@/components/shell/theme-color'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -15,8 +16,6 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 }
 
-const PAPER = { light: '#ffffff', dark: '#151a17' }
-
 const readTheme = async () => parseTheme((await cookies()).get(THEME_COOKIE)?.value)
 
 /** La barra del sistema acompaña al tema elegido, o al del dispositivo en "Automático". */
@@ -24,13 +23,7 @@ export async function generateViewport(): Promise<Viewport> {
   const theme = await readTheme()
   return {
     viewportFit: 'cover',
-    themeColor:
-      theme === 'system'
-        ? [
-            { media: '(prefers-color-scheme: light)', color: PAPER.light },
-            { media: '(prefers-color-scheme: dark)', color: PAPER.dark },
-          ]
-        : PAPER[theme],
+    themeColor: themeColors(theme),
   }
 }
 
@@ -40,6 +33,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="es-CL" className={GeistSans.variable} data-theme={theme === 'system' ? undefined : theme}>
       <body className="font-sans antialiased">
+        <ThemeColor />
         <Shell
           banner={
             <p className="demo-banner">

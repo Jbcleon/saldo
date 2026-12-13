@@ -47,7 +47,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
     <>
       <PageHeader title="Cuentas y patrimonio" lead="Cada cuenta, en su moneda. Todo, en perspectiva.">
         {accounts.value.length > 0 ? (
-          <nav aria-label="Agrupar cuentas" className="inline-flex gap-1 rounded-lg bg-paper p-1">
+          <nav aria-label="Agrupar cuentas" className="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-paper p-1">
             {(
               [
                 ['institucion', 'Por institución'],

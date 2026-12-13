@@ -18,13 +18,15 @@ export function SidebarNav() {
                 href={href}
                 aria-current={current ? 'page' : undefined}
                 className={cn(
-                  'flex min-h-11 flex-col items-center justify-center gap-1 rounded-md px-1 py-2 text-center text-xs leading-tight hover:bg-tint xl:flex-row xl:justify-start xl:gap-2.5 xl:px-2.5 xl:text-left xl:text-sm',
+                  'sidebar-nav-link flex min-h-11 flex-col items-center justify-center gap-1 rounded-md px-1 py-2 text-center text-xs leading-tight hover:bg-tint xl:flex-row xl:justify-start xl:gap-2.5 xl:px-2.5 xl:text-left xl:text-sm',
                   current ? 'bg-tint font-medium text-brand' : 'text-ink-soft',
                 )}
               >
                 <Icon aria-hidden="true" className="size-5 shrink-0" />
-                {short ? <span className="xl:hidden">{short}</span> : null}
-                <span className={short ? 'sidebar-label hidden xl:inline' : 'sidebar-label'}>{label}</span>
+                {short ? <span className="nav-label xl:hidden">{short}</span> : null}
+                <span className={short ? 'nav-label sidebar-label hidden xl:inline' : 'nav-label sidebar-label'}>
+                  {label}
+                </span>
               </Link>
             </li>
           )
@@ -39,7 +41,7 @@ export function TabBar() {
   return (
     <nav
       aria-label="Principal"
-      className="fixed inset-x-0 bottom-0 z-10 border-rule border-t bg-surface pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:hidden"
+      className="tab-bar fixed inset-x-0 bottom-0 z-10 border-rule border-t bg-surface pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:hidden"
     >
       <ul className="grid grid-cols-5">
         {TAB_ITEMS.map(({ href, label, icon: Icon }) => {
@@ -50,14 +52,14 @@ export function TabBar() {
                 href={href}
                 aria-current={current ? 'page' : undefined}
                 className={cn(
-                  'flex min-h-14 flex-col items-center justify-center gap-1 text-xs',
+                  'tab-link flex min-h-14 flex-col items-center justify-center gap-1 text-xs',
                   current ? 'font-semibold text-brand' : 'text-ink-soft',
                 )}
               >
                 <span className={cn('rounded-md px-3 py-0.5', current && 'bg-tint')}>
                   <Icon aria-hidden="true" className="size-5" />
                 </span>
-                {label}
+                <span className="nav-label">{label}</span>
               </Link>
             </li>
           )
