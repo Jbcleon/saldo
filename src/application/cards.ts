@@ -1,5 +1,8 @@
 import {
   type AccountId,
+  type AnswerClosingPaymentRequest,
+  AnswerClosingPaymentRequestSchema,
+  type AnsweredClosingPayment,
   type CardSummary,
   fail,
   type IdempotencyKey,
@@ -66,6 +69,15 @@ export async function setInstallmentPlan(
 ): Promise<Result<SavedInstallmentPlan>> {
   const parsed = SetInstallmentPlanRequestSchema.safeParse(command)
   return parsed.success ? cards.setInstallmentPlan(parsed.data) : fail('invalid_input')
+}
+
+/** Indica si el estado de cuenta ya incluía un pago hecho el día del cierre. */
+export async function answerClosingPayment(
+  command: AnswerClosingPaymentRequest,
+  { cards }: Store<'answerClosingPayment'>,
+): Promise<Result<AnsweredClosingPayment>> {
+  const parsed = AnswerClosingPaymentRequestSchema.safeParse(command)
+  return parsed.success ? cards.answerClosingPayment(parsed.data) : fail('invalid_input')
 }
 
 const installmentsKey = (key: IdempotencyKey) => derivedKey(key, 'cuotas')

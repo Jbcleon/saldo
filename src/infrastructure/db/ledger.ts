@@ -164,6 +164,7 @@ export function createLedger(client: RpcClient): Ledger {
       setTerms: (request) => call('set_card_terms', request),
       recordStatement: (request) => call('record_statement', request),
       setInstallmentPlan: (request) => call('set_installment_plan', request),
+      answerClosingPayment: (request) => call('answer_closing_payment', request),
     },
     planning: {
       basis: () => call('planning_basis', {}),
