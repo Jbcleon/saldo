@@ -28,3 +28,5 @@ export const confirmReview: Action = async (_, form) => run(handlers.confirmRevi
 export const setCardTerms: Action = async (_, form) => run(handlers.setCardTerms, form)
 export const recordStatement: Action = async (_, form) => run(handlers.recordStatement, form)
 export const setInstallmentPlan: Action = async (_, form) => run(handlers.setInstallmentPlan, form)
+export const saveGoal: Action = async (_, form) => run(handlers.saveGoal, form)
+export const setReserve: Action = async (_, form) => run(handlers.setReserve, form)

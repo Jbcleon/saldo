@@ -12,6 +12,7 @@ import {
 } from '@/application/cards'
 import { classifyEntry as classifyEntryCase } from '@/application/classify-entry'
 import { entryOptions, reverseEntry as reverseEntryCase } from '@/application/entries'
+import { saveGoal as saveGoalCase, setReserve as setReserveCase } from '@/application/planning'
 import type { SaldoSession } from '@/application/ports'
 import { withEffectiveRate } from '@/application/quotes'
 import {
@@ -41,12 +42,15 @@ import {
   ReverseEntryRequestSchema,
   reviewReasonOf,
   type SaldoError,
+  SaveGoalRequestSchema,
   SetCardTermsRequestSchema,
   SetInstallmentPlanRequestSchema,
+  SetReserveRequestSchema,
   UNIT_CODES,
   type UnitCode,
 } from '@/contracts'
 import { firstClosing } from '@/domain/credit'
+import { planningOf } from '../_data/planning'
 import { parseAmount, parseRate } from './parse'
 
 /** Error de un campo, detectado antes de llamar a la sesión. */
@@ -506,5 +510,54 @@ export const setInstallmentPlan: Handler = async (app, form) => {
   return outcome(await setInstallmentPlanCase(command, { cards: app.cards }), () => ({
     status: 'done',
     message: 'Cuotas guardadas.',
+  }))
+}
+
+const NO_PLANNING: FormState = { status: 'error', message: 'La planificación todavía no está disponible.' }
+
+/** `cubre` llega como `recurrence:<id>` o `debt:<id>`. */
+function coversOf(value: string) {
+  if (!value) return null
+  const [kind, id] = value.split(':')
+  return kind === 'recurrence' ? { kind, recurrenceId: id } : { kind, accountId: id }
+}
+
+export const saveGoal: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const unit = UNIT_CODES.find((code) => code === text(form, 'unit')) ?? 'CLP'
+  const archived = text(form, 'archived') === 'true'
+  const command = parsed(SaveGoalRequestSchema, {
+    idempotency: keyOf(form),
+    goalId: text(form, 'goalId') || null,
+    name: required(form, 'name', 'el nombre'),
+    target: text(form, 'target') ? amount(form, 'target', unit, 'el objetivo') : null,
+    targetOn: text(form, 'targetOn') || null,
+    covers: coversOf(text(form, 'covers')),
+    archived,
+  })
+  return outcome(await saveGoalCase(command, { planning }), () => ({
+    status: 'done',
+    message: archived ? 'Meta archivada.' : 'Meta guardada.',
+  }))
+}
+
+export const setReserve: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const pick = await accountUnits(app)
+  if (!pick) return NO_READ
+  const account = pick(form, 'accountId')
+  const total = parseAmount(required(form, 'amount', 'el total apartado'), account.unit)
+  if (!total || total.minor.startsWith('-')) throw new Invalid('Escribe el total apartado, o 0 para liberarlo.')
+  const command = parsed(SetReserveRequestSchema, {
+    idempotency: keyOf(form),
+    goalId: text(form, 'goalId'),
+    accountId: account.id,
+    amount: total,
+  })
+  return outcome(await setReserveCase(command, { planning }), () => ({
+    status: 'done',
+    message: total.minor === '0' ? 'Dinero liberado.' : 'Reserva guardada. El dinero sigue en tu cuenta.',
   }))
 }

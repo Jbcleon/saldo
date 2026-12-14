@@ -1,0 +1,235 @@
+import { randomUUID } from 'node:crypto'
+import { ActionForm } from '@/components/forms/action-form'
+import { AmountField, Field, Select } from '@/components/forms/fields'
+import { Bar, barsOf } from '@/components/planning/bars'
+import { Detail } from '@/components/ui/detail'
+import { formatFullDay } from '@/components/ui/format'
+import { Amount, Measured } from '@/components/ui/money'
+import { Section } from '@/components/ui/page-header'
+import { type AccountSummary, type Goal, type GoalProgress, UNIT_CODES } from '@/contracts'
+import * as actions from '../_forms/actions'
+
+export type Covered = { value: string; label: string }
+
+export type GoalsProps = {
+  goals: readonly Goal[]
+  progress: readonly GoalProgress[]
+  accounts: readonly AccountSummary[]
+  /** Obligaciones que una meta puede cubrir. */
+  obligations: readonly Covered[]
+}
+
+/** Una reserva solo puede salir de dinero disponible o invertido, en una cuenta abierta. */
+const canReserve = ({ status, productKind }: AccountSummary) =>
+  status === 'open' && ['checking', 'demand', 'cash', 'savings', 'investment'].includes(productKind)
+
+const coversValue = ({ covers }: Goal) =>
+  covers === null ? '' : covers.kind === 'recurrence' ? `recurrence:${covers.recurrenceId}` : `debt:${covers.accountId}`
+
+/** Los importes se editan como se escriben: sin símbolo y con la coma de es-CL. */
+function written(money: Goal['target']) {
+  if (!money) return ''
+  const digits = money.minor.padStart(money.scale + 1, '0')
+  return money.scale === 0 ? digits : `${digits.slice(0, -money.scale)},${digits.slice(-money.scale)}`
+}
+
+function GoalForm({ goal, obligations }: { goal?: Goal; obligations: readonly Covered[] }) {
+  return (
+    <ActionForm
+      action={actions.saveGoal}
+      submitLabel={goal ? 'Guardar cambios' : 'Crear meta'}
+      reference={randomUUID()}
+    >
+      {goal ? <input type="hidden" name="goalId" value={goal.id} /> : null}
+      <Field label="Nombre" name="name" required defaultValue={goal?.name} />
+      <AmountField label="Objetivo (opcional)" name="target" defaultValue={written(goal?.target ?? null)} />
+      <Select label="Moneda" name="unit" defaultValue={goal?.target?.unit ?? 'CLP'}>
+        {UNIT_CODES.map((unit) => (
+          <option key={unit} value={unit}>
+            {unit}
+          </option>
+        ))}
+      </Select>
+      <Field label="Fecha (opcional)" name="targetOn" type="date" defaultValue={goal?.targetOn ?? ''} />
+      {obligations.length > 0 ? (
+        <Select
+          label="Para pagar (opcional)"
+          name="covers"
+          hint="Así ese pago no se descuenta dos veces de lo libre."
+          defaultValue={goal ? coversValue(goal) : ''}
+        >
+          <option value="">Nada en particular</option>
+          {obligations.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label}
+            </option>
+          ))}
+        </Select>
+      ) : null}
+    </ActionForm>
+  )
+}
+
+/** Archivar o reactivar reenvía los datos vigentes: el contrato reemplaza la meta completa. */
+function ArchiveForm({ goal }: { goal: Goal }) {
+  return (
+    <ActionForm
+      action={actions.saveGoal}
+      submitLabel={goal.archived ? 'Reactivar' : 'Archivar'}
+      variant="secondary"
+      reference={randomUUID()}
+    >
+      <input type="hidden" name="goalId" value={goal.id} />
+      <input type="hidden" name="name" value={goal.name} />
+      <input type="hidden" name="target" value={written(goal.target)} />
+      <input type="hidden" name="unit" value={goal.target?.unit ?? 'CLP'} />
+      <input type="hidden" name="targetOn" value={goal.targetOn ?? ''} />
+      <input type="hidden" name="covers" value={coversValue(goal)} />
+      <input type="hidden" name="archived" value={String(!goal.archived)} />
+    </ActionForm>
+  )
+}
+
+function GoalCard({
+  goal,
+  progress,
+  accounts,
+  obligations,
+}: {
+  goal: Goal
+  progress: GoalProgress | undefined
+} & Pick<GoalsProps, 'accounts' | 'obligations'>) {
+  const names = new Map(accounts.map(({ id, name }) => [id, name]))
+  const reservable = accounts.filter(canReserve)
+  const target = progress?.target ? ({ state: 'known', value: progress.target } as const) : null
+  const width = progress && target ? (barsOf([target, progress.reserved])[1] ?? null) : null
+  return (
+    <li className="py-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 className="min-w-0 break-words font-medium">{goal.name}</h3>
+        {progress ? (
+          <span className="flex flex-wrap items-baseline justify-end gap-x-1.5">
+            <Measured value={progress.reserved} className="font-semibold" />
+            {progress.target ? (
+              <span className="text-ink-soft text-sm">
+                de <Amount value={progress.target} />
+              </span>
+            ) : null}
+          </span>
+        ) : null}
+      </div>
+      <div className="mt-2">
+        <Bar width={width === null ? null : Math.min(width, 100)} />
+      </div>
+      <Detail label="Ver detalle">
+        <dl className="space-y-2">
+          {progress?.remaining ? (
+            <div className="flex justify-between gap-4">
+              <dt>Falta</dt>
+              <dd>
+                <Measured value={progress.remaining} />
+              </dd>
+            </div>
+          ) : null}
+          {progress?.monthly ? (
+            <div className="flex justify-between gap-4">
+              <dt>Aporte mensual para llegar</dt>
+              <dd>
+                <Measured value={progress.monthly} />
+              </dd>
+            </div>
+          ) : null}
+          {goal.targetOn ? (
+            <div className="flex justify-between gap-4">
+              <dt>Fecha</dt>
+              <dd>{formatFullDay(goal.targetOn)}</dd>
+            </div>
+          ) : null}
+          {goal.reserves.map((reserve) => (
+            <div key={reserve.accountId} className="flex justify-between gap-4">
+              <dt className="min-w-0 break-words">Apartado en {names.get(reserve.accountId) ?? 'una cuenta'}</dt>
+              <dd>
+                <Amount value={reserve.amount} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </Detail>
+      {reservable.length > 0 ? (
+        <details className="filter-disclosure">
+          <summary>Apartar o liberar</summary>
+          <ActionForm action={actions.setReserve} submitLabel="Guardar reserva" reference={randomUUID()}>
+            <input type="hidden" name="goalId" value={goal.id} />
+            <Select label="Cuenta" name="accountId" required>
+              {reservable.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.name} ({account.unit})
+                </option>
+              ))}
+            </Select>
+            <AmountField
+              label="Total apartado en esa cuenta"
+              name="amount"
+              required
+              hint="Es el total, no un aporte. Con 0 lo liberas. No mueve tu dinero."
+            />
+          </ActionForm>
+        </details>
+      ) : null}
+      <details className="filter-disclosure">
+        <summary>Editar o archivar</summary>
+        <GoalForm goal={goal} obligations={obligations} />
+        {goal.reserves.length === 0 ? (
+          <ArchiveForm goal={goal} />
+        ) : (
+          <p className="field-hint">Para archivarla, primero libera sus reservas.</p>
+        )}
+      </details>
+    </li>
+  )
+}
+
+export function Goals({ goals, progress, accounts, obligations }: GoalsProps) {
+  const active = goals.filter((goal) => !goal.archived)
+  const archived = goals.filter((goal) => goal.archived)
+  return (
+    <>
+      <Section title="Tus metas">
+        {active.length === 0 ? (
+          <p className="text-ink-soft text-sm">
+            Crea una meta para apartar dinero. Lo apartado sigue en tus cuentas y deja de contar como libre.
+          </p>
+        ) : (
+          <ul className="divide-y divide-rule">
+            {active.map((goal) => (
+              <GoalCard
+                key={goal.id}
+                goal={goal}
+                progress={progress.find((item) => item.goalId === goal.id)}
+                accounts={accounts}
+                obligations={obligations}
+              />
+            ))}
+          </ul>
+        )}
+        <details className="filter-disclosure">
+          <summary>Nueva meta</summary>
+          <GoalForm obligations={obligations} />
+        </details>
+      </Section>
+      {archived.length > 0 ? (
+        <details className="filter-disclosure">
+          <summary>Archivadas ({archived.length})</summary>
+          <ul className="divide-y divide-rule">
+            {archived.map((goal) => (
+              <li key={goal.id} className="flex flex-wrap items-center justify-between gap-4 py-3">
+                <span className="min-w-0 break-words">{goal.name}</span>
+                <ArchiveForm goal={goal} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </>
+  )
+}

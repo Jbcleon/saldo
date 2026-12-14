@@ -1,14 +1,13 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
 import { CommitmentGaps, CommitmentList, CommitmentMonths, CommitmentTotals } from '@/components/planning/commitments'
 import { Trend } from '@/components/planning/trend'
-import { cn } from '@/components/ui/cn'
 import { formatFullDay } from '@/components/ui/format'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
 import { Unavailable } from '@/components/ui/unavailable'
 import { HORIZONS } from '@/contracts'
 import { first, getCommitments, getReader, type SearchParams } from '../_data/reader'
+import { HorizonNav } from '../horizon-nav'
 
 export const metadata: Metadata = { title: 'Planificación' }
 
@@ -28,21 +27,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
   return (
     <>
       <PageHeader title="Planificación" lead="Lo que ya debes y cuándo vence. No proyecta compras ni ingresos.">
-        <nav aria-label="Horizonte" className="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-paper p-1">
-          {HORIZONS.map((value) => (
-            <Link
-              key={value}
-              href={`/planificacion?meses=${value}`}
-              aria-current={value === horizon ? 'true' : undefined}
-              className={cn(
-                'flex min-h-11 items-center rounded-md px-4 text-sm',
-                value === horizon ? 'bg-surface font-medium text-brand' : 'hover:bg-tint',
-              )}
-            >
-              {value === 1 ? '1 mes' : `${value} meses`}
-            </Link>
-          ))}
-        </nav>
+        <HorizonNav path="/planificacion" horizon={horizon} />
       </PageHeader>
 
       {commitments.ok ? (
