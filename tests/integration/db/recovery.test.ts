@@ -150,9 +150,13 @@ async function schedule(ledger: ReturnType<TestDatabase['ledger']>, bank: Accoun
   unwrap(await planning.setReserve({ ...key(), goalId, accountId: bank, amount: money('CLP', 4_000n) }))
   const old = { name: 'Pasada', covers: { kind: 'debt' as const, accountId: visa }, ...goal }
   const past = unwrap(await planning.saveGoal({ ...key(), goalId: null, ...old })).goalId
-  unwrap(await planning.setReserve({ ...key(), goalId: past, accountId: bank, amount: money('CLP', 1_500n) }))
-  for (const status of ['completed', 'active', 'cancelled'] as const)
+  const setAside = async (minor: bigint) =>
+    unwrap(await planning.setReserve({ ...key(), goalId: past, accountId: bank, amount: money('CLP', minor) }))
+  await setAside(1_500n)
+  for (const status of ['completed', 'active', 'cancelled'] as const) {
     unwrap(await planning.setGoalStatus({ ...key(), goalId: past, status }))
+    if (status === 'active') await setAside(0n)
+  }
   const accountId = await openAccount(ledger, 'consumer_loan', 'CLP')
   const breakdown = {
     principal: money('CLP', 900n),
@@ -261,6 +265,8 @@ describe('restauración', () => {
     if (hits !== 1 || result === rows) throw new Error('la alteración no encontró su fila')
     return result
   }
+  const moved = (from: number, to: number) => (rows: string) =>
+    rows.replace(`"status_version": ${from}`, `"status_version": ${to}`)
   const DEBT = { product_kind: '"mortgage"', class: '"liability"' }
   const DECLARED = { name: 'Con apertura' }
   it.each<[string, string, (rows: string) => string]>([
@@ -365,11 +371,9 @@ describe('restauración', () => {
       'public.goal_reserves',
       (rows) => JSON.stringify(JSON.parse(rows).filter(({ amount }: { amount: number }) => amount > 0)),
     ],
-    [
-      'el momento de una reserva',
-      'public.goal_reserves',
-      (rows) => rows.replace('"status_version": 0', '"status_version": 1'),
-    ],
+    ['el estado de meta de una reserva', 'public.goal_reserves', moved(0, 1)],
+    ['el cierre de una liberación', 'public.goal_reserves', moved(1, 0)],
+    ['el orden de reservas y cierres', 'public.goal_reserves', moved(2, 0)],
     ['una reserva', 'public.goal_reserves', (rows) => rows.replace('"amount": 4000', '"amount": 3999')],
     ['una reserva omitida', 'public.goal_reserves', () => '[]'],
     [
