@@ -233,13 +233,19 @@ begin
       select saved.command_id, case when closing.command_id is null then 'set_reserve' else 'set_goal_status' end,
         case when closing.command_id is null then private.reserve_content(saved) else private.goal_status_content(closing) end,
         jsonb_build_object('goalId', saved.goal_id),
-        account.product_kind in ('checking', 'demand', 'cash', 'savings', 'investment') and (
-          closing.command_id is null
-          or saved.amount = 0 and closing.status <> 'active' and closing.goal_id = saved.goal_id),
-        saved.version = row_number() over (partition by saved.goal_id, saved.account_id order by saved.version)
+        account.product_kind in ('checking', 'demand', 'cash', 'savings', 'investment') and case
+          when closing.command_id is null then saved.status_version = 0 or exists (
+            select from public.goal_statuses opened
+            where (opened.goal_id, opened.version, opened.status) = (saved.goal_id, saved.status_version, 'active'))
+          else saved.amount = 0 and closing.status <> 'active'
+            and (closing.goal_id, closing.version) = (saved.goal_id, saved.status_version)
+        end,
+        saved.version = row_number() over history
+          and saved.status_version >= lag(saved.status_version, 1, 0) over history
       from public.goal_reserves saved
       join public.accounts account on account.id = saved.account_id
       left join public.goal_statuses closing on closing.command_id = saved.command_id
+      window history as (partition by saved.goal_id, saved.account_id order by saved.version)
       union all
       select saved.command_id, 'set_loan_schedule', private.loan_schedule_json(saved),
         jsonb_build_object('accountId', saved.account_id),
@@ -298,7 +304,7 @@ begin
     where closing.status <> 'active' and exists (
       select from (
         select distinct on (reserve.account_id) reserve.amount from public.goal_reserves reserve
-        where reserve.goal_id = closing.goal_id and reserve.recorded_at <= closing.recorded_at
+        where reserve.goal_id = closing.goal_id and reserve.status_version <= closing.version
         order by reserve.account_id, reserve.version desc
       ) left_over
       where left_over.amount > 0)

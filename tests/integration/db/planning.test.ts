@@ -451,6 +451,25 @@ describe('metas y reservas', () => {
       expect(await raw('set_goal_status', { idempotency: manual(), goalId: trip, status })).toBe('invalid_input')
   })
 
+  it('cerrar una meta mientras cambia su reserva nunca deja una historia contradictoria', async () => {
+    await record(clpSingle('income', bank, 1_000n))
+    const ledgers = await Promise.all([1, 2].map(async () => db.ledger(user(subject), await db.connect())))
+    const [first, second] = ledgers as [typeof ledger, typeof ledger]
+    for (let i = 0; i < 20; i++) {
+      const goalId = await newGoal(`Meta ${i}`)
+      unwrap(await reserve(goalId, 500n))
+      const amount = clp(i % 2 === 0 ? 0n : 600n)
+      const [changed, closed] = await Promise.all([
+        first.planning.setReserve({ idempotency: manual(), goalId, accountId: bank, amount }),
+        second.planning.setGoalStatus({ idempotency: manual(), goalId, status: 'cancelled' }),
+      ])
+      unwrap(closed)
+      if (!changed.ok) expect(changed).toEqual(code('invalid_input'))
+      await db.admin.query('select private.verify_ledger()')
+    }
+    expect((await planning()).goals.flatMap(({ reserves }) => reserves)).toEqual([])
+  })
+
   it('una reserva es el total apartado, no un aporte, y no mueve dinero', async () => {
     await record(clpSingle('income', bank, 1_000n))
     const before = await written()

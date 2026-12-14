@@ -56,14 +56,16 @@ create index goal_statuses_owner on public.goal_statuses (owner_id);
 -- Total apartado de una cuenta para una meta. Rige la última versión; cero lo libera. Completar o cancelar una meta libera
 -- todas sus cuentas con un solo comando.
 create table public.goal_reserves (
-  command_id  uuid not null,
-  owner_id    uuid not null references public.owners,
-  goal_id     uuid not null,
-  account_id  uuid not null,
-  unit        text not null,
-  version     integer not null check (version > 0),
-  amount      bigint not null check (amount >= 0),
-  recorded_at timestamptz not null default clock_timestamp(),
+  command_id     uuid not null,
+  owner_id       uuid not null references public.owners,
+  goal_id        uuid not null,
+  account_id     uuid not null,
+  unit           text not null,
+  version        integer not null check (version > 0),
+  amount         bigint not null check (amount >= 0),
+  -- Versión del estado de la meta que regía: ordena reservas y cierres sin depender del reloj.
+  status_version integer not null check (status_version >= 0),
+  recorded_at    timestamptz not null default clock_timestamp(),
   primary key (command_id, account_id),
   unique (goal_id, account_id, version),
   foreign key (command_id, owner_id) references private.commands (id, owner_id),
@@ -86,10 +88,10 @@ as $$
   order by goal.goal_id, goal.version desc
 $$;
 
-create function private.goal_status(goal uuid, out status text, out closed_on date)
+create function private.goal_status(goal uuid, out status text, out closed_on date, out version integer)
 language sql stable set search_path = ''
 as $$
-  select latest.status, latest.closed_on from (
+  select latest.status, latest.closed_on, latest.version from (
     select saved.status, saved.closed_on, saved.version from public.goal_statuses saved where saved.goal_id = goal
     union all select 'active', null, 0
   ) latest
@@ -257,7 +259,7 @@ declare
   goal public.goal_versions;
   previous record;
   wanted text;
-  moment timestamptz := clock_timestamp();
+  moment timestamptz;
   saved public.goal_statuses;
   response jsonb;
 begin
@@ -266,6 +268,8 @@ begin
   if context.replay is not null then
     return context.replay;
   end if;
+  -- Recién aquí, porque begin_command espera a los demás comandos del propietario.
+  moment := clock_timestamp();
   goal := private.owned_goal(context.owner_id, private.read_uuid(request -> 'goalId'));
   wanted := private.read_text(request -> 'status', '^(active|completed|cancelled)$');
   previous := private.goal_status(goal.goal_id);
@@ -277,8 +281,7 @@ begin
   insert into public.goal_statuses (command_id, owner_id, goal_id, version, status, closed_on, recorded_at)
   values (
     context.command_id, context.owner_id, goal.goal_id,
-    (select coalesce(max(earlier.version), 0) + 1 from public.goal_statuses earlier where earlier.goal_id = goal.goal_id),
-    wanted,
+    previous.version + 1, wanted,
     case wanted
       when 'active' then null
       when previous.status then previous.closed_on
@@ -287,9 +290,9 @@ begin
     moment
   ) returning * into saved;
   if wanted <> 'active' then
-    insert into public.goal_reserves (command_id, owner_id, goal_id, account_id, unit, version, amount, recorded_at)
+    insert into public.goal_reserves (command_id, owner_id, goal_id, account_id, unit, version, amount, status_version)
     select context.command_id, context.owner_id, reserve.goal_id, reserve.account_id, reserve.unit, reserve.version + 1, 0,
-      moment
+      saved.version
     from private.current_reserves(context.owner_id) reserve where reserve.goal_id = goal.goal_id;
   end if;
   perform private.require_same(request - 'idempotency', private.goal_status_content(saved));
@@ -343,12 +346,12 @@ begin
   end if;
 
   response := private.record_command(context, goal.goal_id, jsonb_build_object('goalId', goal.goal_id));
-  insert into public.goal_reserves (command_id, owner_id, goal_id, account_id, unit, version, amount)
+  insert into public.goal_reserves (command_id, owner_id, goal_id, account_id, unit, version, amount, status_version)
   values (
     context.command_id, context.owner_id, goal.goal_id, account.id, account.unit,
     (select coalesce(max(previous.version), 0) + 1 from public.goal_reserves previous
       where previous.goal_id = goal.goal_id and previous.account_id = account.id),
-    amount
+    amount, (private.goal_status(goal.goal_id)).version
   ) returning * into saved;
   perform private.require_same(request - 'idempotency', private.reserve_content(saved));
   return response;

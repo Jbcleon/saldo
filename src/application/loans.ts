@@ -3,6 +3,7 @@ import {
   fail,
   type IdempotencyKey,
   type LoanBreakdown,
+  LoanBreakdownSchema,
   type LoanInstallment,
   type Money,
   ok,
@@ -60,6 +61,9 @@ function operationOf(command: PayLoanInstallment, breakdown: LoanBreakdown): Res
  * Paga una cuota del calendario: registra un solo asiento y después la vincula, para que deje de contar como comprometida.
  * Es seguro repetirlo completo. Una cuota que ya está pagada con otro asiento falla con `already_resolved` antes de
  * escribir. Si el pago queda en revisión, la cuota sigue pendiente.
+ *
+ * Dos pagos simultáneos con claves distintas pueden registrar dos asientos, porque ambos leen la cuota pendiente. Solo uno se
+ * vincula: el otro recibe `already_resolved` en `settlement`, y la persona debe revisar si lo registró dos veces.
  */
 export async function payLoanInstallment(
   command: PayLoanInstallment,
@@ -74,7 +78,10 @@ export async function payLoanInstallment(
   if (loan === undefined || installment === undefined) return fail('not_found', 'installment')
   const breakdown = command.breakdown ?? installment.breakdown
   if (breakdown === null) return fail('invalid_input', 'breakdown_required')
-  const operation = operationOf(command, breakdown)
+  // Un cargo negativo se perdería al separar los que son cero: se rechaza en vez de descartarlo.
+  const declared = LoanBreakdownSchema.safeParse(breakdown)
+  if (!declared.success) return fail('invalid_input', 'breakdown')
+  const operation = operationOf(command, declared.data)
   if (!operation.ok) return operation
 
   const paid = loan.settled.find((item) => item.number === number)
