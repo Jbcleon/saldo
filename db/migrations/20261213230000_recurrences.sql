@@ -84,13 +84,17 @@ create table public.occurrence_resolutions (
   number        integer not null check (number > 0),
   recurrence_id uuid not null,
   expected_on   date not null,
-  state         text not null check (state in ('settled', 'skipped', 'pending')),
+  state         text not null check (state in ('settled', 'confirmed', 'skipped', 'pending')),
   entry_id      uuid,
   note          private.label,
+  -- Cuándo y por cuánto será, en la unidad de la recurrencia. No es un pago.
+  confirmed_on  date,
+  confirmed     bigint check (confirmed > 0),
   recorded_at   timestamptz not null default clock_timestamp(),
   unique (owner_id, number),
   check ((state = 'settled') = (entry_id is not null)),
   check (state = 'skipped' or note is null),
+  check (num_nonnulls(confirmed_on, confirmed) = case state when 'confirmed' then 2 else 0 end),
   foreign key (command_id, owner_id) references private.commands (id, owner_id),
   foreign key (recurrence_id, owner_id) references public.recurrences (id, owner_id),
   foreign key (entry_id, owner_id) references public.journal_entries (id, owner_id)
@@ -216,11 +220,10 @@ as $$
 $$;
 
 /*
- * Ocurrencias resueltas hoy. Una deja de estarlo si su asiento se revirtió o si un cambio de condiciones quitó esa fecha, y
+ * Resoluciones vigentes hoy. Una deja de estarlo si su asiento se revirtió o si un cambio de condiciones quitó esa fecha, y
  * un asiento cumple una sola: la última a la que se vinculó.
  */
-create function private.resolved_occurrences(owner uuid)
-returns table (recurrence_id uuid, expected_on date, state text, entry_id uuid, note text)
+create function private.resolved_occurrences(owner uuid) returns setof public.occurrence_resolutions
 language sql stable set search_path = ''
 as $$
   with latest as (
@@ -233,12 +236,14 @@ as $$
     from (select latest.recurrence_id, max(latest.expected_on) as last_day from latest group by latest.recurrence_id) seen
     cross join lateral private.occurrence_dates(seen.recurrence_id, seen.last_day) expected (on_day)
   ), valid as (
-    select latest.*, row_number() over (partition by latest.entry_id order by latest.number desc) as claim from latest
+    select latest.command_id, latest.entry_id,
+      row_number() over (partition by latest.entry_id order by latest.number desc) as claim
+    from latest
     join dates on (dates.recurrence_id, dates.on_day) = (latest.recurrence_id, latest.expected_on)
     where latest.state <> 'pending'
       and not exists (select from public.journal_entries reversal where reversal.reverses_id = latest.entry_id)
   )
-  select valid.recurrence_id, valid.expected_on, valid.state, valid.entry_id, valid.note from valid
+  select saved.* from valid join public.occurrence_resolutions saved on saved.command_id = valid.command_id
   where valid.entry_id is null or valid.claim = 1
 $$;
 
@@ -258,22 +263,25 @@ create function private.recurrence_end_content(saved public.recurrence_ends) ret
 language sql immutable set search_path = ''
 as $$ select jsonb_build_object('recurrenceId', saved.recurrence_id, 'endsOn', saved.ends_on) $$;
 
-create function private.resolution_json(state text, entry uuid, note text) returns jsonb
-language sql immutable set search_path = ''
+create function private.resolution_json(saved public.occurrence_resolutions) returns jsonb
+language sql stable set search_path = ''
 as $$
-  select jsonb_build_object('state', state) || case state
-    when 'settled' then jsonb_build_object('entryId', entry)
-    when 'skipped' then jsonb_build_object('note', note)
+  select jsonb_build_object('state', saved.state) || case saved.state
+    when 'settled' then jsonb_build_object('entryId', saved.entry_id)
+    when 'confirmed' then jsonb_build_object('date', saved.confirmed_on, 'amount', (
+      select private.money_json(recurrence.unit, saved.confirmed)
+      from public.recurrences recurrence where recurrence.id = saved.recurrence_id))
+    when 'skipped' then jsonb_build_object('note', saved.note)
     else '{}'
   end
 $$;
 
 create function private.occurrence_content(saved public.occurrence_resolutions) returns jsonb
-language sql immutable set search_path = ''
+language sql stable set search_path = ''
 as $$
   select jsonb_build_object(
     'recurrenceId', saved.recurrence_id, 'expectedOn', saved.expected_on,
-    'resolution', private.resolution_json(saved.state, saved.entry_id, saved.note))
+    'resolution', private.resolution_json(saved))
 $$;
 
 create function private.owned_recurrence(owner uuid, recurrence uuid) returns public.recurrences
@@ -422,7 +430,10 @@ exception
 end
 $$;
 
-/* Vincula un movimiento ya registrado, omite la ocurrencia o la deja otra vez pendiente. Nunca registra el movimiento. */
+/*
+ * Vincula un movimiento ya registrado, confirma fecha e importe, omite la ocurrencia o la deja otra vez pendiente. Nunca
+ * registra el movimiento.
+ */
 create function private.resolve_occurrence(request jsonb) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -433,6 +444,8 @@ declare
   saved public.occurrence_resolutions;
   resolution jsonb := request -> 'resolution';
   expected date;
+  confirmed_on date;
+  confirmed private.money;
   response jsonb;
 begin
   perform private.require_keys(request, 'idempotency', 'recurrenceId', 'expectedOn', 'resolution');
@@ -460,21 +473,29 @@ begin
     ) then
       perform private.fail('invalid_input', 'already_linked');
     end if;
+  elsif resolution ->> 'state' = 'confirmed' then
+    confirmed_on := private.read_date(resolution -> 'date');
+    confirmed := private.read_positive_money(resolution -> 'amount');
+    if confirmed.unit <> recurrence.unit then
+      perform private.fail('unit_mismatch');
+    end if;
   end if;
 
   response := private.record_command(context, recurrence.id, jsonb_build_object('recurrenceId', recurrence.id));
   insert into public.occurrence_resolutions (
-    command_id, owner_id, number, recurrence_id, expected_on, state, entry_id, note
+    command_id, owner_id, number, recurrence_id, expected_on, state, entry_id, note, confirmed_on, confirmed
   ) values (
     context.command_id, context.owner_id,
     (select coalesce(max(previous.number), 0) + 1 from public.occurrence_resolutions previous
       where previous.owner_id = context.owner_id),
-    recurrence.id, expected, resolution ->> 'state', entry.id, resolution ->> 'note'
+    recurrence.id, expected, resolution ->> 'state', entry.id, resolution ->> 'note',
+    confirmed_on, confirmed.minor
   ) returning * into saved;
   perform private.require_same(request - 'idempotency', private.occurrence_content(saved));
   return response;
 exception
   when unique_violation then raise;
+  when numeric_value_out_of_range then perform private.fail('out_of_range');
   when data_exception or integrity_constraint_violation then perform private.fail('invalid_input', sqlstate);
 end
 $$;
@@ -482,7 +503,7 @@ $$;
 grant execute on function
   private.recurrence_terms_json(public.recurrence_versions), private.recurrence_terms(uuid), private.recurrence_end(uuid),
   private.month_day(date, integer), private.occurrence_dates(uuid, date), private.resolved_occurrences(uuid),
-  private.resolution_json(text, uuid, text)
+  private.resolution_json(public.occurrence_resolutions)
 to authenticated, saldo_ledger;
 grant execute on function
   private.require_same(jsonb, jsonb), private.recurrence_content(public.recurrence_versions),

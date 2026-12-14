@@ -165,6 +165,12 @@ Criterios aprobados por el Product Owner el 13 de diciembre de 2026:
 - Si pasó la fecha de un pago y nadie indicó qué ocurrió, no se descuenta: queda visible como pendiente de revisión. Mientras exista esa incertidumbre, lo libre se identifica como estimado.
 - Las proyecciones nunca generan movimientos contables por sí solas.
 
+Cómo se aplican:
+
+- Una ocurrencia está esperada, confirmada, pagada, omitida o por revisar. Confirmarla fija su fecha y su importe sin cambiar las demás ni registrar un movimiento; si esa fecha pasa sin un pago vinculado, vuelve a quedar por revisar.
+- Un movimiento se propone como pago de una ocurrencia o de una cuota, y solo la persona lo vincula. Si su importe coincide exactamente y nadie lo ha vinculado, la obligación se sigue descontando y el dinero libre queda estimado, porque podría estar contada dos veces.
+- Cada cifra se explica con las cuentas, reservas, ingresos y pagos que la componen. Lo que no se puede ubicar en una fecha se nombra aparte.
+
 Respaldos: frecuencia diaria, cifrado, retención configurable y restauración verificable. Objetivos: RPO de 24 horas y RTO de 4 horas. **No alcanzados** hasta ensayarlos.
 
 Repositorio: público, con licencia MIT y GitHub Actions en runners estándar. Los workflows de validación no reciben secretos ni credenciales de AWS y no despliegan.

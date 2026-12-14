@@ -133,6 +133,7 @@ async function schedule(ledger: ReturnType<TestDatabase['ledger']>, bank: Accoun
   for (const [expectedOn, resolution] of [
     ['2026-01-31', { state: 'settled', entryId }],
     ['2026-02-28', { state: 'skipped', note: 'Mes gratis' }],
+    ['2026-03-01', { state: 'confirmed', date: '2026-03-04', amount: money('CLP', 5_200n) }],
   ] as const)
     unwrap(await planning.resolveOccurrence({ ...key(), recurrenceId, expectedOn, resolution }))
   const goal = { target: money('CLP', 70_000n), targetOn: '2026-12-31', archived: false }
@@ -313,6 +314,7 @@ describe('restauración', () => {
       'public.occurrence_resolutions',
       (rows) => rows.replace('2026-01-31', '2026-03-01'),
     ],
+    ['un importe confirmado', 'public.occurrence_resolutions', (rows) => rows.replace('5200', '5201')],
     ['una ocurrencia resuelta omitida', 'public.occurrence_resolutions', () => '[]'],
     ['el objetivo de una meta', 'public.goal_versions', (rows) => rows.replace('"target": 70000', '"target": 70001')],
     ['una meta archivada', 'public.goal_versions', (rows) => rows.replace('"archived": true', '"archived": false')],

@@ -192,6 +192,7 @@ describe('matriz de permisos', () => {
     'resolved_occurrences',
     'review_json',
     'settled_installments',
+    'unlinked_movements',
     'since_closing',
   ]
   it.each([

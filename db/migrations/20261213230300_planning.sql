@@ -53,6 +53,36 @@ grant execute on function private.current_horizon(uuid) to authenticated;
 select private.publish_command('set_planning_horizon');
 
 /*
+ * Ingresos, gastos y pagos a créditos de los últimos 92 días que nadie ha vinculado con una ocurrencia ni una cuota. El importe
+ * es lo que entró o salió, sin la comisión de quien transfiere: es lo que se compara con lo esperado.
+ */
+create function private.unlinked_movements(owner uuid, today date) returns jsonb
+language sql stable set search_path = ''
+as $$
+  with linked as materialized (
+    select resolved.entry_id from private.resolved_occurrences(owner) resolved where resolved.state = 'settled'
+    union all
+    select unnest(settled.entry_ids) from private.settled_installments(owner) settled
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'entryId', entry.id, 'kind', entry.kind, 'accountId', account.id, 'occurredOn', entry.occurred_on,
+    'description', entry.description, 'amount', private.money_json(moved.amount ->> 'unit', (moved.amount ->> 'minor')::numeric)
+  ) order by entry.occurred_on desc, entry.number desc), '[]')
+  from public.journal_entries entry
+  cross join lateral (
+    select coalesce(entry.intent ->> 'toAccountId', entry.intent ->> 'accountId')::uuid as account_id,
+      coalesce(entry.intent -> 'amountOut', entry.intent -> 'amount') as amount
+  ) moved
+  join public.accounts account on account.id = moved.account_id
+  where entry.owner_id = owner and entry.kind in ('income', 'expense', 'debt_payment')
+    and entry.occurred_on between today - 92 and today
+    and (entry.kind <> 'debt_payment' or account.product_kind <> 'credit_card')
+    and not exists (select from public.journal_entries reversal where reversal.reverses_id = entry.id)
+    and not exists (select from linked where linked.entry_id = entry.id)
+$$;
+grant execute on function private.unlinked_movements(uuid, date) to authenticated;
+
+/*
  * Todo lo que se necesita para calcular lo reservado, lo comprometido y lo libre. Es una sola consulta, así que sus partes ven
  * la misma instantánea: un pago registrado mientras se lee aparece en todas o en ninguna.
  */
@@ -79,7 +109,7 @@ begin
         'endsOn', ending.ends_on,
         'resolved', (
           select coalesce(jsonb_agg(jsonb_build_object(
-            'expectedOn', done.expected_on, 'resolution', private.resolution_json(done.state, done.entry_id, done.note)
+            'expectedOn', done.expected_on, 'resolution', private.resolution_json(done)
           ) order by done.expected_on), '[]')
           from resolved done where done.recurrence_id = recurrence.id)
       ) order by recurrence.recorded_at, recurrence.id), '[]')
@@ -88,7 +118,8 @@ begin
       -- Una que terminó solo importa si quedó algo por resolver.
       where ending.ends_on is null or ending.ends_on >= (overview ->> 'today')::date or exists (
         select from private.occurrence_dates(recurrence.id, ending.ends_on) pending (expected_on)
-        where (recurrence.id, pending.expected_on) not in (select done.recurrence_id, done.expected_on from resolved done))
+        where (recurrence.id, pending.expected_on) not in (
+          select done.recurrence_id, done.expected_on from resolved done where done.state <> 'confirmed'))
     ),
     'loans', (
       select coalesce(jsonb_agg(private.loan_schedule_json(schedule) || jsonb_build_object(
@@ -109,7 +140,8 @@ begin
         )) order by goal.recorded_at, goal.id), '[]')
       from private.current_goals(owner) current join public.goals goal on goal.id = current.goal_id
       where not current.archived
-    )
+    ),
+    'movements', private.unlinked_movements(owner, (overview ->> 'today')::date)
   );
 end
 $$;
