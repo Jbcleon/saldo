@@ -23,7 +23,10 @@ export const UnlinkedMovementSchema = z.strictObject({
   accountId: AccountIdSchema,
   occurredOn: CalendarDateSchema,
   description: LabelSchema,
-  /** Lo que entró o salió de la cuenta de dinero o de la tarjeta, en su unidad. En un `debt_payment`, de la cuenta de origen. */
+  /**
+   * Lo que entró o salió, en la unidad de la cuenta. En un `debt_payment` es el pago completo (`amountOut`), en la unidad de
+   * la cuenta de origen y sin la comisión de la transferencia, porque se compara con el total de la cuota.
+   */
   amount: PositiveMoneySchema,
 })
 export type UnlinkedMovement = z.infer<typeof UnlinkedMovementSchema>
