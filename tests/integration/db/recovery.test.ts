@@ -365,6 +365,11 @@ describe('restauración', () => {
       'public.goal_reserves',
       (rows) => JSON.stringify(JSON.parse(rows).filter(({ amount }: { amount: number }) => amount > 0)),
     ],
+    [
+      'el momento de una reserva',
+      'public.goal_reserves',
+      (rows) => rows.replace('"status_version": 0', '"status_version": 1'),
+    ],
     ['una reserva', 'public.goal_reserves', (rows) => rows.replace('"amount": 4000', '"amount": 3999')],
     ['una reserva omitida', 'public.goal_reserves', () => '[]'],
     [
