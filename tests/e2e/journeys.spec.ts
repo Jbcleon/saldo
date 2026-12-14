@@ -249,6 +249,8 @@ async function disclose(page: Page, title: string) {
 }
 
 test('planificar: recurrencia, omisión, meta con reserva y calendario de un crédito', async ({ page }) => {
+  // Recorre cuatro pantallas y varias escrituras: con la suite completa no cabe en el límite normal.
+  test.slow()
   await page.goto(`${base}/planificacion`)
   const recurrence = await disclose(page, 'Agregar gasto o ingreso')
   await recurrence.getByLabel('Descripción').fill('Arriendo recorrido')
@@ -306,6 +308,8 @@ test('planificar: recurrencia, omisión, meta con reserva y calendario de un cr�
 })
 
 test('las pantallas con datos guardados son accesibles y sin desborde', async ({ page }) => {
+  // Analiza cada pantalla en tres anchos: con la suite completa no cabe en el límite normal.
+  test.slow()
   for (const route of [
     '/',
     '/movimientos',

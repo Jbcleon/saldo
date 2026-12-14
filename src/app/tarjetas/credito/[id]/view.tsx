@@ -78,6 +78,10 @@ function Evolution({ years }: { years: [string, Money][] }) {
   )
 }
 
+/** Primero las cuentas en la moneda del crédito: así el pago propone una y su importe. */
+const byUnit = (sources: LoanProps['sources'], unit: string) =>
+  [...sources].sort((a, b) => Number(b.unit === unit) - Number(a.unit === unit))
+
 function Pay({
   item,
   account,
@@ -91,6 +95,7 @@ function Pay({
       <input type="hidden" name="number" value={item.number} />
     </>
   )
+  const ordered = byUnit(sources, item.total.unit)
   return (
     <details className="filter-disclosure">
       <summary>Pagar o vincular</summary>
@@ -98,7 +103,7 @@ function Pay({
         <ActionForm action={actions.payLoanInstallment} submitLabel="Registrar pago" reference={randomUUID()}>
           {hidden}
           <Select label="Desde" name="fromAccountId" required>
-            {sources.map((source) => (
+            {ordered.map((source) => (
               <option key={source.id} value={source.id}>
                 {source.name} ({source.unit})
               </option>
@@ -108,7 +113,7 @@ function Pay({
             label="Lo que salió"
             name="paid"
             required
-            defaultValue={sources[0]?.unit === item.total.unit ? written(item.total) : ''}
+            defaultValue={ordered[0]?.unit === item.total.unit ? written(item.total) : ''}
           />
           <AmountField label="Comisión de la transferencia (opcional)" name="fee" />
           <Field label="Fecha" name="occurredOn" type="date" required defaultValue={today} max={today} />

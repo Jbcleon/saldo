@@ -60,6 +60,18 @@ describe('créditos', () => {
     expect(html).toContain('2;2027-01-05;110000;100000;8000;0;2000')
   })
 
+  it('propone una cuenta en la moneda del crédito y su importe, aunque otra venga primero', () => {
+    const sources = [
+      { ...account, id: 'usd', name: 'Dólares', unit: 'USD', productKind: 'checking' },
+      { ...account, id: 'clp', name: 'Pesos', productKind: 'checking' },
+    ] as AccountSummary[]
+    const html = renderToStaticMarkup(
+      createElement(Loan, { account, schedule, summary: null, sources, payments: [], today: '2026-12-14' }),
+    )
+    expect(html.indexOf('Pesos (CLP)')).toBeLessThan(html.indexOf('Dólares (USD)'))
+    expect(html).toContain('value="110000"')
+  })
+
   it('lee una cuota por línea y rechaza un desglose a medias', async () => {
     const save = vi.fn(async () => ok({ outcome: 'created' as const, accountId: ACCOUNT }))
     const app = {
