@@ -136,7 +136,7 @@ async function schedule(ledger: ReturnType<TestDatabase['ledger']>, bank: Accoun
     ['2026-03-01', { state: 'confirmed', date: '2026-03-04', amount: money('CLP', 5_200n) }],
   ] as const)
     unwrap(await planning.resolveOccurrence({ ...key(), recurrenceId, expectedOn, resolution }))
-  const goal = { target: money('CLP', 70_000n), targetOn: '2026-12-31', archived: false }
+  const goal = { target: money('CLP', 70_000n), targetOn: '2026-12-31' }
   const { goalId } = unwrap(
     await planning.saveGoal({
       ...key(),
@@ -147,8 +147,11 @@ async function schedule(ledger: ReturnType<TestDatabase['ledger']>, bank: Accoun
     }),
   )
   unwrap(await planning.setReserve({ ...key(), goalId, accountId: bank, amount: money('CLP', 4_000n) }))
-  const old = { name: 'Pasada', covers: { kind: 'debt' as const, accountId: visa }, ...goal, archived: true }
-  unwrap(await planning.saveGoal({ ...key(), goalId: null, ...old }))
+  const old = { name: 'Pasada', covers: { kind: 'debt' as const, accountId: visa }, ...goal }
+  const past = unwrap(await planning.saveGoal({ ...key(), goalId: null, ...old })).goalId
+  unwrap(await planning.setReserve({ ...key(), goalId: past, accountId: bank, amount: money('CLP', 1_500n) }))
+  for (const status of ['completed', 'active', 'cancelled'] as const)
+    unwrap(await planning.setGoalStatus({ ...key(), goalId: past, status }))
   const accountId = await openAccount(ledger, 'consumer_loan', 'CLP')
   const breakdown = {
     principal: money('CLP', 900n),
@@ -326,7 +329,19 @@ describe('restauración', () => {
     ['un importe confirmado', 'public.occurrence_resolutions', (rows) => rows.replace('5200', '5201')],
     ['una ocurrencia resuelta omitida', 'public.occurrence_resolutions', () => '[]'],
     ['el objetivo de una meta', 'public.goal_versions', (rows) => rows.replace('"target": 70000', '"target": 70001')],
-    ['una meta archivada', 'public.goal_versions', (rows) => rows.replace('"archived": true', '"archived": false')],
+    ['el estado de una meta', 'public.goal_statuses', (rows) => rows.replace('"cancelled"', '"completed"')],
+    [
+      'la fecha en que se cerró',
+      'public.goal_statuses',
+      (rows) => rows.replace(/"closed_on": "[^"]+"/, '"closed_on": "2026-01-01"'),
+    ],
+    ['un estado omitido', 'public.goal_statuses', () => '[]'],
+    ['una reserva liberada', 'public.goal_reserves', (rows) => rows.replace('"amount": 0', '"amount": 1')],
+    [
+      'una liberación omitida',
+      'public.goal_reserves',
+      (rows) => JSON.stringify(JSON.parse(rows).filter(({ amount }: { amount: number }) => amount > 0)),
+    ],
     ['una reserva', 'public.goal_reserves', (rows) => rows.replace('"amount": 4000', '"amount": 3999')],
     ['una reserva omitida', 'public.goal_reserves', () => '[]'],
     [

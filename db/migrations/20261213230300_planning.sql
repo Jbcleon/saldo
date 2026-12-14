@@ -132,14 +132,15 @@ begin
     ),
     'goals', (
       select coalesce(jsonb_agg(
-        jsonb_build_object('id', current.goal_id) || private.goal_json(current) || jsonb_build_object('reserves', (
+        jsonb_build_object('id', current.goal_id) || private.goal_json(current)
+          || jsonb_build_object('status', state.status, 'closedOn', state.closed_on, 'reserves', (
           select coalesce(jsonb_agg(jsonb_build_object(
             'accountId', reserve.account_id, 'amount', private.money_json(reserve.unit, reserve.amount)
           ) order by reserve.account_id), '[]')
           from private.current_reserves(owner) reserve where reserve.goal_id = current.goal_id
         )) order by goal.recorded_at, goal.id), '[]')
       from private.current_goals(owner) current join public.goals goal on goal.id = current.goal_id
-      where not current.archived
+      cross join lateral private.goal_status(current.goal_id) state
     ),
     'movements', private.unlinked_movements(owner, (overview ->> 'today')::date)
   );
@@ -171,6 +172,7 @@ as $$
     when 'resolve_occurrence' then exists (
       select from public.occurrence_resolutions r where r.command_id = command.id)
     when 'save_goal' then exists (select from public.goal_versions v where v.command_id = command.id)
+    when 'set_goal_status' then exists (select from public.goal_statuses s where s.command_id = command.id)
     when 'set_reserve' then exists (select from public.goal_reserves r where r.command_id = command.id)
     when 'set_loan_schedule' then exists (select from public.loan_schedules s where s.command_id = command.id)
     when 'settle_loan_installment' then exists (
@@ -216,10 +218,28 @@ begin
         saved.version = row_number() over (partition by saved.goal_id order by saved.version)
       from public.goal_versions saved left join public.accounts covered on covered.id = saved.covers_account_id
       union all
-      select saved.command_id, 'set_reserve', private.reserve_content(saved), jsonb_build_object('goalId', saved.goal_id),
-        account.product_kind in ('checking', 'demand', 'cash', 'savings', 'investment'),
+      select saved.command_id, 'set_goal_status', private.goal_status_content(saved),
+        jsonb_build_object('goalId', saved.goal_id),
+        saved.closed_on is not distinct from case saved.status
+          when 'active' then null
+          when lag(saved.status) over history then lag(saved.closed_on) over history
+          else (saved.recorded_at at time zone 'America/Santiago')::date
+        end,
+        saved.version = row_number() over history
+      from public.goal_statuses saved
+      window history as (partition by saved.goal_id order by saved.version)
+      union all
+      -- Una reserva la fijó la persona, o la liberó el cierre de su meta.
+      select saved.command_id, case when closing.command_id is null then 'set_reserve' else 'set_goal_status' end,
+        case when closing.command_id is null then private.reserve_content(saved) else private.goal_status_content(closing) end,
+        jsonb_build_object('goalId', saved.goal_id),
+        account.product_kind in ('checking', 'demand', 'cash', 'savings', 'investment') and (
+          closing.command_id is null
+          or saved.amount = 0 and closing.status <> 'active' and closing.goal_id = saved.goal_id),
         saved.version = row_number() over (partition by saved.goal_id, saved.account_id order by saved.version)
-      from public.goal_reserves saved join public.accounts account on account.id = saved.account_id
+      from public.goal_reserves saved
+      join public.accounts account on account.id = saved.account_id
+      left join public.goal_statuses closing on closing.command_id = saved.command_id
       union all
       select saved.command_id, 'set_loan_schedule', private.loan_schedule_json(saved),
         jsonb_build_object('accountId', saved.account_id),
@@ -265,13 +285,25 @@ begin
   if exists (
     select from public.owners owner
     cross join lateral private.current_goals(owner.id) goal
-    where goal.archived and goal.goal_id in (
-        select reserve.goal_id from private.current_reserves(owner.id) reserve)
-      or not goal.archived and exists (
+    where case (private.goal_status(goal.goal_id)).status
+      when 'active' then exists (
         select from private.current_goals(owner.id) other
-        where not other.archived and other.goal_id <> goal.goal_id and lower(other.name) = lower(goal.name))
+        where other.goal_id <> goal.goal_id and lower(other.name) = lower(goal.name)
+          and (private.goal_status(other.goal_id)).status = 'active')
+      else goal.goal_id in (select reserve.goal_id from private.current_reserves(owner.id) reserve)
+    end
+    union all
+    -- Cada cierre dejó la meta sin reservas, aunque después se haya reactivado.
+    select from public.goal_statuses closing
+    where closing.status <> 'active' and exists (
+      select from (
+        select distinct on (reserve.account_id) reserve.amount from public.goal_reserves reserve
+        where reserve.goal_id = closing.goal_id and reserve.recorded_at <= closing.recorded_at
+        order by reserve.account_id, reserve.version desc
+      ) left_over
+      where left_over.amount > 0)
   ) then
-    raise exception using errcode = 'data_corrupted', message = 'una meta archivada tiene reservas o su nombre se repite';
+    raise exception using errcode = 'data_corrupted', message = 'una meta cerrada tiene reservas o su nombre se repite';
   end if;
 
   -- Una cuota pagada está en el calendario vigente y un asiento respalda una sola.

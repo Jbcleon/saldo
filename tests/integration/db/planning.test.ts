@@ -7,6 +7,7 @@ import {
   type EntryId,
   type Frequency,
   type Goal,
+  type GoalStatus,
   type LoanInstallment,
   money,
   type RecordOperation,
@@ -334,13 +335,17 @@ describe('ocurrencias', () => {
   })
 })
 
-const goal = (changes: Partial<Goal> = {}) => ({
-  ...{ name: 'Vacaciones', target: clp(1_000_000n), targetOn: '2027-01-01', covers: null, archived: false },
+type GoalData = Pick<Goal, 'name' | 'target' | 'targetOn' | 'covers'>
+const goal = (changes: Partial<GoalData> = {}): GoalData => ({
+  ...{ name: 'Vacaciones', target: clp(1_000_000n), targetOn: '2027-01-01', covers: null },
   ...changes,
 })
-const saveGoal = (changes: Partial<Goal> = {}, goalId: string | null = null) =>
+const open = { status: 'active', closedOn: null, reserves: [] }
+const saveGoal = (changes: Partial<GoalData> = {}, goalId: string | null = null) =>
   ledger.planning.saveGoal({ idempotency: manual(), goalId, ...goal(changes) })
 const newGoal = async (name: string) => unwrap(await saveGoal({ name })).goalId
+const setStatus = (goalId: string, status: GoalStatus) =>
+  ledger.planning.setGoalStatus({ idempotency: manual(), goalId, status })
 const reserve = (goalId: string, minor: bigint, accountId = bank) =>
   ledger.planning.setReserve({ idempotency: manual(), goalId, accountId, amount: clp(minor) })
 
@@ -349,14 +354,14 @@ describe('metas y reservas', () => {
     const request = { idempotency: manual(), goalId: null, ...goal() }
     const { goalId } = unwrap(await ledger.planning.saveGoal(request))
     expect(unwrap(await ledger.planning.saveGoal(request))).toEqual({ outcome: 'replayed', goalId })
-    expect((await planning()).goals).toEqual([{ id: goalId, ...goal(), reserves: [] }])
+    expect((await planning()).goals).toEqual([{ id: goalId, ...goal(), ...open }])
     const rent = await created()
     for (const covers of [
       { kind: 'recurrence', recurrenceId: rent },
       { kind: 'debt', accountId: card },
     ] as const) {
       unwrap(await saveGoal({ covers, target: null, targetOn: null }, goalId))
-      const expected = { id: goalId, ...goal({ covers, target: null, targetOn: null }), reserves: [] }
+      const expected = { id: goalId, ...goal({ covers, target: null, targetOn: null }), ...open }
       expect((await planning()).goals).toEqual([expected])
     }
     const missing = randomUUID()
@@ -373,7 +378,7 @@ describe('metas y reservas', () => {
       code('invalid_input'),
     )
     const direct = { ...request, idempotency: manual(), name: 'x' }
-    for (const wrong of [{ covers: { kind: 'x' } }, { archived: 'false' }, { archived: null }, { target: clp(0n) }])
+    for (const wrong of [{ covers: { kind: 'x' } }, { archived: false }, { status: 'active' }, { target: clp(0n) }])
       expect(await raw('save_goal', { ...direct, ...wrong })).toBe('invalid_input')
     expect(await rawText('save_goal', direct, (text) => text.replace('"scale":0', '"scale":0.0'))).toBe('invalid_input')
   })
@@ -382,10 +387,68 @@ describe('metas y reservas', () => {
     const first = await newGoal('Viaje')
     expect(await saveGoal({ name: 'VIAJE' })).toEqual(code('duplicated_name'))
     unwrap(await saveGoal({ name: 'viaje' }, first))
-    unwrap(await saveGoal({ name: 'viaje', archived: true }, first))
-    expect((await planning()).goals).toEqual([])
-    await newGoal('Viaje')
-    expect(await saveGoal({ name: 'viaje' }, first)).toEqual(code('duplicated_name'))
+    unwrap(await setStatus(first, 'cancelled'))
+    const second = await newGoal('Viaje')
+    expect(await setStatus(first, 'active')).toEqual(code('duplicated_name'))
+    unwrap(await setStatus(second, 'completed'))
+    unwrap(await setStatus(first, 'active'))
+    expect((await planning()).goals).toMatchObject([
+      { id: first, name: 'viaje', status: 'active' },
+      { id: second, name: 'Viaje', status: 'completed' },
+    ])
+  })
+
+  it('completar o cancelar una meta libera sus reservas, con historial y sin escribir asientos', async () => {
+    const savings = await openAccount(ledger, 'savings', 'CLP')
+    for (const account of [bank, savings]) await record(clpSingle('income', account, 1_000n))
+    const trip = await newGoal('Viaje')
+    const home = await newGoal('Casa')
+    unwrap(await reserve(trip, 600n))
+    unwrap(await reserve(trip, 500n, savings))
+    unwrap(await reserve(home, 300n))
+    const before = await written()
+    const current = async () => (await planning()).goals[0]
+    const reserved = async () => unwrap(availabilityFrom(await planning())).reserved
+    const history = async () => {
+      const sql =
+        'select account_id, amount::int from public.goal_reserves where goal_id = $1 order by account_id, version'
+      const { rows } = await db.admin.query(sql, [trip])
+      return [bank, savings].map((id) => rows.filter((row) => row.account_id === id).map((row) => row.amount))
+    }
+    expect(await reserved()).toMatchObject({ value: { minor: '1400' } })
+
+    const request = { idempotency: manual(), goalId: trip, status: 'completed' as const }
+    expect(unwrap(await ledger.planning.setGoalStatus(request))).toEqual({ outcome: 'created', goalId: trip })
+    expect(unwrap(await ledger.planning.setGoalStatus(request)).outcome).toBe('replayed')
+    const closed = { id: trip, ...goal({ name: 'Viaje' }), status: 'completed', closedOn: today, reserves: [] }
+    expect(await current()).toEqual(closed)
+    expect(await reserved()).toMatchObject({ value: { minor: '300' } })
+    expect(await history()).toEqual([
+      [600, 0],
+      [500, 0],
+    ])
+
+    // Repetir el estado vigente no cambia nada, y una meta cerrada no se modifica ni recibe reservas.
+    unwrap(await setStatus(trip, 'completed'))
+    expect(await current()).toEqual(closed)
+    expect(await saveGoal({ name: 'Viaje' }, trip)).toEqual(code('invalid_input'))
+    for (const minor of [0n, 1n]) expect(await reserve(trip, minor)).toEqual(code('invalid_input'))
+    unwrap(await setStatus(trip, 'cancelled'))
+    expect(await current()).toEqual({ ...closed, status: 'cancelled' })
+
+    // Reactivarla no recupera lo que tenía apartado.
+    unwrap(await setStatus(trip, 'active'))
+    expect(await current()).toEqual({ ...closed, ...open })
+    unwrap(await reserve(trip, 200n))
+    expect(await history()).toEqual([
+      [600, 0, 200],
+      [500, 0],
+    ])
+    expect(await written()).toEqual(before)
+
+    expect(await setStatus(randomUUID(), 'completed')).toEqual(code('not_found'))
+    for (const status of ['archived', null])
+      expect(await raw('set_goal_status', { idempotency: manual(), goalId: trip, status })).toBe('invalid_input')
   })
 
   it('una reserva es el total apartado, no un aporte, y no mueve dinero', async () => {
@@ -414,11 +477,8 @@ describe('metas y reservas', () => {
     ])
     unwrap(await reserve(trip, 500n))
     expect(await reserve(trip, 501n)).toEqual(code('invalid_input'))
-    expect(await saveGoal({ name: 'Viaje', archived: true }, trip)).toEqual(code('invalid_input'))
     unwrap(await reserve(trip, 0n))
-    unwrap(await saveGoal({ name: 'Viaje', archived: true }, trip))
-    expect(await reserve(trip, 1n)).toEqual(code('invalid_input'))
-    expect(await reserves()).toEqual([[{ accountId: bank, amount: clp(400n) }]])
+    expect(await reserves()).toEqual([[], [{ accountId: bank, amount: clp(400n) }]])
   })
 
   it('solo en cuentas disponibles o de inversión, en su unidad y con saldo conocido', async () => {
