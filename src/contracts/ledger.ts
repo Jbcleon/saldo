@@ -31,6 +31,8 @@ export const SYSTEM_ACCOUNTS = {
   expense: 'expense',
   fees: 'expense',
   interest: 'expense',
+  /** Seguros asociados a un crédito. */
+  insurance: 'expense',
   /** Diferencias de cambio realizadas: nunca se suman a los ingresos y gastos ordinarios. */
   fx_gain: 'income',
   fx_loss: 'expense',
@@ -99,7 +101,17 @@ export const ENTRY_SYSTEM_ROLES = {
   expense: ['expense', 'fees', 'interest', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss'],
   income: ['income', 'fees', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss'],
   own_transfer: ['fees', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss'],
-  debt_payment: ['fees', 'interest', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss', 'rounding_gain', 'rounding_loss'],
+  debt_payment: [
+    'fees',
+    'interest',
+    'insurance',
+    'fx_gain',
+    'fx_loss',
+    'uf_gain',
+    'uf_loss',
+    'rounding_gain',
+    'rounding_loss',
+  ],
   refund: ['expense', 'fx_gain', 'fx_loss', 'uf_gain', 'uf_loss'],
 } as const satisfies Record<Exclude<(typeof ENTRY_KINDS)[number], 'reversal'>, readonly SystemAccountRole[]>
 

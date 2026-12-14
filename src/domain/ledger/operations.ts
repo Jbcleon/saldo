@@ -23,7 +23,7 @@ import {
   RecordOperationSchema,
 } from '@/contracts'
 import { attempt, Fault } from '../fault'
-import { convert, isNearest, minorOf, moneyOf } from '../money/money'
+import { convert, isNearest, minorOf, moneyOf, split } from '../money/money'
 import { assertOfficialQuote, preferredQuote, quoteApplicability } from '../money/quotes'
 import { divideRounded } from '../money/rounding'
 import { movementOf } from './classification'
@@ -252,6 +252,15 @@ class EntryBuilder {
   }
 }
 
+/** Cargos declarados de una cuota, siempre en el mismo orden. */
+function chargesOf(operation: Transfer): { role: 'interest' | 'fees' | 'insurance'; amount: Money }[] {
+  const charges = operation.type === 'debt_payment' ? operation.charges : undefined
+  return (['interest', 'fees', 'insurance'] as const).flatMap((role) => {
+    const amount = charges?.[role] ?? null
+    return amount === null ? [] : [{ role, amount }]
+  })
+}
+
 type Transfer = Extract<RecordOperation, { type: 'own_transfer' | 'debt_payment' }>
 
 /**
@@ -270,8 +279,16 @@ function recordTransfer(entry: EntryBuilder, operation: Transfer, bookUnit: Unit
   }
   const out = minorOf(amountOut)
   const charge = fee === null ? 0n : minorOf(fee)
+  const charges = chargesOf(operation)
+  if (charges.length > 0 && to.isCard) throw new Fault('invalid_input', 'card_charges')
+  if (charges.some(({ amount }) => amount.unit !== to.unit)) throw new Fault('unit_mismatch')
+  /** Todo lo que cubre el pago, en la unidad de destino: capital, interés y cargos. */
+  const settled = moneyOf(
+    to.unit,
+    charges.reduce((sum, { amount }) => sum + minorOf(amount), minorOf(amountIn)),
+  )
   // En la misma unidad, lo que no llega al destino es una comisión y debe declararse.
-  if (from.unit === to.unit && out !== minorOf(amountIn)) throw new Fault('unbalanced', 'transfer_amounts')
+  if (from.unit === to.unit && out !== minorOf(settled)) throw new Fault('unbalanced', 'transfer_amounts')
 
   if (type === 'own_transfer' && from.unit === to.unit && from.unit !== bookUnit) {
     if (from.position === null) throw new Fault('review_required', 'carryover_cost_unknown')
@@ -288,12 +305,28 @@ function recordTransfer(entry: EntryBuilder, operation: Transfer, bookUnit: Unit
   // La comisión absorbe el redondeo conjunto, para que no aparezca como diferencia de cambio.
   const total = -entry.move(fromAccountId, -(out + charge))
   const sent = from.unit === bookUnit ? out : minorOf(convert(amountOut, entry.quoteFor(from.unit)))
-  const received = entry.move(toAccountId, minorOf(amountIn))
+  const principal = entry.move(toAccountId, minorOf(amountIn))
   if (charge > 0n) entry.system('fees', total - sent)
+  // El pago se convierte completo y los cargos se reparten lo que no es capital: convertirlos por separado sumaría un
+  // redondeo por cada uno.
+  const received =
+    charges.length === 0
+      ? principal
+      : to.unit === bookUnit
+        ? minorOf(settled)
+        : minorOf(convert(settled, entry.quoteFor(to.unit)))
+  if (charges.length > 0) {
+    const weights = charges.map(({ amount }) => minorOf(amount))
+    const books = split(moneyOf(bookUnit, received - principal), weights)
+    for (const [i, { role }] of charges.entries()) {
+      const book = books[i]
+      if (book !== undefined && minorOf(book) !== 0n) entry.system(role, minorOf(book))
+    }
+  }
   // En el pago en pesos de una deuda en UF, los UF deben ser los más cercanos a los pesos pagados, aunque ambos importes
   // ya coincidan en pesos. Cualquier otra diferencia puede ser un interés, una comisión o un pago incompleto.
   if (type === 'debt_payment' && from.unit === bookUnit && to.unit === 'CLF') {
-    if (!isNearest(amountIn, amountOut, entry.quoteFor('CLF'))) {
+    if (!isNearest(settled, amountOut, entry.quoteFor('CLF'))) {
       throw new Fault('review_required', 'uf_settlement_difference')
     }
     entry.rounding(sent - received)

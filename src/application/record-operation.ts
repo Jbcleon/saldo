@@ -17,6 +17,9 @@ import { type Clock, rejectFuture } from './dates'
 import type { LedgerReader, LedgerWriter, ReviewReader, ReviewWriter } from './ports'
 import { withOfficialQuotes } from './quotes'
 
+/** Puertos para registrar una operación. */
+export type RecordPorts = Ports
+
 export type OperationOutcome =
   { state: 'posted'; posted: PostedEntry } | { state: 'needs_review'; review: QueuedReview }
 
@@ -65,7 +68,7 @@ export async function recordOperation(
 }
 
 /** Lee los saldos y construye la solicitud, o devuelve el asiento si la operación ya se registró. No escribe. */
-async function prepare(
+export async function prepare(
   operation: RecordOperation,
   reader: Reader,
 ): Promise<Result<{ posted: PostedEntry } | { request: PostEntryRequest }>> {
@@ -99,7 +102,10 @@ type Classifying = {
 }
 
 /** Clave de un paso que acompaña a un movimiento: repetir el registro completo tampoco duplica ese paso. */
-export const derivedKey = ({ reference, ...key }: IdempotencyKey, step: 'categorias' | 'cuotas'): IdempotencyKey => ({
+export const derivedKey = (
+  { reference, ...key }: IdempotencyKey,
+  step: 'categorias' | 'cuotas' | 'credito',
+): IdempotencyKey => ({
   ...key,
   reference: `${reference.slice(0, 180)}:${step}`,
 })

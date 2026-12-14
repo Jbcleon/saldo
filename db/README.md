@@ -16,6 +16,8 @@
 | `verification` (segunda) | Reemplaza la anterior: agrega aperturas posteriores y cierres |
 | `cards` | Condiciones, estados de cuenta y cuotas de tarjetas. No escribe asientos |
 | `cards_verification` | Agrega las tarjetas |
+| `card_amounts`, `trend` | Lectura de importes de tarjetas y resultados por mes |
+| `loan_payments` | Cuotas con interés, comisiones y seguros aparte del capital, y la cuenta nominal `insurance` |
 | `closing_payments` | Si el estado de cuenta ya incluía un pago hecho el día del cierre. Deja `verify_ledger` como lista de comprobaciones: un módulo nuevo agrega la suya ahí y amplía `command_has_result` |
 
 ## Cómo se registra una operación

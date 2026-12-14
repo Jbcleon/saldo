@@ -82,8 +82,11 @@ const rpcOver = (client: Client, session: Session): RpcClient => ({
   },
 })
 
-/** Base nueva y aislada, migrada por un rol sin superusuario, como en un servicio administrado. */
-export async function createDatabase() {
+/**
+ * Base nueva y aislada, migrada por un rol sin superusuario, como en un servicio administrado. Con `until`, queda antes de
+ * esa migración y `upgrade` aplica el resto: así se prueba actualizar una base con datos.
+ */
+export async function createDatabase(until?: string) {
   const name = `saldo_test_${randomUUID().replaceAll('-', '').slice(0, 12)}`
   const root = await connect()
   await root.query(`create database ${name}`)
@@ -99,16 +102,22 @@ export async function createDatabase() {
   await platform.query(readFileSync(new URL('../../../db/local/platform.sql', import.meta.url), 'utf8'))
   await platform.end()
   const admin = await open('saldo_migrator')
-  for (const file of migrationFiles()) {
-    await admin.query('begin')
-    await admin.query(migrationSql(file))
-    await admin.query('commit')
+  const first = until === undefined ? migrationFiles().length : migrationFiles().indexOf(until)
+  if (first < 0) throw new Error(`No existe la migración ${until}`)
+  const migrate = async (files: string[]) => {
+    for (const file of files) {
+      await admin.query('begin')
+      await admin.query(migrationSql(file))
+      await admin.query('commit')
+    }
   }
+  await migrate(migrationFiles().slice(0, first))
   const api = await open('saldo_api')
 
   return {
     admin,
     api,
+    upgrade: () => migrate(migrationFiles().slice(first)),
     connect: () => open('saldo_api'),
     ledger: (session: Session, client = api) => createLedger(rpcOver(client, session)),
     rpc: (session: Session, client = api) => rpcOver(client, session),

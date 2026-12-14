@@ -18,8 +18,8 @@ import {
   type UnitCode,
 } from '@/contracts'
 import { appliedQuotes, buildOperation, buildReversal, operationContext, valuate } from '@/domain/ledger'
-import { convert, divideRounded } from '@/domain/money'
-import { FINANCIAL_CASES, FORGED_CASES } from '../../cases/financial'
+import { allocate, convert, divideRounded } from '@/domain/money'
+import { FINANCIAL_CASES, FORGED_CASES, FORGED_LOAN_CASES, LOAN_CASES } from '../../cases/financial'
 import { ACCOUNTS } from '../../cases/operations'
 import { ROUNDING } from '../../cases/rounding'
 import {
@@ -80,6 +80,21 @@ const submit = async (request: unknown) =>
 it.each(ROUNDING)('redondeo: $num / $den', async ({ num, den, expected }) => {
   const { rows } = await db.admin.query('select private.divide_rounded($1, $2)::text as result', [`${num}`, `${den}`])
   expect(BigInt(rows[0].result)).toBe(expected)
+})
+
+it('un total se reparte igual que en el dominio', async () => {
+  const weights = fc.array(fc.bigInt({ min: 1n, max: 10n ** 18n }), { minLength: 1, maxLength: 3 })
+  const total = fc.bigInt({ min: -(10n ** 18n), max: 10n ** 18n })
+  await fc.assert(
+    fc.asyncProperty(fc.oneof(total, fc.bigInt({ min: 0n, max: 9n })), weights, async (amount, parts) => {
+      const { rows } = await db.admin.query('select private.allocate($1, $2::numeric[])::text[] as parts', [
+        `${amount}`,
+        parts.map(String),
+      ])
+      expect(rows[0].parts.map(BigInt)).toEqual(allocate(amount, parts))
+    }),
+    { numRuns: 200 },
+  )
 })
 
 describe('casos financieros compartidos', () => {
@@ -148,7 +163,7 @@ describe('casos financieros compartidos', () => {
     return { operation, apply, basis: unwrap(await ledger.operationBasis(basisQuery(operation))) }
   }
 
-  it.each(FINANCIAL_CASES)('$name', async (example) => {
+  it.each([...FINANCIAL_CASES, ...LOAN_CASES])('$name', async (example) => {
     const { operation, apply, basis } = await prepareCase(example)
     const { expected } = example
     if (expected.code !== 'ok') {
@@ -169,7 +184,7 @@ describe('casos financieros compartidos', () => {
     if (expected.unmeasured) expect(entry.unmeasuredFx).toHaveLength(1)
   })
 
-  it.each(FORGED_CASES)('rechaza $name', async (example) => {
+  it.each([...FORGED_CASES, ...FORGED_LOAN_CASES])('rechaza $name', async (example) => {
     // La cuenta ajena a la intención también existe: el rechazo no se debe a que falte.
     const card = await openAccount(ledger, 'credit_card', 'CLP')
     const { operation, apply } = await prepareCase(example)
@@ -192,6 +207,8 @@ const DEBTS = [
   ['credit_card', 'CLP'],
   ['credit_card', 'USD'],
   ['mortgage', 'CLF'],
+  ['consumer_loan', 'CLP'],
+  ['personal_loan', 'USD'],
 ] as const
 const rate = fc
   .integer({ min: 80_000, max: 120_000 })
@@ -217,6 +234,8 @@ const step = fc.record({
   // Pago en pesos de una deuda en UF por la cantidad más cercana, o a una diezmilésima de ella.
   uf: fc.constantFrom<bigint | null>(null, 0n, 0n, 1n, -1n),
   documented: fc.boolean(),
+  // Milésimas del pago que son interés, comisiones y seguros. El resto es capital.
+  charges: fc.option(fc.array(fc.integer({ min: 0, max: 350 }), { minLength: 3, maxLength: 3 })),
   forge: fc.nat(),
 })
 
@@ -270,11 +289,11 @@ it('el motor y la base deciden lo mismo en cualquier secuencia', { timeout: 600_
   await fc.assert(
     fc.asyncProperty(fc.array(step, { minLength: 5, maxLength: 25 }), fc.nat(), async (steps, unknown) => {
       await reset()
-      type Opened = { id: AccountId; unit: UnitCode }
+      type Opened = { id: AccountId; unit: UnitCode; kind: string }
       const opened: Opened[] = []
       // Una de cada secuencia parte con una apertura desconocida.
       for (const [i, [kind, unit]] of [...ASSETS, ...DEBTS].entries()) {
-        opened.push({ id: await openAccount(ledger, kind, unit, i !== unknown % 12), unit })
+        opened.push({ id: await openAccount(ledger, kind, unit, i !== unknown % 12), unit, kind })
       }
       const [assets, debts] = [opened.slice(0, ASSETS.length), opened.slice(ASSETS.length)]
       const entries: { id: EntryId; expense: Opened | null }[] = []
@@ -336,6 +355,7 @@ it('el motor y la base deciden lo mismo en cualquier secuencia', { timeout: 600_
         const from = paysUf ? at(assets, 0) : at(assets, s.from)
         let operation: RecordOperation
         let spentOn: Opened | null = null
+        let charged = false
         if (s.type === 'expense' || s.type === 'income') {
           const on = at(opened, s.to)
           if (s.type === 'expense') spentOn = on
@@ -369,6 +389,22 @@ it('el motor y la base deciden lo mismo en cualquier secuencia', { timeout: 600_
             fee,
           )
           if (from.id === to.id) continue
+          // El interés de una tarjeta y los cargos en otra unidad se rechazan: aparecen, pero poco.
+          if (
+            operation.type === 'debt_payment' &&
+            s.charges !== null &&
+            (to.kind !== 'credit_card' || s.forge % 5 === 0)
+          ) {
+            const unit = s.forge % 13 === 0 ? 'EUR' : to.unit
+            const parts = s.charges.map((share) => (into * BigInt(share)) / 1_000n)
+            const [interest, fees, insurance] = parts.map((part) => (part === 0n ? null : money(unit, part)))
+            const principal = into - parts.reduce((sum, part) => sum + part, 0n)
+            if (interest && principal > 0n) {
+              const charges = { interest, fees: fees ?? null, insurance: insurance ?? null }
+              operation = { ...operation, amountIn: money(to.unit, principal), charges }
+              charged = true
+            }
+          }
         }
         operation = { ...operation, occurredOn: s.day }
 
@@ -376,6 +412,7 @@ it('el motor y la base deciden lo mismo en cualquier secuencia', { timeout: 600_
         const built = buildOperation(operation, operationContext(basis))
         const raw = rawRequest(operation, basis)
         count(`${s.type} ${built.ok ? 'ok' : built.error.code}`)
+        if (charged) count(`cuota ${built.ok ? 'ok' : built.error.code}`)
         const context = () => JSON.stringify({ operation, basis, built }, null, 1)
         if (!built.ok) {
           expect(await submit(raw), context()).toBe(built.error.code)
@@ -417,7 +454,7 @@ it('el motor y la base deciden lo mismo en cualquier secuencia', { timeout: 600_
     { numRuns: Number(process.env.SALDO_ENGINE_RUNS ?? 40) },
   )
   // La comparación solo vale si de verdad recorrió aceptaciones y rechazos de cada operación.
-  for (const type of ['expense', 'income', 'own_transfer', 'debt_payment', 'refund', 'reversión']) {
+  for (const type of ['expense', 'income', 'own_transfer', 'debt_payment', 'cuota', 'refund', 'reversión']) {
     expect(tally[`${type} ok`], JSON.stringify(tally)).toBeGreaterThan(0)
   }
   const { rows } = await db.admin.query(
