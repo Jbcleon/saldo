@@ -1,5 +1,12 @@
 import type { Planning } from '@/application/planning'
-import type { CalendarDate, MeasuredMoney, ObligationRef, OccurrenceView, UnlinkedMovement } from '@/contracts'
+import type {
+  CalendarDate,
+  MeasuredMoney,
+  ObligationRef,
+  OccurrenceView,
+  UnitCode,
+  UnlinkedMovement,
+} from '@/contracts'
 import { pendingInstallments } from '@/domain/planning'
 
 export type AgendaStatus = OccurrenceView['state']
@@ -14,7 +21,14 @@ export type AgendaItem = {
   /** Hay un movimiento sin vincular del mismo importe: mientras no se vincule puede contarse dos veces. */
   possiblyPaid: boolean
 } & (
-  | { kind: 'recurrence'; recurrenceId: string; expectedOn: CalendarDate; candidates: UnlinkedMovement[] }
+  | {
+      kind: 'recurrence'
+      recurrenceId: string
+      expectedOn: CalendarDate
+      /** La de la recurrencia, que no cambia: en ella se confirma aunque el importe sea desconocido. */
+      unit: UnitCode
+      candidates: UnlinkedMovement[]
+    }
   | { kind: 'loan' | 'card'; accountId: string }
 )
 
@@ -31,6 +45,8 @@ export function agendaOf(
   const possibly = new Set(availability.possiblyPaid.map(refKey))
   const movements = new Map(basis.movements.map((movement) => [movement.entryId, movement]))
 
+  const units = new Map(basis.recurrences.map(({ id, versions }) => [id, versions[0]?.unit]))
+
   const recurring = occurrences.map((occurrence): AgendaItem => {
     const { recurrenceId, expectedOn } = occurrence
     const key = `${recurrenceId}-${expectedOn}`
@@ -39,6 +55,7 @@ export function agendaOf(
       key,
       recurrenceId,
       expectedOn,
+      unit: units.get(recurrenceId) ?? 'CLP',
       on: occurrence.date,
       label: occurrence.description,
       status: occurrence.state,

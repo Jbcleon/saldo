@@ -37,7 +37,11 @@ const occurrence = (expectedOn: string, state: OccurrenceView['state'], candidat
     candidates: candidates.map((entryId) => ({ entryId, exact: false })),
   }) as unknown as OccurrenceView
 const planning = {
-  basis: { movements: [movement], loans: [] } as unknown as PlanningBasis,
+  basis: {
+    movements: [movement],
+    loans: [],
+    recurrences: [{ id: ID, versions: [{ unit: 'CLF' }] }],
+  } as unknown as PlanningBasis,
   availability: { today: '2026-12-14', until: '2027-01-14', payments: [], possiblyPaid: [] } as unknown as Availability,
   occurrences: [occurrence('2026-11-05', 'review', [ENTRY]), occurrence('2027-01-05', 'expected')],
 }
@@ -63,6 +67,8 @@ describe('cronología', () => {
     expect(html).toContain('Pago sintético')
     expect(html).toContain('Confirmar sin pagar')
     expect(html).toContain('Sin dato')
+    // Sin importe conocido, se confirma igualmente en la unidad de la recurrencia.
+    expect(html).toContain('name="unit" value="CLF"')
     expect(html).not.toContain('$0')
   })
 

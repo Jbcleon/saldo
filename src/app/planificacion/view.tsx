@@ -167,7 +167,7 @@ function Resolve({ item }: { item: AgendaItem & { kind: 'recurrence' } }) {
         reference={randomUUID()}
       >
         {hidden('confirmed')}
-        <input type="hidden" name="unit" value={item.amount.state === 'unknown' ? '' : item.amount.value.unit} />
+        <input type="hidden" name="unit" value={item.unit} />
         <Field label="Fecha confirmada" name="date" type="date" required defaultValue={item.on} />
         <AmountField
           label="Importe confirmado"
