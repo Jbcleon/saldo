@@ -252,7 +252,7 @@ Planificación: recurrencias, calendarios de créditos, metas con reservas y una
 - Planificar no genera asientos. Las ocurrencias se calculan, no se guardan; un movimiento se vincula con una solo por decisión de la persona.
 - Una recurrencia pagada con tarjeta se cuenta en el estado de cuenta y no en su fecha. Lo que una reserva ya aparta para una obligación no se descuenta otra vez.
 - Pagar una cuota sí genera un asiento, con capital, interés, comisiones y seguros separados.
-- Un pago hecho el día del cierre de una tarjeta no se supone incluido en el estado de cuenta: se pregunta. Corregir el total del estado vuelve a preguntar; corregir solo el vencimiento o el mínimo conserva la respuesta.
+- Si un pago de tarjeta se contabilizó el día del cierre, se pregunta si el estado de cuenta ya lo descontaba; mientras no haya respuesta se supone que sí, que es la deuda mayor. Corregir el total del estado vuelve a preguntar; corregir solo el vencimiento o el mínimo conserva la respuesta.
 - `pnpm db:local --escenario` prepara una base aparte con seis meses de finanzas inventadas para probar la aplicación.
 
 Pendientes de decisión, no bloqueantes:
