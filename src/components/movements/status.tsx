@@ -1,4 +1,4 @@
-import { CheckCheck, Clock, type LucideIcon, TriangleAlert, Undo2 } from 'lucide-react'
+import { CheckCheck, Clock, FileDown, type LucideIcon, TriangleAlert, Undo2 } from 'lucide-react'
 import type { Movement } from '@/contracts'
 import { cn } from '../ui/cn'
 
@@ -32,6 +32,18 @@ export function StatusMark({ status }: { status: Status }) {
     >
       <Icon aria-hidden="true" className="size-3.5" />
       {STATUS_LABEL[status]}
+    </span>
+  )
+}
+
+/** Lo escrito a mano es lo normal y no se marca. Un estado «Conciliado» ya lo dice. */
+export function OriginMark({ origin, status }: Pick<Movement, 'origin' | 'status'>) {
+  if (origin === 'manual' || status === 'reconciled' || status === 'reversed') return null
+  const Icon = origin === 'imported' ? FileDown : CheckCheck
+  return (
+    <span className="inline-flex items-center gap-1 text-ink-soft text-xs">
+      <Icon aria-hidden="true" className="size-3.5" />
+      {origin === 'imported' ? 'Importado' : 'Conciliado'}
     </span>
   )
 }

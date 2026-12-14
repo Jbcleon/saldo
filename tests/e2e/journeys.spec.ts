@@ -1,6 +1,7 @@
 import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page, test } from '@playwright/test'
+import { accountRows, workbook } from '../../scripts/ingestion/documents'
 
 /**
  * Recorridos del modo local contra PostgreSQL 17, desde la interfaz. Usa su propia base (contenedor aparte) y la recrea
@@ -307,6 +308,44 @@ test('planificar: recurrencia, omisión, meta con reserva y calendario de un cr�
   await expectBalance(page, 'Recorrido préstamo', '$195.000')
 })
 
+test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano', async ({ page }) => {
+  test.slow()
+  await register(page, 'gasto', { Cuenta: 'Recorrido corriente', Importe: '1.234', Descripción: 'Anotado recorrido' })
+  await expect(page.getByText('Movimiento registrado.')).toBeVisible()
+
+  const today = new Date().toLocaleDateString('en-CA')
+  const movements = [
+    { on: today, description: 'Anotado recorrido', amount: -1_234 },
+    { on: today, description: 'Importado recorrido', amount: -2_000 },
+  ]
+  const statement = { issuedOn: today, account: '0012340099', opening: 500_000, movements }
+  const cartola = Buffer.from(workbook({ cartola: accountRows(statement) }, 'xls'))
+
+  await page.goto(`${base}/automatizacion`)
+  await page
+    .locator('#file')
+    .setInputFiles({ name: 'cartola.xls', mimeType: 'application/vnd.ms-excel', buffer: cartola })
+  await page.getByRole('button', { name: 'Ver contenido' }).click()
+  await page.getByLabel(/Cuenta 0099 en CLP/).selectOption({ label: 'Recorrido corriente' })
+  await page.getByRole('button', { name: 'Importar para revisar' }).click()
+  await expect(page.getByText(/2 por confirmar\./)).toBeVisible()
+
+  await page.getByRole('link', { name: /Importado recorrido/ }).click()
+  await page.getByRole('button', { name: 'Confirmar gasto' }).click()
+  await expect(page.getByRole('link', { name: 'Ver el movimiento' })).toBeVisible()
+  await openMovement(page, 'Importado recorrido')
+  await expect(page.getByText('Se importó desde aquí.')).toBeVisible()
+
+  await page.goto(`${base}/automatizacion`)
+  await page.getByRole('link', { name: /Anotado recorrido/ }).click()
+  await page.getByRole('button', { name: 'Es el mismo' }).click()
+  await expect(page.getByRole('button', { name: 'Volver a revisar' })).toBeVisible()
+  await openMovement(page, 'Anotado recorrido')
+  await expect(page.getByText('Se vinculó como respaldo.')).toBeVisible()
+  await page.goto(`${base}/automatizacion`)
+  await expect(page.getByText('Nada por revisar')).toBeVisible()
+})
+
 test('las pantallas con datos guardados son accesibles y sin desborde', async ({ page }) => {
   // Analiza cada pantalla en tres anchos: con la suite completa no cabe en el límite normal.
   test.slow()
@@ -318,6 +357,7 @@ test('las pantallas con datos guardados son accesibles y sin desborde', async ({
     '/tarjetas',
     '/planificacion',
     '/metas',
+    '/automatizacion',
     '/configuracion/categorias',
   ]) {
     await page.goto(`${base}${route}`)
