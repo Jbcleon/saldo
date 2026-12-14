@@ -14,7 +14,7 @@ function contributionsUntil(today: CalendarDate, targetOn: CalendarDate): bigint
 
 /** Cuánto lleva una meta y cuánto le falta. Solo calcula: no mueve ni reserva dinero. */
 export const goalProgress = (
-  { id: goalId, name, target, targetOn, covers, reserves }: Goal,
+  { id: goalId, name, target, targetOn, covers, status, closedOn, reserves }: Goal,
   input: ValuationInput,
 ): Result<GoalProgress> =>
   attempt(() => {
@@ -28,8 +28,8 @@ export const goalProgress = (
         unit,
       ),
     )
-    const base = { goalId, name, target, targetOn, covers, reserved }
-    if (target === null) return { ...base, remaining: null, monthly: null }
+    const base = { goalId, name, target, targetOn, covers, status, closedOn, reserved }
+    if (target === null || status !== 'active') return { ...base, remaining: null, monthly: null }
 
     const wanted = inUnit({ state: 'known', value: target })
     const reasons = [...new Set([...reasonsOf(wanted), ...reasonsOf(reserved)])]
