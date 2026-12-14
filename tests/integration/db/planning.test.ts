@@ -583,6 +583,25 @@ describe('cuotas pagadas', () => {
     unwrap(await schedule(loan, [1, 2, 3]))
   })
 
+  it('dos vínculos simultáneos de la misma cuota con pagos y claves distintas: gana uno', async () => {
+    const numbers = Array.from({ length: 10 }, (_, i) => i + 1)
+    unwrap(await schedule(loan, numbers))
+    const ledgers = await Promise.all([1, 2].map(async () => db.ledger(user(subject), await db.connect())))
+    for (const number of numbers) {
+      const entries = [await pay(loan), await pay(loan)]
+      const results = await Promise.all(
+        ledgers.map((own, i) =>
+          own.planning.settleLoanInstallment({
+            ...{ idempotency: manual(), accountId: loan, number, entryIds: [entries[i] as EntryId] },
+          }),
+        ),
+      )
+      const winner = results.findIndex((result) => result.ok)
+      expect(results.filter((_, i) => i !== winner)).toEqual([code('already_resolved')])
+      expect((await settled())?.[number - 1]).toEqual({ number, entryIds: [entries[winner]] })
+    }
+  })
+
   it('vincula sus pagos y un segundo pago no reemplaza al primero', async () => {
     const [first, second] = [await pay(loan, 60n), await pay(loan, 40n)]
     const before = await written()
