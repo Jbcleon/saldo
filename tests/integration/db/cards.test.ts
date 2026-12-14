@@ -220,6 +220,19 @@ describe('estados de cuenta', () => {
     expect(rows.map((row) => row.answer)).toEqual(['excluded', 'included'])
   })
 
+  it('la respuesta se compara con el estado de cuenta de ese cierre, aunque el último registrado sea de otro', async () => {
+    await buy(10_000n, '2026-01-20')
+    const entryId = await pay(4_000n, '2026-01-20')
+    unwrap(await ledger.cards.recordStatement(statement()))
+    const earlier = { closingOn: '2025-12-20', dueOn: '2026-01-05' }
+    unwrap(await ledger.cards.recordStatement(statement({ ...earlier, total: clp(1_000n) })))
+    unwrap(await ledger.cards.answerClosingPayment({ idempotency: manual(), entryId, answer: 'excluded' }))
+    const answer = async () => (await basis()).sinceClosing?.onClosing[0]?.answer
+    expect(await answer()).toBe('excluded')
+    unwrap(await ledger.cards.recordStatement(statement({ ...earlier, total: clp(2_000n) })))
+    expect(await answer()).toBe('excluded')
+  })
+
   it('un pago del día del cierre en otra moneda aparece una vez, aunque tenga diferencia de cambio', async () => {
     const visa = await openAccount(ledger, 'credit_card', 'USD')
     unwrap(await post(ledger, single('expense', visa, usd(10_000n), [quote('USD', '900')])))

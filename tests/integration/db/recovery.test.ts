@@ -34,6 +34,7 @@ let backup: string
 let ana: string
 let beto: string
 let purchase: EntryId
+let reported: Record<'december' | 'first' | 'corrected', string>
 let retry: PostEntryRequest
 
 const CARD = {
@@ -143,7 +144,16 @@ beforeAll(async () => {
   unwrap(await ledger.cards.setInstallmentPlan({ idempotency: manual(), entryId: bought, ...plan }))
   const settled = transfer('debt_payment', [bank, money('CLP', 700n)], [visa, money('CLP', 700n)])
   const { entryId } = unwrap(await post(ledger, { ...settled, postedOn: '2026-01-20' }))
-  unwrap(await ledger.cards.answerClosingPayment({ idempotency: manual(), entryId, answer: 'excluded' }))
+  const report = async (changes: object) =>
+    unwrap(await ledger.cards.recordStatement({ idempotency: manual(), accountId: visa, ...statement, ...changes }))
+      .statementId
+  const answer = async (given: 'included' | 'excluded') =>
+    unwrap(await ledger.cards.answerClosingPayment({ idempotency: manual(), entryId, answer: given }))
+  const december = await report({ closingOn: '2025-12-20', dueOn: '2026-01-05' })
+  const first = await report({})
+  await answer('excluded')
+  reported = { december, first, corrected: await report({ total: money('CLP', 30_100n) }) }
+  await answer('included')
   const discarded = { operation: clpSingle('expense', bank, 3n), reason: 'fx_missing' }
   const { reviewId } = unwrap(await ledger.enqueue(discarded))
   unwrap(await ledger.resolve({ action: 'dismiss', reviewId, note: 'Duplicada' }))
@@ -252,6 +262,19 @@ describe('restauración', () => {
       (rows) => rows.replace('"excluded"', '"included"'),
     ],
     ['una respuesta omitida', 'public.closing_payment_answers', () => '[]'],
+    [
+      'el cierre de una respuesta',
+      'public.closing_payment_answers',
+      (rows) => rows.replace(reported.first, reported.december),
+    ],
+    [
+      'la versión que se vio al responder',
+      'public.closing_payment_answers',
+      (rows) =>
+        rows.replace(/"statement_id": "([^"]+)"/g, (_, id) => {
+          return `"statement_id": "${id === reported.first ? reported.corrected : reported.first}"`
+        }),
+    ],
     ['un plan de cuotas omitido', 'public.installment_plans', () => '[]'],
     ['una operación en revisión', 'public.reviews', (rows) => rows.replace('"minor": "1"', '"minor": "2"')],
   ])('rechaza un respaldo coherente con %s alterada', async (_, table, change) => {
