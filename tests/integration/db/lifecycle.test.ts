@@ -296,3 +296,31 @@ describe('cierre', () => {
     expect(unwrap(await ledger.accounts()).find((account) => account.id === id)?.status).toBe('closed')
   })
 })
+
+const pesos = (minor: bigint) => money('CLP', minor)
+it('actualizar una base con datos agrega la cuenta de seguros y conserva la historia', async () => {
+  const old = await createDatabase('20261213220000_loan_payments.sql')
+  await old.provision('ana')
+  const ana = old.ledger(user('ana'))
+  const checking = await openAccount(ana, 'checking', 'CLP')
+  const loan = await openAccount(ana, 'consumer_loan', 'CLP')
+  const plain = transfer('debt_payment', [checking, pesos(100n)], [loan, pesos(100n)])
+  const { entryId } = unwrap(await post(ana, plain))
+  const before = unwrap(await ana.entry(entryId))
+
+  await old.upgrade()
+  expect(unwrap(await ana.entry(entryId))).toEqual(before)
+  // Repetir un pago anterior sigue siendo el mismo, y los nuevos ya admiten cargos.
+  expect(unwrap(await post(ana, plain))).toMatchObject({ outcome: 'replayed', entryId })
+  const charges = { interest: pesos(20n), fees: null, insurance: pesos(5n) }
+  const charged = { ...transfer('debt_payment', [checking, pesos(100n)], [loan, pesos(75n)]), charges }
+  const { postings } = unwrap(await ana.entry(unwrap(await post(ana, charged)).entryId))
+  expect(postings.map(({ account, amount }) => [account.kind === 'system' ? account.role : '', amount.minor])).toEqual([
+    ['', '-100'],
+    ['', '75'],
+    ['interest', '20'],
+    ['insurance', '5'],
+  ])
+  expect(unwrap(await ana.account(loan)).account.balance).toEqual({ state: 'known', value: pesos(-175n) })
+  await old.drop()
+})

@@ -22,7 +22,7 @@ import {
   valuate,
 } from '@/domain/ledger'
 import { aggregateOf, quoteApplicability } from '@/domain/money'
-import { FINANCIAL_CASES, FORGED_CASES } from '../../cases/financial'
+import { FINANCIAL_CASES, FORGED_CASES, FORGED_LOAN_CASES, LOAN_CASES } from '../../cases/financial'
 import { account, carrying, clp, draft, foreign, system } from '../../cases/journal'
 import {
   bookOf,
@@ -42,7 +42,7 @@ import {
 } from './support'
 
 describe('intenciones y lecturas compartidas con persistencia', () => {
-  it.each(FINANCIAL_CASES)('$name', ({ operation, basis, expected }) => {
+  it.each([...FINANCIAL_CASES, ...LOAN_CASES])('$name', ({ operation, basis, expected }) => {
     const context = operationContext(basis)
     const result = buildOperation(operation, context)
     expect(codeOf(result)).toBe(expected.code)
@@ -79,7 +79,7 @@ describe('intenciones y lecturas compartidas con persistencia', () => {
 })
 
 describe('asientos alterados', () => {
-  it.each(FORGED_CASES)('rechaza $name', ({ operation, basis, forge }) => {
+  it.each([...FORGED_CASES, ...FORGED_LOAN_CASES])('rechaza $name', ({ operation, basis, forge }) => {
     const context = operationContext(basis)
     const built = expectOk(buildOperation(operation, context))
     expect(codeOf(validateDraft(built.draft, context))).toBe('ok')
@@ -102,7 +102,7 @@ it('la comprobación no depende del orden de las claves que devuelve jsonb', () 
         .map(([key, item]) => [key, shuffle(item)]),
     )
   }
-  for (const { operation, basis, expected } of FINANCIAL_CASES) {
+  for (const { operation, basis, expected } of [...FINANCIAL_CASES, ...LOAN_CASES]) {
     if (expected.code !== 'ok') continue
     const built = expectOk(buildOperation(operation, operationContext(basis)))
     const request = { idempotency: operation.idempotency, draft: built.draft, basis: built.basis }
