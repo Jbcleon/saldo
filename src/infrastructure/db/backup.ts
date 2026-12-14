@@ -146,6 +146,8 @@ export async function restoreData(client: SqlClient, backup: string, schema: str
     for (const [index, name] of TABLES.entries()) {
       if ((await readTable(client, name)) !== contents[index]) throw new Error(`${name} no quedó igual al respaldo`)
     }
+    // Las tablas recién llenadas no tienen estadísticas, y sin ellas la verificación tarda mucho más.
+    await client.query(`analyze ${TABLES.join(', ')}`)
     await client.query('select private.verify_ledger()')
   })
 }

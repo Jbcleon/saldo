@@ -86,11 +86,15 @@ begin
     raise exception using errcode = 'data_corrupted', message = 'una decisión sobre un registro importado no es válida';
   end if;
 
+  -- La situación se calcula una vez por propietario: por comando, restaurar tardaría minutos.
   if exists (
+    with states as materialized (
+      select found.* from public.owners owner cross join lateral private.record_states(owner.id) found
+    )
     select from private.commands command
     left join public.import_records record on record.id = private.imported_record(command.reference)
       and record.owner_id = command.owner_id and record.connection_id = command.connection_id
-    left join lateral private.record_states(command.owner_id, array[record.id]) states on true
+    left join states on states.record_id = record.id
     left join public.journal_entries entry on entry.command_id = command.id
     left join public.card_statements statement on statement.command_id = command.id
     where private.imported_record(command.reference) is not null and command.source <> 'manual' and (

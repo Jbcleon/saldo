@@ -46,7 +46,10 @@ let beto: string
 let purchase: EntryId
 let reported: Record<'december' | 'first' | 'corrected', string>
 let retry: PostEntryRequest
-let imported: Record<'born' | 'existing' | 'linked' | 'pending' | 'confirmed', string>
+let imported: Record<
+  'born' | 'existing' | 'linked' | 'pending' | 'confirmed' | 'retried' | 'reopened' | 'connection',
+  string
+>
 const LINK = { institutionId: 'banco-ejemplo', ref: '1111', unit: 'CLP' }
 
 const CARD = {
@@ -256,7 +259,11 @@ async function importing(ledger: ReturnType<TestDatabase['ledger']>, bank: Accou
   const read = { cursor: 'punto-1', gap: { from: '2026-01-01', to: '2026-01-02' }, ignored: 2, unreadable: 0 }
   unwrap(await imports.finishSync({ result: 'completed', syncId: await turn(), ...read }))
   unwrap(await imports.finishSync({ result: 'failed', syncId: await turn(), reason: 'unavailable' }))
-  imported = { born, existing, linked: id(2), pending: id(6), confirmed: id(0) }
+  // A mano sí se puede registrar algo anterior a la apertura de la cuenta.
+  const early = { occurredOn: '2025-12-30', postedOn: '2025-12-30', idempotency: manual('antes-de-abrir') }
+  unwrap(await post(ledger, { ...clpSingle('expense', bank, 105n), ...early }))
+  const records = { linked: id(2), pending: id(6), confirmed: id(0), retried: id(1), reopened: id(4) }
+  imported = { born, existing, connection: connectionId, ...records }
 }
 
 beforeAll(async () => {
@@ -498,6 +505,23 @@ describe('restauración', () => {
         )
         return JSON.stringify(decisions)
       },
+    ],
+    [
+      'el intento de un registro',
+      'private.commands',
+      (rows) => rows.replace(recordReference(imported.retried, 2), recordReference(imported.retried, 3)),
+    ],
+    [
+      'un asiento anterior a la apertura atribuido a un documento',
+      'private.commands',
+      (rows) =>
+        JSON.stringify(
+          JSON.parse(rows).map((row: { reference: string }) => {
+            if (row.reference !== 'antes-de-abrir') return row
+            const reference = recordReference(imported.reopened, 1)
+            return { ...row, source: 'file', connection_id: imported.connection, reference }
+          }),
+        ),
     ],
     ['el texto de una regla', 'public.category_rules', (rows) => rows.replace('"Comercio a"', '"Comercio b"')],
     ['la versión de un vínculo', 'public.source_links', (rows) => rows.replace('"version": 1', '"version": 2')],
