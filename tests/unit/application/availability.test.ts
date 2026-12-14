@@ -16,6 +16,7 @@ import {
   PlanningBasisSchema,
   type Recurrence,
   SYSTEM_ACCOUNT_ROLES,
+  type UnlinkedMovement,
 } from '@/contracts'
 import { ACCOUNTS, type AccountKey, entryId, expectOk, idOf } from '../domain/support'
 
@@ -57,6 +58,7 @@ type Input = {
   recurrences?: Recurrence[]
   loans?: LoanSchedule[]
   goals?: Goal[]
+  movements?: UnlinkedMovement[]
   officialQuotes?: FxQuote[]
 }
 const basis = ({ accounts = [holding('bank', 1_000_000n)], officialQuotes = [official], ...rest }: Input) =>
@@ -76,7 +78,7 @@ const basis = ({ accounts = [holding('bank', 1_000_000n)], officialQuotes = [off
       },
       reviewCount: 0,
     },
-    ...{ horizon: 1 as const, cards: [], recurrences: [], loans: [], goals: [], ...rest },
+    ...{ horizon: 1 as const, cards: [], recurrences: [], loans: [], goals: [], movements: [], ...rest },
   })
 const view = (input: Input, horizon?: Horizon) =>
   AvailabilitySchema.parse(expectOk(availabilityFrom(basis(input), horizon)))
@@ -378,10 +380,156 @@ describe('reservas', () => {
           expect(covered).toBeLessThanOrEqual(reserved)
           expect(covered).toBeLessThanOrEqual(committed)
           expect(free).toBe(liquid - reserved - (committed - covered))
-          expect(result.payments.reduce((sum, { bookAmount }) => sum + minorOf(bookAmount), 0n)).toBe(committed)
+          const sumOf = (parts: MeasuredAggregateMoney[]) => parts.reduce((sum, part) => sum + minorOf(part), 0n)
+          expect(sumOf(result.payments.map(({ bookAmount }) => bookAmount))).toBe(committed)
+          expect(sumOf(result.payments.map((payment) => payment.covered))).toBe(covered)
+          expect(sumOf(result.liquidAccounts.map(({ bookAmount }) => bookAmount))).toBe(liquid)
+          expect(sumOf(result.liquidReserves.map(({ bookAmount }) => bookAmount))).toBe(reserved)
         },
       ),
       { numRuns: 150 },
     )
+  })
+})
+
+describe('desglose de cada cifra', () => {
+  it('nombra las cuentas, las reservas y los ingresos que componen cada total', () => {
+    const investment = { ...holding('savings', 500_000n), productKind: 'investment' as const }
+    const result = view({
+      accounts: [holding('bank', 1_000_000n), investment],
+      recurrences: [recurrence(1, { kind: 'income', amount: clp(900_000n) })],
+      goals: [
+        goal(10, [
+          ['bank', clp(200_000n)],
+          ['savings', clp(100_000n)],
+        ]),
+      ],
+    })
+    expect(result.liquidAccounts).toEqual([
+      { accountId: idOf('bank'), amount: known(1_000_000n), bookAmount: known(1_000_000n) },
+    ])
+    expect(result.liquidReserves).toEqual([
+      { goalId: uuid(10), accountId: idOf('bank'), amount: known(200_000n), bookAmount: known(200_000n) },
+    ])
+    expect(result.incomes).toMatchObject([
+      { date: '2026-04-05', description: 'Recurrencia 1', amount: known(900_000n) },
+    ])
+  })
+
+  it('una cuenta sin saldo inicial es desconocida, y un cero vale cero aunque falte la cotización', () => {
+    const accounts = [
+      holding('bank', 5n, false),
+      { ...holding('savings', 0n), unit: 'USD' as const, quantity: money('USD', 0n) },
+    ]
+    expect(view({ accounts }).liquidAccounts).toMatchObject([
+      { bookAmount: unknown('opening_unknown') },
+      { bookAmount: known(0n) },
+    ])
+  })
+
+  it('una reserva cubre primero lo que vence antes', () => {
+    const goals = [goal(10, [['bank', clp(150_000n)]], { kind: 'recurrence', recurrenceId: uuid(1) })]
+    const { payments } = view({ recurrences: [recurrence(1)], goals }, 3)
+    expect(payments.map(({ covered }) => covered)).toEqual([known(100_000n), known(50_000n), known(0n)])
+  })
+
+  it('nombra lo que se debe y no se sabe cuándo vence', () => {
+    const input = { ...withCard(0n), cards: [card(0n, 0n, null)] }
+    const result = view({ ...input, recurrences: [recurrence(1, { account: 'card' })] })
+    expect(result.undated).toEqual([
+      {
+        accountId: idOf('card'),
+        ref: { kind: 'recurrence', recurrenceId: uuid(1), expectedOn: '2026-04-05' },
+        amount: known(100_000n),
+      },
+    ])
+  })
+})
+
+describe('ocurrencias confirmadas', () => {
+  const confirmed = (expectedOn: string, date: string, amount = 80_000n) => ({
+    resolved: [{ expectedOn, resolution: { state: 'confirmed' as const, date, amount: clp(amount) } }],
+  })
+
+  it('cambia la fecha y el importe de esa ocurrencia, y de ninguna otra', () => {
+    const recurrences = [recurrence(1, confirmed('2026-04-05', '2026-04-10'))]
+    const { payments, committed } = view({ recurrences }, 3)
+    expect(payments.map(({ dueOn, amount }) => [dueOn, minorOf(amount)])).toEqual([
+      ['2026-04-10', 80_000n],
+      ['2026-05-05', 100_000n],
+      ['2026-06-05', 100_000n],
+    ])
+    expect(committed).toEqual(known(280_000n))
+  })
+
+  it('entra o sale del horizonte según la fecha confirmada', () => {
+    expect(view({ recurrences: [recurrence(1, confirmed('2026-04-05', '2026-04-26'))] }).committed).toEqual(known(0n))
+    const early = [recurrence(1, confirmed('2026-05-05', '2026-04-24'))]
+    expect(view({ recurrences: early }).committed).toEqual(known(180_000n))
+  })
+
+  it('una fecha pasada que se confirma para después vuelve a descontarse', () => {
+    const recurrences = [recurrence(1, { startsOn: '2026-03-01', endsOn: '2026-03-31' })]
+    expect(view({ recurrences }).unconfirmed).toHaveLength(1)
+    const later = [{ ...recurrences[0], ...confirmed('2026-03-05', '2026-03-28') } as Recurrence]
+    expect(view({ recurrences: later })).toMatchObject({ unconfirmed: [], committed: known(80_000n) })
+    // Si esa fecha también pasa, se pregunta otra vez.
+    const again = [{ ...recurrences[0], ...confirmed('2026-03-05', '2026-03-20') } as Recurrence]
+    expect(view({ recurrences: again })).toMatchObject({
+      unconfirmed: [{ expectedOn: '2026-03-05' }],
+      committed: unknown('pending_review'),
+    })
+  })
+})
+
+describe('movimientos sin vincular', () => {
+  const ref = { kind: 'recurrence', recurrenceId: uuid(1), expectedOn: '2026-03-27' }
+  const recurrences = [recurrence(1, { startsOn: '2026-03-27', day: 27, endsOn: '2026-03-31' })]
+  const movement = (extra: Partial<UnlinkedMovement> = {}): UnlinkedMovement => ({
+    entryId: entryId(7),
+    kind: 'expense',
+    accountId: idOf('bank'),
+    occurredOn: '2026-03-24',
+    description: 'Pago sintético',
+    amount: clp(100_000n),
+    ...extra,
+  })
+
+  it('una coincidencia exacta deja estimado el total, sin dejar de descontar la obligación', () => {
+    const result = view({ recurrences, movements: [movement()] })
+    expect(result.possiblyPaid).toEqual([ref])
+    expect(result.committed).toEqual(estimated(100_000n, 'pending_review'))
+    expect(result.free).toEqual(estimated(900_000n, 'pending_review'))
+  })
+
+  it('otro importe, otra cuenta, otro tipo o una fecha lejana no son una coincidencia', () => {
+    const others = [
+      { amount: clp(99_999n) },
+      { accountId: idOf('savings') },
+      { kind: 'income' as const },
+      { occurredOn: '2026-03-23' },
+    ]
+    const result = view({ recurrences, movements: others.map(movement) })
+    expect(result).toMatchObject({ possiblyPaid: [], committed: known(100_000n) })
+  })
+
+  it('un ingreso que quizás ya llegó solo vuelve estimado lo esperado', () => {
+    const result = view({
+      recurrences: [{ ...recurrence(1, { kind: 'income', startsOn: '2026-03-27', day: 27, endsOn: '2026-03-31' }) }],
+      movements: [movement({ kind: 'income' })],
+    })
+    expect(result.expectedIncome).toEqual(estimated(100_000n, 'pending_review'))
+  })
+
+  it('también avisa del pago de una cuota que no se vinculó', () => {
+    const result = view({
+      accounts: [holding('bank', 1_000_000n), holding('mortgage', -1_000_000n)],
+      loans: [loan([[4, '2026-03-30', clp(100_000n)]])],
+      movements: [movement({ kind: 'debt_payment', accountId: idOf('mortgage') })],
+    })
+    expect(result.possiblyPaid).toEqual([
+      { kind: 'loan', accountId: idOf('mortgage'), number: 4, expectedOn: '2026-03-30' },
+    ])
+    expect(result.committed).toEqual(estimated(100_000n, 'pending_review'))
   })
 })

@@ -141,6 +141,7 @@ it('el dinero libre admite datos desconocidos y un horizonte que no termina ante
     unconfirmed: [],
     overReserved: [],
     unscheduled: [ID],
+    ...{ liquidAccounts: [], liquidReserves: [], incomes: [], undated: [], possiblyPaid: [] },
   }
   expect(AvailabilitySchema.safeParse(view).success).toBe(true)
   expect(AvailabilitySchema.safeParse({ ...view, until: '2026-01-14' }).success).toBe(false)

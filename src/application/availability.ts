@@ -35,5 +35,6 @@ export function availabilityFrom(basis: PlanningBasis, horizon: Horizon = DEFAUL
     recurrences: basis.recurrences,
     loans: basis.loans,
     goals: basis.goals,
+    movements: basis.movements,
   })
 }
