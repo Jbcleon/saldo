@@ -1,18 +1,46 @@
 import type { Metadata } from 'next'
+import { PageHeader } from '@/components/ui/page-header'
+import { LoadError } from '@/components/ui/states'
 import { Unavailable } from '@/components/ui/unavailable'
+import { INSTITUTION_PROFILES } from '@/infrastructure/ingestion/catalog'
+import { getSession } from '../_data/reader'
+import { Automation } from './view'
 
 export const metadata: Metadata = { title: 'Automatización' }
 
-export default function AutomationPage() {
+export default async function AutomationPage() {
+  const session = getSession()
+  if (!session) {
+    return (
+      <Unavailable
+        title="Automatización"
+        meanwhile="No hay ninguna fuente conectada. Saldo no lee tu correo ni tus cuentas."
+        planned={[
+          'Importar cartolas y revisarlas antes de guardarlas.',
+          'Conectar fuentes con tu permiso y revocarlas cuando quieras.',
+          'Resolver conflictos y definir reglas.',
+        ]}
+      />
+    )
+  }
+  const [basis, accounts, categories] = await Promise.all([
+    session.imports.basis(),
+    session.reader.accounts(),
+    session.categories.list(),
+  ])
   return (
-    <Unavailable
-      title="Automatización"
-      meanwhile="No hay ninguna fuente conectada. Saldo no lee tu correo ni tus cuentas."
-      planned={[
-        'Importar cartolas y revisarlas antes de guardarlas.',
-        'Conectar fuentes con tu permiso y revocarlas cuando quieras.',
-        'Resolver conflictos y definir reglas.',
-      ]}
-    />
+    <>
+      <PageHeader title="Automatización" lead="Carga tus documentos y confirma lo que se registra." />
+      {basis.ok && accounts.ok && categories.ok ? (
+        <Automation
+          basis={basis.value}
+          institutions={INSTITUTION_PROFILES}
+          accounts={accounts.value}
+          categories={categories.value}
+        />
+      ) : (
+        <LoadError />
+      )}
+    </>
   )
 }

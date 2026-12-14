@@ -1,0 +1,168 @@
+import { randomUUID } from 'node:crypto'
+import { ChevronRight } from 'lucide-react'
+import Link from 'next/link'
+import { ActionForm } from '@/components/forms/action-form'
+import { formatFullDay } from '@/components/ui/format'
+import { Amount } from '@/components/ui/money'
+import { Section } from '@/components/ui/page-header'
+import { Notice } from '@/components/ui/states'
+import type { Category, ImportBasis, ImportedRecord, InstitutionProfile } from '@/contracts'
+import * as actions from '../_forms/actions'
+import { EVIDENCE_LABEL, NOTICE_LABEL, signed } from './labels'
+import { Upload } from './upload'
+
+type Props = {
+  basis: ImportBasis
+  institutions: readonly InstitutionProfile[]
+  accounts: readonly { id: string; name: string }[]
+  categories: readonly Category[]
+}
+
+const CHANNEL_LABEL = { file: 'Archivos', email: 'Buzón ficticio', api: 'Proveedor' } as const
+
+function Pending({ record, account }: { record: ImportedRecord; account: string | undefined }) {
+  const { content } = record
+  const title =
+    content.type === 'movement'
+      ? content.movement.description
+      : `Estado de cuenta al ${formatFullDay(content.statement.closingOn)}`
+  const when = content.type === 'movement' ? formatFullDay(content.movement.occurredOn) : null
+  return (
+    <li>
+      <Link href={`/automatizacion/revisar/${record.id}`} className="flex min-h-11 items-center gap-3 py-3">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{title}</span>
+          <span className="block text-ink-soft text-sm">
+            {[when, account ?? 'Sin cuenta'].filter(Boolean).join(' · ')}
+          </span>
+        </span>
+        <Amount
+          value={content.type === 'movement' ? signed(content.movement) : content.statement.total}
+          className="font-semibold"
+        />
+        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-ink-soft" />
+      </Link>
+    </li>
+  )
+}
+
+export function Automation({ basis, institutions, accounts, categories }: Props) {
+  const names = new Map(accounts.map(({ id, name }) => [id, name]))
+  const email = basis.connections.find(({ channel }) => channel === 'email')
+  return (
+    <>
+      <Section title={basis.pendingCount ? `Por confirmar (${basis.pendingCount})` : 'Por confirmar'}>
+        {basis.pending.length === 0 ? (
+          <Notice title="Nada por revisar">Lo que cargues esperará aquí. Nada se registra sin tu confirmación.</Notice>
+        ) : (
+          <ul className="divide-y divide-rule">
+            {basis.pending.map((record) => (
+              <Pending key={record.id} record={record} account={names.get(record.accountId ?? '')} />
+            ))}
+          </ul>
+        )}
+        {basis.pendingCount > basis.pending.length ? (
+          <p className="field-hint">
+            Se muestran los {basis.pending.length} más antiguos. El resto aparece al resolver estos.
+          </p>
+        ) : null}
+      </Section>
+
+      <Section title="Cargar un documento">
+        <Upload action={actions.uploadDocument} institutions={institutions.map(({ id, name }) => ({ id, name }))} />
+      </Section>
+
+      <Section title="Correo">
+        <p className="text-ink-soft text-sm">
+          Un buzón ficticio para probar. Saldo no lee tu correo ni tus cuentas reales.
+        </p>
+        {email?.lastSyncedAt ? (
+          <p className="text-sm">Última revisión: {formatFullDay(email.lastSyncedAt.slice(0, 10))}.</p>
+        ) : null}
+        {email?.attempt && email.attempt.state !== 'running' ? (
+          <p className="text-negative text-sm">El último intento falló. Lo ya recibido se conserva.</p>
+        ) : null}
+        {email?.skipped?.unreadable ? (
+          <p className="text-negative text-sm">
+            {email.skipped.unreadable} avisos no se pudieron leer: puede faltar un movimiento.
+          </p>
+        ) : null}
+        {email?.gaps.map((gap) => (
+          <p key={gap.from} className="text-negative text-sm">
+            No se pudo leer del {formatFullDay(gap.from)} al {formatFullDay(gap.to)}.
+          </p>
+        ))}
+        <ActionForm action={actions.syncMailbox} submitLabel="Revisar el buzón" variant="secondary" />
+      </Section>
+
+      {basis.batches.length ? (
+        <details className="filter-disclosure">
+          <summary>Documentos recibidos ({basis.batches.length})</summary>
+          <ul className="mt-2 divide-y divide-rule">
+            {basis.batches.map((batch) => (
+              <li key={batch.id} className="py-3 text-sm">
+                <p className="break-words font-medium">{batch.name}</p>
+                <p className="text-ink-soft">
+                  {CHANNEL_LABEL[basis.connections.find(({ id }) => id === batch.connectionId)?.channel ?? 'file']},{' '}
+                  {formatFullDay(batch.receivedAt.slice(0, 10))}: {batch.records.pending} por confirmar,{' '}
+                  {batch.records.confirmed} importados, {batch.records.linked} conciliados, {batch.records.dismissed}{' '}
+                  descartados.
+                </p>
+                {batch.notices.map((notice) => (
+                  <p key={`${notice.code}${notice.locator}`} className="text-negative">
+                    {NOTICE_LABEL[notice.code]}
+                    {notice.locator ? ` (${notice.locator})` : ''}
+                  </p>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+
+      {basis.rules.length ? (
+        <details className="filter-disclosure">
+          <summary>Reglas de categoría ({basis.rules.length})</summary>
+          <ul className="mt-2 divide-y divide-rule">
+            {basis.rules.map((rule) => (
+              <li key={rule.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                <span>
+                  «{rule.contains}»: {categories.find(({ id }) => id === rule.categoryId)?.name ?? 'Categoría'}
+                  {rule.enabled ? '' : ' (desactivada)'}
+                </span>
+                <ActionForm
+                  action={actions.toggleRule}
+                  reference={randomUUID()}
+                  submitLabel={rule.enabled ? 'Desactivar' : 'Activar'}
+                  variant="secondary"
+                >
+                  <input type="hidden" name="ruleId" value={rule.id} />
+                </ActionForm>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+
+      <details className="filter-disclosure">
+        <summary>Formatos que se reconocen</summary>
+        {institutions.map((institution) => (
+          <div key={institution.id}>
+            <h3 className="mt-3 font-medium">{institution.name}</h3>
+            <ul className="divide-y divide-rule">
+              {institution.sources.map((source) => (
+                <li key={source.id} className="py-2 text-sm">
+                  <p>
+                    {source.label}
+                    {source.formats.length ? ` (${source.formats.join(', ').toUpperCase()})` : ' (correo)'}
+                  </p>
+                  <p className="text-ink-soft">{EVIDENCE_LABEL[source.evidence]}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </details>
+    </>
+  )
+}
