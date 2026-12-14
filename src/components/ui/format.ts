@@ -46,6 +46,7 @@ export const GAP_LABEL: Record<GapReason, string> = {
   source_outdated: 'hay datos desactualizados',
   reference_quote: 'se usa una cotización de referencia anterior',
   issuer_unconfirmed: 'falta la confirmación del emisor',
+  projected: 'algunos importes son proyecciones',
   not_tracked: 'no se registra todavía',
 }
 
