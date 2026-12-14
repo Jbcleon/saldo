@@ -30,6 +30,19 @@ pnpm db:local
 pnpm dev:local
 ```
 
+Para probarla con seis meses de finanzas inventadas, usa la base aparte del escenario ([detalle](db/README.md)):
+
+```bash
+pnpm db:local --escenario
+SALDO_DATABASE_URL=postgresql://saldo_api@127.0.0.1:55440/saldo_local_escenario pnpm dev:local
+```
+
+## Estado
+
+Funciona en local: cuentas y movimientos con categorías y revisión, tarjetas con cuotas y estados de cuenta, créditos en CLP y UF, dinero libre por horizonte, recurrencias, metas y reservas.
+
+Pendiente: importación y conexiones bancarias (hoy se registra a mano), presupuestos y simulaciones, intereses y prepagos de tarjeta, autenticación, respaldos en la nube, despliegue y la revisión independiente exigida antes de usar datos reales.
+
 ## Documentación
 
 - [Especificación de producto](docs/saldo-product-spec.md)
