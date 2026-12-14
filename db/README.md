@@ -15,7 +15,8 @@
 | `reads` | Detalle de cuenta y asiento, cotizaciones de una fecha y base del resumen |
 | `verification` (segunda) | Reemplaza la anterior: agrega aperturas posteriores y cierres |
 | `cards` | Condiciones, estados de cuenta y cuotas de tarjetas. No escribe asientos |
-| `cards_verification` | Agrega las tarjetas. Un módulo nuevo amplía `command_has_result` y `verify_cards`, no `verify_ledger` |
+| `cards_verification` | Agrega las tarjetas |
+| `closing_payments` | Si el estado de cuenta ya incluía un pago hecho el día del cierre. Deja `verify_ledger` como lista de comprobaciones: un módulo nuevo agrega la suya ahí y amplía `command_has_result` |
 
 ## Cómo se registra una operación
 

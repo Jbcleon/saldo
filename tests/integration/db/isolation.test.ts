@@ -43,6 +43,9 @@ const cardPlan = () => ({
   ...{ idempotency: manual(), entryId: purchase, count: 3, interest: 'none' as const, firstClosingOn: '2026-02-20' },
 })
 
+let closingPayment: EntryId
+const closingAnswer = () => ({ idempotency: manual(), entryId: closingPayment, answer: 'excluded' as const })
+
 const expense = (accountId: AccountId) => clpSingle('expense', accountId, 1_000n)
 
 const sql = (session: Session, text: string, values: unknown[] = []) =>
@@ -70,6 +73,9 @@ beforeAll(async () => {
   unwrap(await db.ledger(ANA).cards.setTerms(cardTerms()))
   unwrap(await db.ledger(ANA).cards.recordStatement(cardStatement()))
   unwrap(await db.ledger(ANA).cards.setInstallmentPlan(cardPlan()))
+  const settled = transfer('debt_payment', [bank, money('CLP', 1n)], [card, money('CLP', 1n)])
+  closingPayment = unwrap(await post(db.ledger(ANA), { ...settled, postedOn: '2026-01-20' })).entryId
+  unwrap(await db.ledger(ANA).cards.answerClosingPayment(closingAnswer()))
   const unopened = await openAccount(db.ledger(ANA), 'cash', 'CLP', false)
   unwrap(await db.ledger(ANA).recordOpening({ idempotency: manual(), accountId: unopened, opening: null }))
   await db.admin.query(`insert into public.connections (owner_id, source, label) values ($1, 'file', 'Cartola')`, [
@@ -86,6 +92,7 @@ const OWNED = [
   'categories',
   'classification_splits',
   'classifications',
+  'closing_payment_answers',
   'connections',
   'installment_plans',
   'journal_entries',
@@ -234,6 +241,7 @@ describe('comandos y consultas', () => {
     expect(await beto.cards.setTerms(cardTerms())).toEqual(notFound)
     expect(await beto.cards.recordStatement(cardStatement())).toEqual(notFound)
     expect(await beto.cards.setInstallmentPlan(cardPlan())).toEqual(notFound)
+    expect(await beto.cards.answerClosingPayment(closingAnswer())).toEqual(notFound)
     expect(unwrap(await beto.cards.basis({ accountId: null }))).toEqual([])
     expect(await beto.account(bank)).toEqual(notFound)
     const idempotency = manual()
@@ -295,6 +303,7 @@ describe('comandos y consultas', () => {
         () => ledger.cards.setTerms(cardTerms()),
         () => ledger.cards.recordStatement(cardStatement()),
         () => ledger.cards.setInstallmentPlan(cardPlan()),
+        () => ledger.cards.answerClosingPayment(closingAnswer()),
         () => ledger.categories.list(),
         () => ledger.categories.create({ name: 'x', parentId: null }),
         () => ledger.categories.rename({ categoryId, name: 'x' }),

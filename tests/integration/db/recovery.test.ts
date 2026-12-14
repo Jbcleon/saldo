@@ -141,6 +141,9 @@ beforeAll(async () => {
   unwrap(await ledger.cards.recordStatement({ idempotency: manual(), accountId: visa, ...statement }))
   const plan = { count: 3, interest: 'none' as const, firstClosingOn: '2026-01-20' }
   unwrap(await ledger.cards.setInstallmentPlan({ idempotency: manual(), entryId: bought, ...plan }))
+  const settled = transfer('debt_payment', [bank, money('CLP', 700n)], [visa, money('CLP', 700n)])
+  const { entryId } = unwrap(await post(ledger, { ...settled, postedOn: '2026-01-20' }))
+  unwrap(await ledger.cards.answerClosingPayment({ idempotency: manual(), entryId, answer: 'excluded' }))
   const discarded = { operation: clpSingle('expense', bank, 3n), reason: 'fx_missing' }
   const { reviewId } = unwrap(await ledger.enqueue(discarded))
   unwrap(await ledger.resolve({ action: 'dismiss', reviewId, note: 'Duplicada' }))
@@ -243,6 +246,12 @@ describe('restauración', () => {
     ['un cupo', 'public.card_terms', (rows) => rows.replace('"credit_limit": 800000', '"credit_limit": 800001')],
     ['un estado de cuenta', 'public.card_statements', (rows) => rows.replace('"total": 30000', '"total": 29999')],
     ['el número de cuotas', 'public.installment_plans', (rows) => rows.replace('"count": 3', '"count": 4')],
+    [
+      'la respuesta sobre un pago',
+      'public.closing_payment_answers',
+      (rows) => rows.replace('"excluded"', '"included"'),
+    ],
+    ['una respuesta omitida', 'public.closing_payment_answers', () => '[]'],
     ['un plan de cuotas omitido', 'public.installment_plans', () => '[]'],
     ['una operación en revisión', 'public.reviews', (rows) => rows.replace('"minor": "1"', '"minor": "2"')],
   ])('rechaza un respaldo coherente con %s alterada', async (_, table, change) => {
