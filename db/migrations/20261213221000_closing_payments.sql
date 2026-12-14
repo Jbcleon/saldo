@@ -56,7 +56,7 @@ $$;
 
 /* -------------------------------------------------- Respuestas */
 
--- Rige la última respuesta; null la retira.
+-- Rige la última respuesta, mientras no cambie el total del estado de cuenta; null la retira.
 create table public.closing_payment_answers (
   command_id  uuid primary key,
   owner_id    uuid not null references public.owners,
@@ -124,7 +124,10 @@ exception
 end
 $$;
 
-/* Igual que antes, más los pagos del día del cierre: siguen dentro de `quantityAtClosing` y fuera de `payments`. */
+/*
+ * Igual que antes, más los pagos del día del cierre: siguen dentro de `quantityAtClosing` y fuera de `payments`. La respuesta
+ * se dio mirando un total: si después se corrigió, hay que volver a preguntar.
+ */
 create or replace function private.since_closing(card uuid, closing_on date) returns jsonb
 language sql stable set search_path = ''
 as $$
@@ -136,7 +139,16 @@ as $$
     'onClosing', coalesce(jsonb_agg(jsonb_build_object(
       'entryId', entry.id, 'amount', private.money_json(account.unit, posting.amount),
       'answer', (
-        select given.answer from public.closing_payment_answers given where given.entry_id = entry.id
+        select case when not exists (
+          select from public.card_statements later
+          where later.account_id = card and later.closing_on = since_closing.closing_on
+            and later.recorded_at > given.recorded_at and later.total <> (
+              select seen.total from public.card_statements seen
+              where seen.account_id = card and seen.closing_on = since_closing.closing_on
+                and seen.recorded_at <= given.recorded_at
+              order by seen.version desc limit 1)
+        ) then given.answer end
+        from public.closing_payment_answers given where given.entry_id = entry.id
         order by given.version desc limit 1)
     ) order by entry.number) filter (
       -- Con diferencia de cambio, el asiento trae además un ajuste de costo sin cantidad.
