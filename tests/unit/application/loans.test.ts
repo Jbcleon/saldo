@@ -111,6 +111,25 @@ describe('pagar una cuota', () => {
     expect(again.settle).toHaveBeenCalledOnce()
   })
 
+  it('rechaza un desglose inválido sin escribir nada', async () => {
+    const { post, pay } = setup(schedule())
+    const invalid = [clp(-1n), { ...clp(0n), minor: 'mil' }, { ...clp(0n), minor: '1.5' }, null]
+    for (const amount of invalid) {
+      for (const part of ['principal', 'interest', 'fees', 'insurance']) {
+        const declared = { ...breakdown, [part]: amount } as PayLoanInstallment['breakdown']
+        expect(await pay({ breakdown: declared })).toEqual(fail('invalid_input', 'breakdown'))
+      }
+    }
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('si otro pago simultáneo ya cumplió la cuota, lo informa en vez de ocultar el segundo asiento', async () => {
+    const { pay } = setup(schedule(), null, fail('already_resolved', 'installment'))
+    expect(await pay()).toMatchObject({
+      value: { state: 'posted', settlement: { ok: false, error: { code: 'already_resolved' } } },
+    })
+  })
+
   it('no supone el desglose ni registra una cuota sin capital', async () => {
     const { post, pay } = setup(schedule())
     expect(await pay({ number: 2 })).toEqual(fail('invalid_input', 'breakdown_required'))
