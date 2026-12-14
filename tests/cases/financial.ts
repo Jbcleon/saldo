@@ -10,7 +10,7 @@ import type {
 } from '@/contracts'
 import { money } from '@/contracts'
 import { account, carrying, clp, draft, foreign, system, VALID_DRAFTS } from './journal'
-import { ACCOUNTS, type AccountKey, entryId, quote, refund, single, transfer } from './operations'
+import { ACCOUNTS, type AccountKey, entryId, installment, quote, refund, single, transfer } from './operations'
 
 const key = { source: 'manual', connectionId: null, reference: 'synthetic-command' } as const
 const common = {
@@ -468,6 +468,126 @@ const replace = (postings: Posting[]) => (from: OperationDraft) => ({ ...from, p
 const sale = transfer('own_transfer', ['dollars', 100n], ['bank', 900n], at('900'))
 const spending = single('expense', 'dollars', 100n, at('900'))
 const held: Holdings = { dollars: [10_000n, 90_000n] }
+
+const loan = { kind: 'account', id: id('loan') } as const
+const posted = (name: string, operation: RecordOperation, postings: Posting[], holdings?: Holdings): FinancialCase => ({
+  name,
+  operation,
+  basis: read(operation, holdings),
+  expected: { code: 'ok', draft: draft('debt_payment', postings) },
+})
+const ufLoan = [quote('CLF', '39000.55')]
+const parts = { interest: 55_000n, fees: 1_000n, insurance: 4_000n }
+
+/**
+ * Cuotas de créditos. El capital reduce la deuda y no es gasto; el interés, las comisiones y los seguros son gasto y no la
+ * reducen. Van aparte hasta que la base los admita, y entonces se ejecutan junto con `FINANCIAL_CASES`.
+ */
+export const LOAN_CASES: FinancialCase[] = [
+  posted(
+    'cuota en pesos con todos sus cargos',
+    installment(['bank', 100_000n], ['loan', 80_000n], { interest: 15_000n, fees: 2_000n, insurance: 3_000n }),
+    [
+      clp(account('bank'), -100_000n),
+      clp(loan, 80_000n),
+      clp(system('interest'), 15_000n),
+      clp(system('fees'), 2_000n),
+      clp(system('insurance'), 3_000n),
+    ],
+  ),
+  posted(
+    'cuota solo con seguro, y comisión del banco por transferir',
+    installment(['bank', 100_000n], ['loan', 97_000n], { insurance: 3_000n }, [], 300n),
+    [clp(account('bank'), -100_300n), clp(loan, 97_000n), clp(system('fees'), 300n), clp(system('insurance'), 3_000n)],
+  ),
+  posted(
+    'la comisión del banco no se mezcla con la del crédito',
+    installment(['bank', 100_000n], ['loan', 99_000n], { fees: 1_000n }, [], 300n),
+    [clp(account('bank'), -100_300n), clp(loan, 99_000n), clp(system('fees'), 300n), clp(system('fees'), 1_000n)],
+  ),
+  // 15 UF × 39.000,55 = 585.008,25 → 585.008. El capital, 9 UF, son 351.005. Los 234.003 restantes se reparten en
+  // 214.502,75, 3.900,05 y 15.600,2: el peso que falta va al interés, que tiene el mayor residuo.
+  posted('cuota en UF', installment(['bank', 585_008n], ['mortgage', 90_000n], parts, ufLoan), [
+    clp(account('bank'), -585_008n),
+    foreign(account('mortgage'), 'CLF', 90_000n, '39000.55', 351_005n),
+    clp(system('interest'), 214_503n),
+    clp(system('fees'), 3_900n),
+    clp(system('insurance'), 15_600n),
+  ]),
+  // 585.010 también corresponde a 15 UF. El reajuste es solo del capital: se debía a 350.000.
+  posted(
+    'cuota en UF con reajuste y redondeo, separados del interés',
+    installment(['bank', 585_010n], ['mortgage', 90_000n], parts, ufLoan),
+    [
+      clp(account('bank'), -585_010n),
+      foreign(account('mortgage'), 'CLF', 90_000n, '39000.55', 351_005n),
+      clp(system('interest'), 214_503n),
+      clp(system('fees'), 3_900n),
+      clp(system('insurance'), 15_600n),
+      carrying(account('mortgage'), 'CLF', -1_005n),
+      clp(system('uf_loss'), 1_005n),
+      clp(system('rounding_loss'), 2n),
+    ],
+    { mortgage: [-90_000n, -350_000n] },
+  ),
+  posted(
+    'cuota pagada en dólares: la diferencia de cambio no es interés',
+    installment(['dollars', 10_000n], ['loan', 80_000n], { interest: 14_000n }, at('950')),
+    [
+      foreign(account('dollars'), 'USD', -10_000n, '950', -95_000n),
+      clp(loan, 80_000n),
+      clp(system('interest'), 14_000n),
+      clp(system('fx_loss'), 1_000n),
+    ],
+  ),
+  rejected(
+    'una cuota que no suma lo pagado',
+    'unbalanced',
+    installment(['bank', 100_000n], ['loan', 80_000n], { interest: 19_999n }),
+  ),
+  rejected(
+    'una cuota en UF que no corresponde a los pesos pagados',
+    'review_required',
+    installment(['bank', 585_011n], ['mortgage', 90_000n], parts, ufLoan),
+  ),
+  rejected(
+    'una cuota en UF sin el valor oficial',
+    'review_required',
+    installment(['bank', 585_008n], ['mortgage', 90_000n], parts),
+  ),
+  rejected(
+    'cargos en otra unidad que la del crédito',
+    'unit_mismatch',
+    installment(['bank', 585_008n], ['mortgage', 90_000n], parts, ufLoan, 0n, 'CLP'),
+  ),
+  rejected(
+    'el interés de una tarjeta no se registra al pagarla',
+    'invalid_input',
+    installment(['bank', 100_000n], ['card', 80_000n], { interest: 20_000n }),
+  ),
+]
+
+const paidLoan = installment(['bank', 100_000n], ['loan', 80_000n], { interest: 20_000n })
+export const FORGED_LOAN_CASES: ForgedCase[] = [
+  forged(
+    'un interés presentado como capital',
+    paidLoan,
+    {},
+    replace([clp(account('bank'), -100_000n), clp(loan, 100_000n)]),
+  ),
+  forged(
+    'un capital presentado como interés',
+    paidLoan,
+    {},
+    replace([clp(account('bank'), -100_000n), clp(loan, 10_000n), clp(system('interest'), 90_000n)]),
+  ),
+  forged(
+    'un interés presentado como seguro',
+    paidLoan,
+    {},
+    replace([clp(account('bank'), -100_000n), clp(loan, 80_000n), clp(system('insurance'), 20_000n)]),
+  ),
+]
 
 export const FORGED_CASES: ForgedCase[] = [
   forged(

@@ -16,6 +16,8 @@
 | `verification` (segunda) | Reemplaza la anterior: agrega aperturas posteriores y cierres |
 | `cards` | Condiciones, estados de cuenta y cuotas de tarjetas. No escribe asientos |
 | `cards_verification` | Agrega las tarjetas. Un módulo nuevo amplía `command_has_result` y `verify_cards`, no `verify_ledger` |
+| `card_amounts`, `trend` | Lectura de importes de tarjetas y resultados por mes |
+| `loan_payments` | Cuotas con interés, comisiones y seguros aparte del capital, y la cuenta nominal `insurance` |
 
 ## Cómo se registra una operación
 
