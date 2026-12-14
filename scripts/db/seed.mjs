@@ -98,10 +98,10 @@ async function openingOf(client, { productKind, unit, balance }) {
 }
 
 /**
- * Categorías y cuentas iniciales, por las mismas RPC que usa la aplicación: la base recalcula y valida cada apertura. Solo
- * si todavía no hay ninguna, para no rehacer lo que se cambió a mano.
+ * Categorías y, salvo que se pida lo contrario, cuentas iniciales, por las mismas RPC que usa la aplicación: la base
+ * recalcula y valida cada apertura. Solo si todavía no hay ninguna, para no rehacer lo que se cambió a mano.
  */
-export async function seedOwner(client, subject) {
+export async function seedOwner(client, subject, { accounts = true } = {}) {
   await client.query('set local role authenticated')
   await client.query(`select set_config('request.jwt.claims', $1, true)`, [
     JSON.stringify({ sub: subject, role: 'authenticated' }),
@@ -116,7 +116,7 @@ export async function seedOwner(client, subject) {
       created.categories += 1 + children.length
     }
   }
-  if ((await rpc('list_accounts', {})).length === 0) {
+  if (accounts && (await rpc('list_accounts', {})).length === 0) {
     for (const [index, account] of ACCOUNTS.entries()) {
       const { name, institution, productKind, unit, balance } = account
       await rpc('open_account', {
