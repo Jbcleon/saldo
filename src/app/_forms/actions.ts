@@ -36,3 +36,5 @@ export const resolveOccurrence: Action = async (_, form) => run(handlers.resolve
 export const setLoanSchedule: Action = async (_, form) => run(handlers.setLoanSchedule, form)
 export const settleLoanInstallment: Action = async (_, form) => run(handlers.settleLoanInstallment, form)
 export const payLoanInstallment: Action = async (_, form) => run(handlers.payLoanInstallment, form)
+export const setGoalStatus: Action = async (_, form) => run(handlers.setGoalStatus, form)
+export const answerClosingPayment: Action = async (_, form) => run(handlers.answerClosingPayment, form)

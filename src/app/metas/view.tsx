@@ -70,23 +70,27 @@ function GoalForm({ goal, obligations }: { goal?: Goal; obligations: readonly Co
   )
 }
 
-/** Archivar o reactivar reenvía los datos vigentes: el contrato reemplaza la meta completa. */
-function ArchiveForm({ goal }: { goal: Goal }) {
+/** Completar y cancelar liberan las reservas: cada una se confirma diciendo qué pasa con ese dinero. */
+function CloseForm({ goal, status }: { goal: Goal; status: 'completed' | 'cancelled' }) {
+  const verb = status === 'completed' ? 'Completar' : 'Cancelar la meta'
   return (
-    <ActionForm
-      action={actions.saveGoal}
-      submitLabel={goal.archived ? 'Reactivar' : 'Archivar'}
-      variant="secondary"
-      reference={randomUUID()}
-    >
-      <input type="hidden" name="goalId" value={goal.id} />
-      <input type="hidden" name="name" value={goal.name} />
-      <input type="hidden" name="target" value={written(goal.target)} />
-      <input type="hidden" name="unit" value={goal.target?.unit ?? 'CLP'} />
-      <input type="hidden" name="targetOn" value={goal.targetOn ?? ''} />
-      <input type="hidden" name="covers" value={coversValue(goal)} />
-      <input type="hidden" name="archived" value={String(!goal.archived)} />
-    </ActionForm>
+    <details className="filter-disclosure">
+      <summary>{verb}</summary>
+      <ActionForm action={actions.setGoalStatus} submitLabel={verb} variant="secondary" reference={randomUUID()}>
+        <input type="hidden" name="goalId" value={goal.id} />
+        <input type="hidden" name="status" value={status} />
+        <p className="field-wide text-ink-soft">
+          {goal.reserves.length > 0
+            ? 'Lo apartado vuelve a estar libre. No se registra ningún gasto.'
+            : 'No tiene dinero apartado.'}
+          {goal.covers ? ' El pago que cubría se vuelve a descontar completo.' : ''}
+        </p>
+        <label className="check-row field-wide">
+          <input type="checkbox" name="confirm" required />
+          {status === 'completed' ? 'Confirmo que la di por cumplida' : 'Confirmo que dejo de juntar para esto'}
+        </label>
+      </ActionForm>
+    </details>
   )
 }
 
@@ -177,21 +181,48 @@ function GoalCard({
         </details>
       ) : null}
       <details className="filter-disclosure">
-        <summary>Editar o archivar</summary>
+        <summary>Editar</summary>
         <GoalForm goal={goal} obligations={obligations} />
-        {goal.reserves.length === 0 ? (
-          <ArchiveForm goal={goal} />
-        ) : (
-          <p className="field-hint">Para archivarla, primero libera sus reservas.</p>
-        )}
       </details>
+      <CloseForm goal={goal} status="completed" />
+      <CloseForm goal={goal} status="cancelled" />
     </li>
   )
 }
 
+function Closed({ goals }: { goals: readonly Goal[] }) {
+  return (
+    <details className="filter-disclosure">
+      <summary>Completadas y canceladas ({goals.length})</summary>
+      <ul className="divide-y divide-rule">
+        {goals.map((goal) => (
+          <li key={goal.id} className="flex flex-wrap items-center justify-between gap-4 py-3">
+            <span className="min-w-0 break-words">
+              {goal.name}
+              <span className="block text-ink-soft">
+                {goal.status === 'completed' ? 'Completada' : 'Cancelada'}
+                {goal.closedOn ? ` el ${formatFullDay(goal.closedOn)}` : ''}
+              </span>
+            </span>
+            <ActionForm
+              action={actions.setGoalStatus}
+              submitLabel="Reactivar"
+              variant="secondary"
+              reference={randomUUID()}
+            >
+              <input type="hidden" name="goalId" value={goal.id} />
+              <input type="hidden" name="status" value="active" />
+            </ActionForm>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
 export function Goals({ goals, progress, accounts, obligations }: GoalsProps) {
-  const active = goals.filter((goal) => !goal.archived)
-  const archived = goals.filter((goal) => goal.archived)
+  const active = goals.filter((goal) => goal.status === 'active')
+  const closed = goals.filter((goal) => goal.status !== 'active')
   return (
     <>
       <Section title="Tus metas">
@@ -217,19 +248,7 @@ export function Goals({ goals, progress, accounts, obligations }: GoalsProps) {
           <GoalForm obligations={obligations} />
         </details>
       </Section>
-      {archived.length > 0 ? (
-        <details className="filter-disclosure">
-          <summary>Archivadas ({archived.length})</summary>
-          <ul className="divide-y divide-rule">
-            {archived.map((goal) => (
-              <li key={goal.id} className="flex flex-wrap items-center justify-between gap-4 py-3">
-                <span className="min-w-0 break-words">{goal.name}</span>
-                <ArchiveForm goal={goal} />
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
+      {closed.length > 0 ? <Closed goals={closed} /> : null}
     </>
   )
 }

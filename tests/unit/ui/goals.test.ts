@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { SaldoSession } from '@/application/ports'
 import { fail, GoalProgressSchema, GoalSchema, money, ok } from '@/contracts'
-import { saveGoal, setReserve, submit } from '../../../src/app/_forms/submit'
+import { saveGoal, setGoalStatus, setReserve, submit } from '../../../src/app/_forms/submit'
 import { Goals } from '../../../src/app/metas/view'
 
 const ACCOUNT = '00000000-0000-4000-8001-000000000001'
@@ -15,7 +15,8 @@ const goal = GoalSchema.parse({
   target: clp(400_000n),
   targetOn: '2027-06-01',
   covers: null,
-  archived: false,
+  status: 'active',
+  closedOn: null,
   reserves: [{ accountId: ACCOUNT, amount: clp(100_000n) }],
 })
 const progress = GoalProgressSchema.parse({
@@ -24,6 +25,8 @@ const progress = GoalProgressSchema.parse({
   target: goal.target,
   targetOn: goal.targetOn,
   covers: null,
+  status: 'active',
+  closedOn: null,
   reserved: { state: 'known', value: clp(100_000n) },
   remaining: { state: 'known', value: clp(300_000n) },
   monthly: { state: 'known', value: clp(50_000n) },
@@ -49,7 +52,8 @@ describe('metas', () => {
     expect(html).toContain('style="width:25%"')
     expect(html).toContain('$300.000')
     expect(html).toContain('Apartado en Ahorro sintético')
-    expect(html).toContain('primero libera sus reservas')
+    expect(html).toContain('Lo apartado vuelve a estar libre.')
+    expect(html).toContain('Cancelar la meta')
     expect(html).not.toContain('<details open')
   })
 
@@ -62,7 +66,17 @@ describe('metas', () => {
     const fields = { name: 'Colchón', target: '', unit: 'CLP', targetOn: '', covers: '' }
     const state = await submit(app({ saveGoal: save }), form(fields), saveGoal)
     expect(state).toEqual({ status: 'done', message: 'Meta guardada.' })
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({ goalId: null, target: null, archived: false }))
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ goalId: null, target: null }))
+  })
+
+  it('cerrar una meta exige confirmarlo y reactivarla no', async () => {
+    const set = vi.fn(async () => ok({ outcome: 'created' as const, goalId: GOAL }))
+    const session = app({ setGoalStatus: set })
+    const close = { goalId: GOAL, status: 'cancelled' }
+    expect((await submit(session, form(close), setGoalStatus)).status).toBe('error')
+    expect(set).not.toHaveBeenCalled()
+    expect((await submit(session, form({ ...close, confirm: 'on' }), setGoalStatus)).status).toBe('done')
+    expect((await submit(session, form({ goalId: GOAL, status: 'active' }), setGoalStatus)).status).toBe('done')
   })
 
   it('fija el total apartado y con cero lo libera', async () => {

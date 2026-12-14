@@ -4,6 +4,7 @@ import {
   recordOpening as recordOpeningCase,
 } from '@/application/accounts'
 import {
+  answerClosingPayment as answerClosingPaymentCase,
   readCards,
   recordInstallmentPurchase,
   recordStatement as recordStatementCase,
@@ -18,6 +19,7 @@ import {
   resolveOccurrence as resolveOccurrenceCase,
   saveGoal as saveGoalCase,
   saveRecurrence as saveRecurrenceCase,
+  setGoalStatus as setGoalStatusCase,
   setLoanSchedule as setLoanScheduleCase,
   setReserve as setReserveCase,
   settleLoanInstallment as settleLoanInstallmentCase,
@@ -33,6 +35,7 @@ import { REVIEW_LABEL } from '@/components/forms/review-labels'
 import { ERROR_MESSAGE, type FormState } from '@/components/forms/state'
 import {
   type AccountId,
+  AnswerClosingPaymentRequestSchema,
   ArchiveCategoryRequestSchema,
   CategoryIdSchema,
   ClassifyEntryRequestSchema,
@@ -56,6 +59,7 @@ import {
   SaveGoalRequestSchema,
   SaveRecurrenceRequestSchema,
   SetCardTermsRequestSchema,
+  SetGoalStatusRequestSchema,
   SetInstallmentPlanRequestSchema,
   SetLoanScheduleRequestSchema,
   SetReserveRequestSchema,
@@ -543,7 +547,6 @@ export const saveGoal: Handler = async (app, form) => {
   const planning = planningOf(app)
   if (!planning) return NO_PLANNING
   const unit = chosenUnit(form)
-  const archived = text(form, 'archived') === 'true'
   const command = parsed(SaveGoalRequestSchema, {
     idempotency: keyOf(form),
     goalId: text(form, 'goalId') || null,
@@ -551,11 +554,44 @@ export const saveGoal: Handler = async (app, form) => {
     target: text(form, 'target') ? amount(form, 'target', unit, 'el objetivo') : null,
     targetOn: text(form, 'targetOn') || null,
     covers: coversOf(text(form, 'covers')),
-    archived,
   })
-  return outcome(await saveGoalCase(command, { planning }), () => ({
+  return outcome(await saveGoalCase(command, { planning }), () => ({ status: 'done', message: 'Meta guardada.' }))
+}
+
+const GOAL_DONE = {
+  completed: 'Meta completada. Lo apartado vuelve a estar libre.',
+  cancelled: 'Meta cancelada. Lo apartado vuelve a estar libre.',
+  active: 'Meta reactivada, sin reservas.',
+}
+
+export const setGoalStatus: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const next = text(form, 'status')
+  // Cerrar libera reservas: se pide confirmación explícita.
+  if (next !== 'active' && text(form, 'confirm') !== 'on') throw new Invalid('Marca la confirmación.')
+  const command = parsed(SetGoalStatusRequestSchema, {
+    idempotency: keyOf(form),
+    goalId: text(form, 'goalId'),
+    status: next,
+  })
+  return outcome(await setGoalStatusCase(command, { planning }), () => ({
     status: 'done',
-    message: archived ? 'Meta archivada.' : 'Meta guardada.',
+    message: GOAL_DONE[command.status],
+  }))
+}
+
+export const answerClosingPayment: Handler = async (app, form) => {
+  const answer = text(form, 'answer')
+  if (!answer) throw new Invalid('Elige una respuesta.')
+  const command = parsed(AnswerClosingPaymentRequestSchema, {
+    idempotency: keyOf(form),
+    entryId: text(form, 'entryId'),
+    answer,
+  })
+  return outcome(await answerClosingPaymentCase(command, { cards: app.cards }), () => ({
+    status: 'done',
+    message: 'Respuesta guardada.',
   }))
 }
 
