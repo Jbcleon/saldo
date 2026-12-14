@@ -75,7 +75,9 @@ describe('detalle', () => {
     const entryId = await record(clpSingle('expense', bank, 1_000n))
     const zero = { amount: clp(0n), book: clp(0n), otherBook: clp(0n) }
     const entry = async () => unwrap(await ledger.entry(entryId))
-    expect(unwrap(await ledger.entryDetail(entryId))).toEqual({ entry: await entry(), splits: [], refunded: zero })
+    expect(unwrap(await ledger.entryDetail(entryId))).toEqual({
+      ...{ entry: await entry(), splits: [], refunded: zero, evidence: [] },
+    })
     const splits = [{ categoryId: home, amount: clp(1_000n) }]
     unwrap(await ledger.classify({ idempotency: manual(), entryId, splits }))
     const back = await record(refund(bank, clp(400n), entryId))
@@ -83,6 +85,7 @@ describe('detalle', () => {
       entry: await entry(),
       splits,
       refunded: { ...zero, amount: clp(400n), book: clp(400n) },
+      evidence: [],
     })
     expect(unwrap(await ledger.entryDetail(back))).toMatchObject({ splits: [], refunded: null })
     unwrap(await ledger.classify({ idempotency: manual(), entryId, splits: [] }))

@@ -39,6 +39,13 @@ const TABLES = [
   'public.loan_settlements',
   'public.loan_settlement_entries',
   'public.planning_horizons',
+  'public.import_batches',
+  'public.import_records',
+  'public.import_decisions',
+  'public.source_links',
+  'public.category_rules',
+  'public.sync_runs',
+  'public.sync_results',
 ] as const
 const REFERENCE_TABLES = ['public.units']
 

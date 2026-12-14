@@ -24,7 +24,7 @@ describe('compra en cuotas', () => {
           recorded: async () => ok(null),
           entryDetail: async () => {
             const entry = confirm(posted[0] as never)
-            return ok({ entry, splits: [], refunded: refundOf(entry)?.refunded ?? null })
+            return ok({ entry, splits: [], refunded: refundOf(entry)?.refunded ?? null, evidence: [] })
           },
         },
         ledger: {
