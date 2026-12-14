@@ -20,6 +20,8 @@ import {
   SaveGoalRequestSchema,
   type SaveRecurrenceRequest,
   SaveRecurrenceRequestSchema,
+  type SetGoalStatusRequest,
+  SetGoalStatusRequestSchema,
   type SetLoanScheduleRequest,
   SetLoanScheduleRequestSchema,
   type SetPlanningHorizonRequest,
@@ -124,6 +126,12 @@ export const settleLoanInstallment = (
 
 export const saveGoal = (command: SaveGoalRequest, { planning }: Store<'saveGoal'>): Promise<Result<SavedGoal>> =>
   send(SaveGoalRequestSchema, command, (request) => planning.saveGoal(request))
+
+/** Completa, cancela o reactiva una meta. Al completarla o cancelarla, el dinero apartado vuelve a estar libre. */
+export const setGoalStatus = (
+  command: SetGoalStatusRequest,
+  { planning }: Store<'setGoalStatus'>,
+): Promise<Result<SavedGoal>> => send(SetGoalStatusRequestSchema, command, (request) => planning.setGoalStatus(request))
 
 /** Fija el total apartado de una cuenta para una meta. Es seguro repetirlo: no suma. */
 export const setReserve = (command: SetReserveRequest, { planning }: Store<'setReserve'>): Promise<Result<SavedGoal>> =>

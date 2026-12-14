@@ -53,6 +53,7 @@ import type {
   SaveGoalRequest,
   SaveRecurrenceRequest,
   SetCardTermsRequest,
+  SetGoalStatusRequest,
   SetInstallmentPlanRequest,
   SetLoanScheduleRequest,
   SetPlanningHorizonRequest,
@@ -138,6 +139,7 @@ export interface PlanningStore {
   setLoanSchedule(request: SetLoanScheduleRequest): Promise<Result<SavedLoanSchedule>>
   settleLoanInstallment(request: SettleLoanInstallmentRequest): Promise<Result<SavedLoanSchedule>>
   saveGoal(request: SaveGoalRequest): Promise<Result<SavedGoal>>
+  setGoalStatus(request: SetGoalStatusRequest): Promise<Result<SavedGoal>>
   setReserve(request: SetReserveRequest): Promise<Result<SavedGoal>>
 }
 
