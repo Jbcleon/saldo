@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { CardBasisSchema } from './cards'
 import { IdempotencyKeySchema } from './commands'
 import { HorizonSchema } from './commitments'
-import { GoalCoversSchema, GoalSchema } from './goals'
+import { GoalCoversSchema, GoalSchema, GoalStatusSchema } from './goals'
 import { LoanInstallmentSchema, LoanScheduleSchema } from './loans'
 import { PositiveMoneySchema } from './money'
 import { AccountIdSchema, CalendarDateSchema, CategoryIdSchema, EntryIdSchema, LabelSchema } from './primitives'
@@ -43,7 +43,7 @@ export const PlanningBasisSchema = z.strictObject({
   /** Sin las que terminaron y no tienen ocurrencias pendientes. */
   recurrences: z.array(RecurrenceSchema),
   loans: z.array(LoanScheduleSchema),
-  /** Sin las archivadas. */
+  /** Todas, también las completadas y las canceladas, que ya no apartan dinero. */
   goals: z.array(GoalSchema),
   /**
    * Ingresos, gastos y pagos a créditos de los últimos `UNLINKED_DAYS` días, del más reciente al más antiguo. Sin los
@@ -213,11 +213,13 @@ export const GoalProgressSchema = z.strictObject({
   target: PositiveMoneySchema.nullable(),
   targetOn: CalendarDateSchema.nullable(),
   covers: GoalCoversSchema.nullable(),
+  status: GoalStatusSchema,
+  closedOn: CalendarDateSchema.nullable(),
   /** En la unidad del objetivo si todas las reservas la comparten; si no, en la de contabilización, a la tasa de hoy. */
   reserved: MeasuredAggregateMoneySchema,
-  /** Lo que falta, nunca negativo. `null` sin objetivo. */
+  /** Lo que falta, nunca negativo. `null` sin objetivo o si la meta no está activa. */
   remaining: MeasuredAggregateMoneySchema.nullable(),
-  /** Aporte mensual con que se llega a la fecha, redondeado hacia arriba. `null` si falta el objetivo o la fecha, o si ya pasó. */
+  /** Aporte mensual con que se llega a la fecha, redondeado hacia arriba. `null` si falta el objetivo o la fecha, si ya pasó o si no está activa. */
   monthly: MeasuredAggregateMoneySchema.nullable(),
 })
 export type GoalProgress = z.infer<typeof GoalProgressSchema>

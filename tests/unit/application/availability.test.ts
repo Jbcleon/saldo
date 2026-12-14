@@ -144,7 +144,7 @@ const loan = (installments: [number, string, Money][], settled: number[] = []): 
 })
 
 const goal = (n: number, reserves: [AccountKey, Money][], covers: Goal['covers'] = null): Goal => ({
-  ...{ id: uuid(n), name: `Meta ${n}`, target: null, targetOn: null, covers, archived: false },
+  ...{ id: uuid(n), name: `Meta ${n}`, target: null, targetOn: null, covers, status: 'active', closedOn: null },
   reserves: reserves.map(([key, amount]) => ({ accountId: idOf(key), amount })),
 })
 
@@ -318,6 +318,17 @@ describe('reservas', () => {
     expect(free(100_000n)).toEqual([100_000n, 900_000n])
     // Lo que excede a la obligación sigue reservado.
     expect(free(150_000n)).toEqual([100_000n, 850_000n])
+  })
+
+  it('completar una meta libera lo apartado, y su obligación se vuelve a descontar completa', () => {
+    const free = (minor: bigint, closed: boolean) => {
+      const active = goal(10, [['bank', clp(minor)]], covers)
+      const done: Goal = { ...active, status: 'completed', closedOn: TODAY, reserves: [] }
+      return view({ recurrences: [recurrence(1)], goals: [closed ? done : active] }).free
+    }
+    // Lo que cubría la obligación no cambia lo libre; lo que sobraba, sí.
+    expect([free(100_000n, false), free(100_000n, true)]).toEqual([known(900_000n), known(900_000n)])
+    expect([free(150_000n, false), free(150_000n, true)]).toEqual([known(850_000n), known(900_000n)])
   })
 
   it('una meta de un gasto con tarjeta y otra de la tarjeta no cubren lo mismo dos veces', () => {

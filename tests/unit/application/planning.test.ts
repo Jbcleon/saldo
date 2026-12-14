@@ -23,7 +23,8 @@ const valuation = { today: TODAY, bookUnit: 'CLP' as const, officialQuotes: [quo
 const idempotency = { source: 'manual' as const, connectionId: null, reference: 'p-1' }
 
 const goal = (extra: Partial<Goal>): Goal => ({
-  ...{ id: ID, name: 'Meta', target: clp(1_000_000n), targetOn: null, covers: null, archived: false, reserves: [] },
+  ...{ id: ID, name: 'Meta', target: clp(1_000_000n), targetOn: null, covers: null, reserves: [] },
+  ...{ status: 'active', closedOn: null },
   ...extra,
 })
 const progress = (extra: Partial<Goal>, input: Parameters<typeof goalProgress>[1] = valuation) =>
@@ -53,6 +54,14 @@ describe('avance de una meta', () => {
       monthly: null,
     })
     expect(progress({ target: null, reserves })).toMatchObject({ remaining: null, monthly: null })
+  })
+
+  it('una meta completada o cancelada no pide más aportes', () => {
+    for (const status of ['completed', 'cancelled'] as const) {
+      expect(progress({ status, closedOn: TODAY, targetOn: '2026-06-01' })).toMatchObject({
+        ...{ status, closedOn: TODAY, remaining: null, monthly: null },
+      })
+    }
   })
 
   it('conserva la unidad del objetivo si puede, y sin valor de la UF no inventa lo que falta', () => {
