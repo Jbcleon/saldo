@@ -233,7 +233,7 @@ $$;
 
 /*
  * La clave de un registro solo vale en su intento vigente, desde su conexión y si nadie lo vinculó ni lo descartó. Lo que
- * nace de él es de su mismo tipo y toca su cuenta. Se comprueba antes de buscar una repetición: si no, confirmar de nuevo
+ * nace de él es de su mismo tipo, toca su cuenta y no es anterior a la apertura de ninguna de las suyas. Se comprueba antes de buscar una repetición: si no, confirmar de nuevo
  * algo revertido respondería con el asiento que ya no rige. Los comandos del propietario van en serie, así que confirmar y
  * vincular a la vez nunca cuenta dos veces un hecho.
  */
@@ -260,6 +260,13 @@ begin
   elsif (current.account_id::text in (
     operation ->> 'accountId', operation ->> 'fromAccountId', operation ->> 'toAccountId')) is not true then
     perform private.fail('invalid_input', 'account');
+  -- El saldo inicial ya incluye lo anterior: registrarlo desde un documento lo contaría dos veces, en cualquiera de ellas.
+  elsif exists (
+    select from public.accounts account
+    where account.owner_id = context.owner_id and account.opened_on > (content ->> 'postedOn')::date
+      and account.id::text in (operation ->> 'accountId', operation ->> 'fromAccountId', operation ->> 'toAccountId')
+  ) then
+    perform private.fail('invalid_input', 'before_opening');
   end if;
 end
 $$;

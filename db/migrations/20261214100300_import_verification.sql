@@ -95,7 +95,9 @@ begin
     left join public.card_statements statement on statement.command_id = command.id
     where private.imported_record(command.reference) is not null and command.source <> 'manual' and (
       states.attempt >= private.imported_attempt(command.reference) and case record.content ->> 'type'
-        when 'movement' then command.name = 'post_journal_entry'
+        when 'movement' then command.name = 'post_journal_entry' and not exists (
+          select from public.postings posting join public.accounts account on account.id = posting.account_id
+          where posting.entry_id = entry.id and account.product_kind is not null and account.opened_on > entry.posted_on)
         else command.name = 'record_statement' and statement.account_id = states.account_id end
     ) is not true
   ) then

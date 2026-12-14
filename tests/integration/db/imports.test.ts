@@ -19,6 +19,7 @@ import {
   manual,
   openAccount,
   post,
+  prepare,
   type TestDatabase,
   transfer,
   unwrap,
@@ -412,6 +413,39 @@ describe('decidir', () => {
     })
     const wrong = await keyed((await pendingOf([movement('b')]))[0].id, clpSingle('expense', card, 1_000n))
     expect(await ledger.enqueue({ operation: wrong, reason: 'fx_missing' })).toMatchObject(code('invalid_input'))
+  })
+
+  it('nada anterior a la apertura entra desde un documento, tampoco editado en la cola de revisión', async () => {
+    const opened = { name: 'Nueva', institution: null, productKind: 'savings' as const, unit: 'CLP' as const }
+    const { accountId: later } = unwrap(
+      await ledger.openAccount({
+        ...{ idempotency: manual(), account: { ...opened, openedOn: '2026-01-17' }, opening: null, openingKnown: true },
+      }),
+    )
+    const [record] = await pendingOf([movement('a')])
+    const spend = clpSingle('expense', bank, 1_000n)
+    const on = (date: string, operation: RecordOperation = spend) => ({
+      ...operation,
+      occurredOn: date,
+      postedOn: date,
+    })
+    const early = { ok: false, error: { code: 'invalid_input' } }
+    expect(await confirm(record.id, on('2025-12-31'))).toMatchObject(early)
+    // La cuenta del otro lado también cuenta: abrió un día después.
+    const moved = transfer('own_transfer', [bank, clp(1_000n)], [later, clp(1_000n)])
+    expect(await confirm(record.id, on('2026-01-16', moved))).toMatchObject(early)
+    expect(await ledger.enqueue({ operation: await keyed(record.id, on('2025-12-31')), reason: 'x' })).toMatchObject(
+      early,
+    )
+    const operation = await keyed(record.id, spend)
+    const { reviewId } = unwrap(await ledger.enqueue({ operation, reason: 'fx_missing' }))
+    const resolve = async (edited: RecordOperation) =>
+      ledger.resolve({ action: 'confirm', reviewId, entry: unwrap(await prepare(ledger, edited)) })
+    expect(await resolve({ ...operation, occurredOn: '2025-12-31', postedOn: '2025-12-31' })).toMatchObject(early)
+    expect((await detail(record.id)).record.state).toBe('pending')
+    expect(unwrap(await resolve(operation)).outcome).toBe('created')
+    // Lo escrito a mano conserva su regla.
+    expect(unwrap(await post(ledger, on('2025-12-31'))).outcome).toBe('created')
   })
 
   it('un estado de cuenta confirmado queda en su tarjeta', async () => {
