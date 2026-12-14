@@ -17,9 +17,16 @@ const availability = AvailabilitySchema.parse({
   covered: known(0n),
   free: known(400_000n),
   expectedIncome: known(900_000n),
+  liquidAccounts: [{ accountId: ACCOUNT, amount: known(500_000n), bookAmount: known(500_000n) }],
+  liquidReserves: [],
+  incomes: [],
+  undated: [],
+  possiblyPaid: [],
   payments: [
     {
       kind: 'recurrence',
+      ref: { kind: 'recurrence', recurrenceId: ACCOUNT, expectedOn: '2027-01-05' },
+      covered: known(0n),
       accountId: ACCOUNT,
       description: 'Arriendo sintético',
       dueOn: '2027-01-05',
