@@ -168,6 +168,7 @@ Cómo se aplican:
 
 - Una ocurrencia está esperada, confirmada, pagada, omitida o por revisar. Confirmarla fija su fecha y su importe sin cambiar las demás ni registrar un movimiento; si esa fecha pasa sin un pago vinculado, vuelve a quedar por revisar.
 - Un movimiento se propone como pago de una ocurrencia o de una cuota, y solo la persona lo vincula. Si su importe coincide exactamente y nadie lo ha vinculado, la obligación se sigue descontando y el dinero libre queda estimado, porque podría estar contada dos veces.
+- Si un pago de la tarjeta se contabilizó el mismo día del cierre, la fecha no dice si el estado de cuenta ya lo descontaba. Se le pregunta a la persona. Mientras no responda, se supone que sí, que es la deuda mayor, y lo facturado queda estimado. La respuesta no cambia el asiento ni la deuda.
 - Cada cifra se explica con las cuentas, reservas, ingresos y pagos que la componen. Lo que no se puede ubicar en una fecha se nombra aparte.
 
 Respaldos: frecuencia diaria, cifrado, retención configurable y restauración verificable. Objetivos: RPO de 24 horas y RTO de 4 horas. **No alcanzados** hasta ensayarlos.

@@ -5,6 +5,7 @@ import {
   CardBasisSchema,
   type CardSummary,
   CardSummarySchema,
+  type ClosingPayment,
   type MeasuredMoney,
   money,
   type PlannedPurchase,
@@ -33,7 +34,14 @@ const plan = (n: number, amount: bigint, count: number, firstClosingOn: string, 
 
 type Input = {
   owed: bigint
-  statement?: { total: bigint; owedAtClosing: bigint; payments?: bigint; closingOn?: string; dueOn?: string }
+  statement?: {
+    total: bigint
+    owedAtClosing: bigint
+    payments?: bigint
+    closingOn?: string
+    dueOn?: string
+    onClosing?: ClosingPayment[]
+  }
   plans?: PlannedPurchase[]
   terms?: CardBasis['terms']
   today?: string
@@ -66,7 +74,11 @@ const basis = ({ owed, statement, plans = [], terms = TERMS, today = '2026-03-25
         }
       : null,
     sinceClosing: statement
-      ? { quantityAtClosing: clp(-statement.owedAtClosing), payments: clp(statement.payments ?? 0n) }
+      ? {
+          quantityAtClosing: clp(-statement.owedAtClosing),
+          payments: clp(statement.payments ?? 0n),
+          onClosing: statement.onClosing ?? [],
+        }
       : null,
     plans,
   })
@@ -269,6 +281,62 @@ describe('situación de una tarjeta', () => {
     expect(codeOf(cardSummary({ ...input, terms: { ...TERMS, creditLimit: money('USD', 1n) } }))).toBe('unit_mismatch')
     expect(codeOf(cardSummary({ ...input, account: { ...input.account, productKind: 'mortgage' } }))).toBe(
       'invalid_input',
+    )
+  })
+})
+
+describe('pago hecho el mismo día del cierre', () => {
+  // Debía 100.000 y pagó 100.000 el día del cierre: el ledger tiene cero a esa fecha.
+  const summary = (answer: ClosingPayment['answer'], total: bigint, paid = 100_000n) =>
+    view({
+      owed: 100_000n - paid,
+      statement: {
+        total,
+        owedAtClosing: 100_000n - paid,
+        onClosing: [{ entryId: entryId(1), amount: clp(paid), answer }],
+      },
+    })
+
+  it('si el emisor no alcanzó a descontarlo, paga ese estado de cuenta', () => {
+    expect(summary('excluded', 100_000n)).toMatchObject({
+      statement: { state: 'paid', paid: clp(100_000n), outstanding: clp(0n), difference: known(0n) },
+      billed: known(0n),
+      debt: known(0n),
+    })
+    expect(summary('excluded', 100_000n, 40_000n)).toMatchObject({
+      statement: { state: 'partially_paid', difference: known(0n) },
+      billed: known(60_000n),
+    })
+  })
+
+  it('si ya lo había descontado, no se resta otra vez', () => {
+    expect(summary('included', 60_000n, 40_000n)).toMatchObject({
+      statement: { state: 'unpaid', paid: clp(0n), difference: known(0n) },
+      billed: known(60_000n),
+    })
+  })
+
+  it('sin respuesta muestra la deuda mayor como estimación y deja el pago a la vista', () => {
+    const { statement, billed, next } = summary(null, 100_000n)
+    expect(billed).toEqual({ state: 'estimated', value: clp(100_000n), reasons: ['pending_review'] })
+    expect(statement?.difference).toMatchObject({ state: 'estimated', reasons: ['pending_review'] })
+    expect(next).toMatchObject({ reasons: ['issuer_unconfirmed', 'pending_review'] })
+    expect(statement?.onClosing).toEqual([{ entryId: entryId(1), amount: clp(100_000n), answer: null }])
+  })
+
+  it('la respuesta nunca cambia la deuda, y lo facturado más lo próximo la explican igual', () => {
+    const minor = fc.bigInt(0n, 1_000_000n)
+    fc.assert(
+      fc.property(minor, minor, fc.bigInt(1n, 1_000_000n), minor, (total, owedAtClosing, amount, later) => {
+        for (const answer of ['included', 'excluded', null] as const) {
+          const { billed, next, statement, debt } = view({
+            owed: owedAtClosing + later,
+            statement: { total, owedAtClosing, onClosing: [{ entryId: entryId(1), amount: clp(amount), answer }] },
+          })
+          expect(debt).toEqual(known(owedAtClosing + later))
+          expect(minorOf(billed) + minorOf(next)).toBe(minorOf(debt) + minorOf(statement?.difference as MeasuredMoney))
+        }
+      }),
     )
   })
 })
