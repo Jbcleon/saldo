@@ -164,6 +164,8 @@ as $$
     when 'set_card_terms' then exists (select from public.card_terms t where t.command_id = command.id)
     when 'record_statement' then exists (select from public.card_statements s where s.command_id = command.id)
     when 'set_installment_plan' then exists (select from public.installment_plans p where p.command_id = command.id)
+    when 'answer_closing_payment' then exists (
+      select from public.closing_payment_answers a where a.command_id = command.id)
     when 'save_recurrence' then exists (select from public.recurrence_versions v where v.command_id = command.id)
     when 'end_recurrence' then exists (select from public.recurrence_ends e where e.command_id = command.id)
     when 'resolve_occurrence' then exists (
@@ -290,15 +292,13 @@ begin
 end
 $$;
 
--- `verify_ledger` pasa a ser la lista de comprobaciones. Un módulo nuevo agrega la suya aquí y amplía `command_has_result`.
-alter function private.verify_ledger() rename to verify_entries;
-
 /* Recalcula toda la historia. Falla si algo guardado no corresponde al comando que lo creó. */
-create function private.verify_ledger() returns void
+create or replace function private.verify_ledger() returns void
 language plpgsql stable set search_path = ''
 as $$
 begin
   perform private.verify_entries();
+  perform private.verify_closing_payments();
   perform private.verify_planning();
 end
 $$;

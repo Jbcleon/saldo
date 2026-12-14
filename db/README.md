@@ -18,10 +18,11 @@
 | `cards_verification` | Agrega las tarjetas |
 | `card_amounts`, `trend` | Lectura de importes de tarjetas y resultados por mes |
 | `loan_payments` | Cuotas con interés, comisiones y seguros aparte del capital, y la cuenta nominal `insurance` |
+| `closing_payments` | Si el estado de cuenta ya incluía un pago hecho el día del cierre. Deja `verify_ledger` como lista de comprobaciones: un módulo nuevo agrega la suya ahí y amplía `command_has_result` |
 | `recurrences` | Recurrencias, sus fechas previstas y qué pasó con cada una |
 | `goals` | Metas y lo apartado para ellas en cada cuenta |
 | `loan_schedules` | Calendarios de créditos y los pagos de cada cuota |
-| `planning` | Horizonte, `planning_basis` y `verify_ledger` como lista de comprobaciones: un módulo nuevo agrega la suya ahí y amplía `command_has_result` |
+| `planning` | Horizonte, `planning_basis` y la comprobación de todo lo anterior |
 
 ## Cómo se registra una operación
 

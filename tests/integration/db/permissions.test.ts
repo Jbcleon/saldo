@@ -25,6 +25,7 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
     'public.categories': 'SELECT',
     'public.classification_splits': 'SELECT',
     'public.classifications': 'SELECT',
+    'public.closing_payment_answers': 'SELECT',
     'public.connections': 'SELECT',
     'public.goal_reserves': 'SELECT',
     'public.goal_versions': 'SELECT',
@@ -59,6 +60,7 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
     'public.categories': 'SELECT, INSERT (name, owner_id, parent_id), UPDATE (archived_at, name)',
     'public.classification_splits': 'SELECT, INSERT',
     'public.classifications': 'SELECT, INSERT',
+    'public.closing_payment_answers': 'SELECT, INSERT',
     'public.connections': 'SELECT',
     'public.goal_reserves': 'SELECT, INSERT',
     'public.goal_versions': 'SELECT, INSERT',
@@ -85,6 +87,7 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
 }
 
 const COMMANDS = [
+  'answer_closing_payment',
   'archive_category',
   'classify_entry',
   'close_account',
@@ -216,7 +219,7 @@ describe('matriz de permisos', () => {
     for (const role of ['anon', 'authenticated', 'service_role', 'saldo_ledger']) {
       const { rows } = await db.admin.query(
         `select proname as name from pg_proc where proname in ('provision_owner', 'relink_owner', 'verify_ledger',
-           'verify_entries', 'verify_planning', 'publish_command', 'protect_history')
+           'verify_entries', 'verify_planning', 'verify_closing_payments', 'publish_command', 'protect_history')
          and has_function_privilege($1, oid, 'execute')`,
         [role],
       )

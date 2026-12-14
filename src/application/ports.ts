@@ -2,6 +2,8 @@ import type {
   AccountDetail,
   AccountId,
   AccountSummary,
+  AnswerClosingPaymentRequest,
+  AnsweredClosingPayment,
   ArchiveCategoryRequest,
   CardBasis,
   CardBasisQuery,
@@ -120,6 +122,7 @@ export interface CardStore {
   setTerms(request: SetCardTermsRequest): Promise<Result<SavedCardTerms>>
   recordStatement(request: RecordStatementRequest): Promise<Result<RecordedStatement>>
   setInstallmentPlan(request: SetInstallmentPlanRequest): Promise<Result<SavedInstallmentPlan>>
+  answerClosingPayment(request: AnswerClosingPaymentRequest): Promise<Result<AnsweredClosingPayment>>
 }
 
 /**

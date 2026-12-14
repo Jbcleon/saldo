@@ -134,21 +134,60 @@ describe('estados de cuenta', () => {
   it('reparte por fecha de contabilización y no cuenta los pagos revertidos', async () => {
     await buy(10_000n, '2026-01-20')
     await buy(3_000n, '2026-01-21')
-    await pay(1_000n, '2026-01-20')
+    const paid = await pay(1_000n, '2026-01-20')
     await pay(4_000n, '2026-01-21')
     const mistaken = await pay(500n, '2026-01-25')
     unwrap(await ledger.cards.recordStatement(statement()))
     const since = async () => (await basis()).sinceClosing
-    expect(await since()).toEqual({ quantityAtClosing: clp(-9_000n), payments: clp(4_500n) })
+    const onClosing = [{ entryId: paid, amount: clp(1_000n), answer: null }]
+    expect(await since()).toEqual({ quantityAtClosing: clp(-9_000n), payments: clp(4_500n), onClosing })
     await reverse(mistaken, '2026-01-26')
-    expect(await since()).toEqual({ quantityAtClosing: clp(-9_000n), payments: clp(4_000n) })
+    expect(await since()).toEqual({ quantityAtClosing: clp(-9_000n), payments: clp(4_000n), onClosing })
     // Una reversión cuenta en su propia fecha: lo que había al cierre no cambia.
     await reverse(await buy(700n, '2026-01-18'), '2026-01-27')
-    expect(await since()).toEqual({ quantityAtClosing: clp(-9_700n), payments: clp(4_000n) })
+    expect(await since()).toEqual({ quantityAtClosing: clp(-9_700n), payments: clp(4_000n), onClosing })
     // Una devolución abona, pero no es un pago.
     const back = refund(card, clp(200n), await buy(200n, '2026-01-19'))
     unwrap(await post(ledger, on('2026-01-28', back)))
-    expect(await since()).toEqual({ quantityAtClosing: clp(-9_900n), payments: clp(4_000n) })
+    expect(await since()).toEqual({ quantityAtClosing: clp(-9_900n), payments: clp(4_000n), onClosing })
+  })
+
+  it('un pago del día del cierre espera respuesta, rige la última y no cambia la deuda', async () => {
+    await buy(10_000n, '2026-01-20')
+    const entryId = await pay(4_000n, '2026-01-20')
+    const answer = (given: 'included' | 'excluded' | null, id = entryId) =>
+      ledger.cards.answerClosingPayment({ idempotency: manual(), entryId: id, answer: given })
+    // Sin un estado de cuenta que cierre ese día no hay nada que responder.
+    expect(await answer('excluded')).toEqual(code('invalid_input'))
+    unwrap(await ledger.cards.recordStatement(statement()))
+    const before = (await basis()).account
+    const seen = async () => {
+      const [summary] = unwrap(await readCards(card, ledger))
+      return { answers: (await basis()).sinceClosing?.onClosing, billed: summary?.billed }
+    }
+    const payment = { entryId, amount: clp(4_000n) }
+    const estimated = { state: 'estimated', value: clp(10_000n), reasons: ['pending_review'] }
+    expect(await seen()).toEqual({ answers: [{ ...payment, answer: null }], billed: estimated })
+    const request = { idempotency: manual(), entryId, answer: 'excluded' as const }
+    expect(unwrap(await ledger.cards.answerClosingPayment(request))).toEqual({ outcome: 'created', entryId })
+    expect(unwrap(await ledger.cards.answerClosingPayment(request)).outcome).toBe('replayed')
+    const known = (value: bigint) => ({ state: 'known', value: clp(value) })
+    expect(await seen()).toEqual({ answers: [{ ...payment, answer: 'excluded' }], billed: known(6_000n) })
+    unwrap(await answer('included'))
+    expect(await seen()).toEqual({ answers: [{ ...payment, answer: 'included' }], billed: known(10_000n) })
+    unwrap(await answer(null))
+    expect(await seen()).toEqual({ answers: [{ ...payment, answer: null }], billed: estimated })
+    expect((await basis()).account).toEqual(before)
+
+    for (const other of [await buy(1n, '2026-01-20'), await pay(1n, '2026-01-21')])
+      expect(await answer('included', other)).toEqual(code('invalid_input'))
+    expect(await answer('included', randomUUID() as EntryId)).toEqual(code('not_found'))
+    expect(await raw('answer_closing_payment', { ...request, idempotency: manual(), answer: 'quizás' })).toBe(
+      'invalid_input',
+    )
+    await reverse(entryId, '2026-01-22')
+    expect(await answer('included')).toEqual(code('already_reversed'))
+    expect((await seen()).answers).toEqual([])
   })
 })
 

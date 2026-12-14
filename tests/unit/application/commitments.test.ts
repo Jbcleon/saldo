@@ -72,7 +72,7 @@ const card = ({ owed, statement, plans = [], terms = TERMS, openingKnown = true 
         }
       : null,
     sinceClosing: statement
-      ? { quantityAtClosing: clp(-statement.owedAtClosing), payments: clp(statement.payments ?? 0n) }
+      ? { quantityAtClosing: clp(-statement.owedAtClosing), payments: clp(statement.payments ?? 0n), onClosing: [] }
       : null,
     plans,
   })
