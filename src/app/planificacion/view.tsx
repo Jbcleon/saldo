@@ -189,10 +189,9 @@ function Resolve({ item }: { item: AgendaItem & { kind: 'recurrence' } }) {
   )
 }
 
-export function Agenda({ items }: { items: readonly AgendaItem[] }) {
-  if (items.length === 0) {
-    return <p className="text-ink-soft text-sm">Agrega un gasto o ingreso que se repita para ver sus fechas.</p>
-  }
+const isResolved = ({ status }: AgendaItem) => status === 'paid' || status === 'skipped'
+
+function Rows({ items }: { items: readonly AgendaItem[] }) {
   return (
     <ol className="divide-y divide-rule">
       {items.map((item) => (
@@ -227,6 +226,25 @@ export function Agenda({ items }: { items: readonly AgendaItem[] }) {
         </li>
       ))}
     </ol>
+  )
+}
+
+/** Primero lo pendiente; lo pagado y lo omitido queda plegado, a mano para deshacerlo. */
+export function Agenda({ items }: { items: readonly AgendaItem[] }) {
+  if (items.length === 0) {
+    return <p className="text-ink-soft text-sm">Agrega un gasto o ingreso que se repita para ver sus fechas.</p>
+  }
+  const resolved = items.filter(isResolved)
+  return (
+    <>
+      <Rows items={items.filter((item) => !isResolved(item))} />
+      {resolved.length > 0 ? (
+        <details className="filter-disclosure">
+          <summary>Pagadas y omitidas ({resolved.length})</summary>
+          <Rows items={resolved} />
+        </details>
+      ) : null}
+    </>
   )
 }
 

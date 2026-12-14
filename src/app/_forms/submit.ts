@@ -758,7 +758,14 @@ export const settleLoanInstallment: Handler = async (app, form) => {
     number: Number(text(form, 'number')),
     entryIds: entryId ? [entryId] : [],
   })
-  return outcome(await settleLoanInstallmentCase(command, { planning }), () => ({
+  const settled = await settleLoanInstallmentCase(command, { planning })
+  if (!settled.ok && settled.error.code === 'already_resolved') {
+    return {
+      status: 'error',
+      message: 'Esa cuota ya está pagada con otro movimiento. Para cambiarlo, déjala pendiente primero.',
+    }
+  }
+  return outcome(settled, () => ({
     status: 'done',
     message: entryId ? 'Cuota marcada como pagada.' : 'La cuota quedó pendiente.',
   }))
@@ -794,6 +801,21 @@ export const payLoanInstallment: Handler = async (app, form) => {
     },
     ports,
   )
+  if (!result.ok && result.error.code === 'already_resolved') {
+    return { status: 'error', message: 'Esa cuota ya estaba pagada. No se registró un segundo pago.' }
+  }
+  if (result.ok && result.value.state === 'posted') {
+    const { settlement, posted } = result.value
+    // El pago se escribió, pero otro movimiento ya había pagado la cuota: la persona decide cuál sobra.
+    if (settlement && !settlement.ok && settlement.error.code === 'already_resolved') {
+      return {
+        status: 'error',
+        message: 'La cuota ya estaba pagada y este pago también quedó registrado. Revísalo y reviértelo si sobra.',
+        href: `/movimientos/${posted.entryId}`,
+        linkLabel: 'Ver el segundo pago',
+      }
+    }
+  }
   return outcome(result, (value) => {
     if (value.state === 'needs_review') {
       return {

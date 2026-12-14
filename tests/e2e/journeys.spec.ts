@@ -260,7 +260,8 @@ test('planificar: recurrencia, omisi√≥n, meta con reserva y calendario de un cr√
   await expect(due).toContainText('Esperado')
   await due.locator('summary', { hasText: 'Marcar pagado u omitir' }).click()
   await due.getByRole('button', { name: 'Omitir esta vez' }).click()
-  await expect(due).toContainText('Omitido')
+  const resolved = await disclose(page, 'Pagadas y omitidas')
+  await expect(resolved.locator('li', { hasText: 'Arriendo recorrido' })).toContainText('Omitido')
   await expectBalance(page, 'Recorrido corriente', '$10.666')
 
   await page.goto(`${base}/metas`)

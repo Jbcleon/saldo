@@ -2,11 +2,12 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { SaldoSession } from '@/application/ports'
-import { type AccountSummary, LoanScheduleSchema, money, ok } from '@/contracts'
-import { setLoanSchedule, submit } from '../../../src/app/_forms/submit'
+import { type AccountSummary, fail, LoanScheduleSchema, money, ok } from '@/contracts'
+import { payLoanInstallment, setLoanSchedule, submit } from '../../../src/app/_forms/submit'
 import { debtByYear, Loan } from '../../../src/app/tarjetas/credito/[id]/view'
 
 const ACCOUNT = '00000000-0000-4000-8001-000000000001'
+const SOURCE = '00000000-0000-4000-8001-000000000002'
 const clp = (minor: bigint) => money('CLP', minor)
 const account = {
   id: ACCOUNT,
@@ -73,5 +74,35 @@ describe('créditos', () => {
     )
     const bad = await submit(app, form('1;2027-01-05;110.000;100.000'), setLoanSchedule)
     expect(bad).toEqual({ status: 'error', message: 'Revisa la línea 1 del calendario.' })
+  })
+})
+
+describe('pago de una cuota que ya estaba pagada', () => {
+  it('lo dice y no registra un segundo pago', async () => {
+    const post = vi.fn()
+    const basis = { loans: [{ ...schedule, settled: [{ number: 1, entryIds: [ACCOUNT] }] }] }
+    const app = {
+      planning: { basis: async () => ok(basis), settleLoanInstallment: vi.fn() },
+      reader: {
+        accounts: async () => ok([account, { ...account, id: SOURCE, productKind: 'checking' }]),
+        quoteBasis: async () => ok({ bookUnit: 'CLP', officialQuotes: [] }),
+        operationBasis: async () => fail('invalid_input'),
+        recorded: async () => ok(null),
+      },
+      ledger: { post },
+    } as unknown as SaldoSession
+    const data = new FormData()
+    for (const [name, value] of Object.entries({
+      reference: 'r1',
+      accountId: ACCOUNT,
+      number: '1',
+      fromAccountId: SOURCE,
+      paid: '110.000',
+      occurredOn: '2026-12-10',
+    }))
+      data.set(name, value)
+    const state = await submit(app, data, payLoanInstallment)
+    expect(state).toEqual({ status: 'error', message: 'Esa cuota ya estaba pagada. No se registró un segundo pago.' })
+    expect(post).not.toHaveBeenCalled()
   })
 })

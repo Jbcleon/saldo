@@ -62,7 +62,7 @@ export function ActionForm({
             <Icon aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
             <span className="min-w-0">
               {state.message}
-              {state.status === 'done' && state.href ? (
+              {(state.status === 'done' || state.status === 'error') && state.href ? (
                 <Link href={state.href} className="block text-brand underline underline-offset-4">
                   {state.linkLabel}
                 </Link>

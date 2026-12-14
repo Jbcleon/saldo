@@ -3,7 +3,7 @@ import type { ErrorCode } from '@/contracts'
 export type FormState =
   | { status: 'idle' }
   | { status: 'done'; message: string; href?: string; linkLabel?: string }
-  | { status: 'error'; message: string }
+  | { status: 'error'; message: string; href?: string; linkLabel?: string }
   /** No hubo respuesta fiable: puede haberse guardado o no. Reintentar usa la misma clave y no duplica. */
   | { status: 'unknown'; message: string }
 
