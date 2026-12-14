@@ -188,8 +188,10 @@ const origin = { institutionId: InstitutionIdSchema, sourceId: SourceIdSchema }
  * - Un registro cuya `key` ya existe en la conexión no se agrega ni se modifica, aunque esté descartado. Cuenta en `known`.
  * - `accountId: null` solo si se desconoce la cuenta: la base usa el vínculo guardado para esa institución, `ref` y unidad, y
  *   si no hay, el registro queda sin cuenta. Con `accountId` y `ref`, además guarda o reemplaza ese vínculo.
- * - Falla con `not_found` si la cuenta no existe, con `unit_mismatch` si su unidad es otra, con `account_closed` si está
- *   cerrada y con `invalid_input` si su producto no es uno de `account.products`.
+ * - Un vínculo con una cuenta cuyo producto no es uno de `account.products` no se usa: una cuenta y una tarjeta pueden terminar
+ *   en los mismos dígitos. Si lleva a una cuenta cerrada sí se usa, y es la revisión la que impide registrar en ella.
+ * - Con `accountId`, falla con `not_found` si la cuenta no existe, con `unit_mismatch` si su unidad es otra, con
+ *   `account_closed` si está cerrada y con `invalid_input` si su producto no es uno de `account.products`.
  */
 export const ReceiveImportRequestSchema = z
   .strictObject({
@@ -242,21 +244,27 @@ export type ReceivedImport = z.infer<typeof ReceivedImportSchema>
  *
  * - `pending`: nadie decidió.
  * - `confirmed`: de él nació un asiento o un estado de cuenta. La base lo deduce: existe uno vigente con la clave
- *   `{ source: canal, connectionId, reference: recordReference(id) }`, también si se confirmó desde la cola de revisión.
+ *   `{ source: canal, connectionId, reference: recordReference(id, attempt) }`, también si se confirmó desde la cola de revisión.
  * - `linked`: es evidencia de un asiento que ya existía.
  * - `dismissed`: descartado.
  *
- * Si se revierte el asiento, el registro vuelve a `pending`.
+ * Si se revierte el asiento, o se descarta la revisión en que esperaba, el registro vuelve a `pending` con un intento nuevo.
  */
 export const RECORD_STATES = ['pending', 'confirmed', 'linked', 'dismissed'] as const
 export type RecordState = (typeof RECORD_STATES)[number]
 
 /**
- * Referencia con que se registra lo que nace de un registro importado. La base comprueba, al escribir el asiento o el estado
- * de cuenta, que el registro sea del propietario, de esa conexión y siga pendiente; si no, falla con `already_resolved`. Así
- * confirmarlo y vincularlo a la vez no deja un hecho contado dos veces.
+ * Referencia con que se registra lo que nace de un registro importado. `attempt` es el intento vigente de
+ * `ImportRecordDetail`: uno revertido o descartado gasta su clave, y sin otra nueva el registro no se podría volver a
+ * confirmar.
+ *
+ * Al escribir el asiento, la revisión o el estado de cuenta, la base comprueba que el registro sea del propietario y de esa
+ * conexión, que siga pendiente y que la referencia sea la del intento vigente; si no, falla con `already_resolved`. Lo hace
+ * antes de buscar una repetición, para no responder `replayed` sobre un asiento revertido. Repetir la confirmación vigente sí
+ * devuelve `replayed`. Así confirmarlo y vincularlo a la vez no deja un hecho contado dos veces.
  */
-export const recordReference = (recordId: string) => `importado:${recordId}`
+export const recordReference = (recordId: string, attempt = 1) =>
+  attempt === 1 ? `importado:${recordId}` : `importado:${recordId}:${attempt}`
 
 export const ImportedRecordSchema = z
   .strictObject({
@@ -303,6 +311,11 @@ export type ResolveImportRecordRequest = z.infer<typeof ResolveImportRecordReque
 export const ImportRecordDetailSchema = z.strictObject({
   record: ImportedRecordSchema,
   connection: z.strictObject({ id: z.uuid(), channel: z.enum(IMPORT_CHANNELS) }),
+  /**
+   * Intento vigente: uno más los gastados, sea por un asiento revertido o por una revisión descartada. Mientras está
+   * confirmado o espera en la cola de revisión es el de esa confirmación. Un estado de cuenta no se revierte: siempre es 1.
+   */
+  attempt: z.number().int().min(1),
 })
 export type ImportRecordDetail = z.infer<typeof ImportRecordDetailSchema>
 
@@ -315,7 +328,8 @@ export type ResolvedImportRecord = z.infer<typeof ResolvedImportRecordSchema>
 
 /**
  * Dice a qué cuenta corresponde una identificación de la fuente. Rige para lo que llegue y completa los registros pendientes
- * de esa institución, `ref` y unidad que no tienen cuenta. RPC `link_source_account`, con las fallas de `receive_import`.
+ * de esa institución, `ref` y unidad que no tienen cuenta y admiten su producto. RPC `link_source_account`. Falla con
+ * `not_found`, `unit_mismatch` o `account_closed`.
  */
 export const LinkSourceAccountRequestSchema = z.strictObject({
   institutionId: InstitutionIdSchema,
@@ -348,7 +362,10 @@ const rule = {
 export const CategoryRuleSchema = z.strictObject({ id: z.uuid(), ...rule })
 export type CategoryRule = z.infer<typeof CategoryRuleSchema>
 
-/** Crea una regla, o reemplaza la de `ruleId`. RPC `save_category_rule`. Falla con `invalid_input` si la categoría está archivada. */
+/**
+ * Crea una regla, o reemplaza la de `ruleId`. RPC `save_category_rule`. Falla con `invalid_input` si queda activa y su
+ * categoría está archivada; desactivarla siempre se puede.
+ */
 export const SaveCategoryRuleRequestSchema = z.strictObject({
   idempotency: IdempotencyKeySchema,
   ruleId: z.uuid().nullable(),
@@ -394,7 +411,7 @@ const skipped = {
 /**
  * Termina un turno. RPC `finish_sync`. Solo `completed` avanza el punto, y solo se envía cuando todo lo leído ya se recibió;
  * `failed` conserva el anterior, así que el próximo intento vuelve a leer y lo repetido se reconoce por su clave. Un turno
- * vencido y tomado por otro falla con `stale_position` sin escribir.
+ * vencido todavía puede terminar, salvo que otro ya lo haya tomado: entonces falla con `stale_position` sin escribir.
  */
 export const FinishSyncRequestSchema = z.discriminatedUnion('result', [
   z.strictObject({
@@ -419,7 +436,7 @@ export const ImportConnectionSchema = z.strictObject({
   ...connection,
   /** Última sincronización completa. `null` en los archivos, que no se sincronizan. */
   lastSyncedAt: InstantSchema.nullable(),
-  /** El intento más reciente, si falló o sigue en curso. */
+  /** El intento más reciente, si falló o sigue en curso. Uno que venció sin terminar se informa como `unavailable`. */
   attempt: z
     .strictObject({
       startedAt: InstantSchema,
@@ -494,6 +511,7 @@ export const ImportBasisSchema = z.strictObject({
     }),
   ),
   links: z.array(LinkSourceAccountRequestSchema),
+  /** Una regla cuya categoría está archivada llega desactivada: no puede proponerla. */
   rules: z.array(CategoryRuleSchema),
 })
 export type ImportBasis = z.infer<typeof ImportBasisSchema>

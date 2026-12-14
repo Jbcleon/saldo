@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { syncFeed } from '@/application/ingestion/sync'
-import { ok } from '@/contracts'
+import { InstitutionIdSchema, ok } from '@/contracts'
 import { INSTITUTIONS } from '@/infrastructure/ingestion/institutions'
 import { type SimulatedMail, SimulatedMailbox } from '@/infrastructure/ingestion/mail/simulated'
-import { expectOk } from '../domain/support'
+import { expectOk, idOf } from '../domain/support'
 import { MemoryStore, now } from './support'
 
 const SENDER = ['avisos', 'bancochile.cl'].join('@')
@@ -86,6 +86,16 @@ describe('sincronizar un buzón', () => {
   it('dos compras idénticas en dos avisos son dos registros', async () => {
     const { sync } = setup([mail(1), { ...mail(1), id: 'otro' }])
     expect(expectOk(await sync())).toMatchObject({ added: 2, known: 0 })
+  })
+
+  it('una tarjeta con los mismos últimos dígitos no recibe los movimientos de la cuenta, ni detiene la lectura', async () => {
+    const { sync, store } = setup(range(1, 1))
+    const link = { institutionId: InstitutionIdSchema.parse('banco-de-chile'), ref: '0099', unit: 'CLP' } as const
+    expect(await store.imports.linkAccount({ ...link, accountId: idOf('card') })).toMatchObject({
+      value: { updated: 0 },
+    })
+    expect(expectOk(await sync())).toMatchObject({ added: 1 })
+    expect(store.records[0]?.accountId).toBeNull()
   })
 
   it('otra sincronización en curso no lee nada', async () => {

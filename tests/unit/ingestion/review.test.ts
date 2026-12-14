@@ -85,6 +85,25 @@ describe('confirmar un movimiento importado', () => {
     expect(store.evidenceOf(store.entries[0]?.entryId ?? '')).toHaveLength(2)
   })
 
+  it('después de revertirlo se puede corregir y confirmar otra vez, con una clave nueva', async () => {
+    const { store, confirm, ids } = await setup()
+    for (const attempt of [1, 2, 3]) {
+      const amount = clp(10_000 + attempt)
+      for (let i = 0; i < 2; i++)
+        expect(expectOk(await confirm(ids.purchase, { ...expense, amount })).state).toBe('posted')
+      expect(expectOk(await store.imports.record(ids.purchase))).toMatchObject({
+        attempt,
+        record: { state: 'confirmed' },
+      })
+      expect(store.entries).toHaveLength(1)
+      const [entry] = store.entries
+      expect(entry?.idempotency.reference).toBe(recordReference(ids.purchase, attempt))
+      expect(entry?.legs[0]?.amount).toEqual(clp(-10_000 - attempt))
+      store.reverse(entry?.entryId ?? '')
+      expect(expectOk(await store.imports.record(ids.purchase)).record.state).toBe('pending')
+    }
+  })
+
   it('exige la cuenta de donde vino y no cuenta dos veces lo anterior a la apertura', async () => {
     const { confirm, ids, store } = await setup({ openedOn: '2026-01-06' })
     expect(await confirm(ids.purchase, { ...expense, accountId: idOf('card') })).toEqual(

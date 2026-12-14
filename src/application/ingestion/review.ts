@@ -70,10 +70,10 @@ export type ConfirmedRecord = MovementOutcome & {
 
 type Ports = Pick<SaldoSession, 'reader' | 'ledger' | 'reviews' | 'categories' | 'cards' | 'planning' | 'imports'>
 
-const keyOf = ({ record, connection }: ImportRecordDetail): IdempotencyKey => ({
+const keyOf = ({ record, connection, attempt }: ImportRecordDetail): IdempotencyKey => ({
   source: connection.channel,
   connectionId: connection.id,
-  reference: recordReference(record.id),
+  reference: recordReference(record.id, attempt),
 })
 
 const accountsOf = (operation: ReviewedOperation) =>

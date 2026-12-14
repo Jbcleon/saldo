@@ -50,6 +50,8 @@ type Stored = Omit<ImportedRecord, 'state' | 'entryId' | 'reviewId'> & {
   resolution: { state: 'linked'; entryId: string } | { state: 'dismissed' } | null
 }
 type Entry = Omit<ReconcilableEntry, 'evidence'> & { idempotency: IdempotencyKey; request: PostEntryRequest | null }
+const keyed = (from: IdempotencyKey, connectionId: string, reference: string) =>
+  from.connectionId === connectionId && from.reference === reference
 
 /**
  * Los puertos de importación y del ledger en memoria, con las reglas que promete cada contrato. Sirve para probar los casos
@@ -58,6 +60,7 @@ type Entry = Omit<ReconcilableEntry, 'evidence'> & { idempotency: IdempotencyKey
 export class MemoryStore {
   readonly accounts: Account[]
   readonly entries: Entry[] = []
+  readonly reversed: Entry[] = []
   readonly records: Stored[] = []
   readonly batches: (ImportBasis['batches'][number] & { identity: string; added: number })[] = []
   readonly connections: (ImportBasis['connections'][number] & { cursor: string | null; syncId: string | null })[] = []
@@ -102,11 +105,26 @@ export class MemoryStore {
     return created
   }
 
+  /** Deja sin efecto un asiento, como una reversión. Su clave queda gastada. */
+  reverse(entryId: string) {
+    const index = this.entries.findIndex((entry) => entry.entryId === entryId)
+    this.reversed.push(...this.entries.splice(index, 1))
+    for (const record of this.records) {
+      if (record.resolution?.state === 'linked' && record.resolution.entryId === entryId) record.resolution = null
+    }
+  }
+
+  attemptOf({ id, connectionId }: Pick<Stored, 'id' | 'connectionId'>) {
+    let attempt = 1
+    while (this.reversed.some(({ idempotency }) => keyed(idempotency, connectionId, recordReference(id, attempt)))) {
+      attempt++
+    }
+    return attempt
+  }
+
   view({ connectionId, key: _, resolution, ...record }: Stored): ImportedRecord {
-    const entry = this.entries.find(
-      ({ idempotency: { connectionId: from, reference } }) =>
-        from === connectionId && reference === recordReference(record.id),
-    )
+    const reference = recordReference(record.id, this.attemptOf({ id: record.id, connectionId }))
+    const entry = this.entries.find(({ idempotency }) => keyed(idempotency, connectionId, reference))
     if (entry !== undefined) return { ...record, state: 'confirmed', entryId: entry.entryId, reviewId: null }
     if (resolution === null) return { ...record, state: 'pending', entryId: null, reviewId: null }
     const entryId = resolution.state === 'linked' ? EntryIdSchema.parse(resolution.entryId) : null
@@ -141,12 +159,17 @@ export class MemoryStore {
         const linked = this.links.find(
           (link) => link.institutionId === institutionId && link.ref === account.ref && link.unit === account.unit,
         )
-        const target = accountId ?? linked?.accountId ?? null
-        if (target !== null) {
-          const found = this.accounts.find((item) => item.accountId === target)
+        const fits = (id: string | undefined) => {
+          const found = this.accounts.find((item) => item.accountId === id)
+          return found !== undefined && account.products.includes(found.productKind)
+        }
+        const target = accountId ?? (fits(linked?.accountId) ? (linked?.accountId ?? null) : null)
+        if (accountId !== null) {
+          const found = this.accounts.find((item) => item.accountId === accountId)
           if (found === undefined) return fail('not_found')
           if (found.unit !== account.unit) return fail('unit_mismatch')
-          if (!account.products.includes(found.productKind)) return fail('invalid_input')
+          if (found.status === 'closed') return fail('account_closed')
+          if (!fits(accountId)) return fail('invalid_input')
         }
         if (accountId !== null && account.ref !== null && linked === undefined) {
           this.links.push({ institutionId, ref: account.ref, unit: account.unit, accountId })
@@ -173,7 +196,12 @@ export class MemoryStore {
       const stored = this.records.find((record) => record.id === id)
       const connection = this.connections.find((item) => item.id === stored?.connectionId)
       if (stored === undefined || connection === undefined) return fail('not_found')
-      return ok({ record: this.view(stored), connection: { id: connection.id, channel: connection.channel } })
+      const { id: connectionId, channel } = connection
+      return ok({
+        record: this.view(stored),
+        connection: { id: connectionId, channel },
+        attempt: this.attemptOf(stored),
+      })
     },
     resolve: async (request) => {
       const stored = this.records.find((record) => record.id === request.recordId)
@@ -204,13 +232,16 @@ export class MemoryStore {
       return done(request.action === 'assign' ? 'pending' : 'dismissed')
     },
     linkAccount: async (request) => {
+      const found = this.accounts.find((item) => item.accountId === request.accountId)
+      if (found === undefined) return fail('not_found')
       this.links.push(request)
       const pending = this.records.filter(
         ({ institutionId, account, accountId }) =>
           accountId === null &&
           institutionId === request.institutionId &&
           account.ref === request.ref &&
-          account.unit === request.unit,
+          account.unit === request.unit &&
+          account.products.includes(found.productKind),
       )
       for (const record of pending) record.accountId = request.accountId
       return ok({ accountId: request.accountId, updated: pending.length })
@@ -278,7 +309,10 @@ export class MemoryStore {
         }),
       }),
     recorded: async ({ idempotency }: { idempotency: IdempotencyKey }) => {
-      const found = this.entries.find((entry) => JSON.stringify(entry.idempotency) === JSON.stringify(idempotency))
+      // Como en la base, una clave sigue ocupada aunque su asiento se haya revertido.
+      const found = [...this.entries, ...this.reversed].find(
+        (entry) => JSON.stringify(entry.idempotency) === JSON.stringify(idempotency),
+      )
       return ok(found === undefined ? null : { outcome: 'replayed' as const, entryId: found.entryId })
     },
     entryDetail: async () => fail('unavailable'),
