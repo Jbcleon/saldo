@@ -83,8 +83,13 @@ export const cardSummary = (basis: CardBasis): Result<CardSummary> =>
     let reported: CardSummary['statement'] = null
     if (statement !== null && sinceClosing !== null) {
       const total = read(statement.total)
-      const payments = read(sinceClosing.payments)
-      const owedAtClosing = -read(sinceClosing.quantityAtClosing)
+      // Un pago del día del cierre que el emisor no alcanzó a descontar cuenta como posterior. Sin respuesta se supone que sí
+      // lo descontó: muestra la deuda mayor, y como estimación.
+      const { onClosing } = sinceClosing
+      const late = onClosing.reduce((sum, { amount, answer }) => sum + (answer === 'excluded' ? read(amount) : 0n), 0n)
+      const unanswered: GapReason[] = onClosing.some(({ answer }) => answer === null) ? ['pending_review'] : []
+      const payments = read(sinceClosing.payments) + late
+      const owedAtClosing = -read(sinceClosing.quantityAtClosing) + late
       const paid = min(payments, total)
       // Cuotas que al cierre todavía no se cobraban, de compras que ya estaban en la deuda.
       const deferred = sum(
@@ -92,19 +97,24 @@ export const cardSummary = (basis: CardBasis): Result<CardSummary> =>
           .filter(({ postedOn }) => postedOn <= statement.closingOn)
           .map(({ item }) => item),
       )
-      billed = measured(total - paid, [])
+      billed = measured(total - paid, unanswered)
       reported = {
         ...statement,
         state: statementState(statement, paid, today),
         paid: money(paid),
         outstanding: money(total - paid),
-        difference: opening(() => measured(total - (owedAtClosing - deferred), refunds)),
+        difference: opening(() =>
+          measured(total - (owedAtClosing - deferred), [...new Set([...refunds, ...unanswered])]),
+        ),
+        onClosing,
       }
       if (nextClosingOn !== null && later !== null) {
         // Cargos y abonos desde el cierre, sin los pagos. No depende de la apertura.
         const charges = owed - owedAtClosing + payments
         const outdated: GapReason[] = nextClosingOn < today ? ['source_outdated'] : []
-        next = measured(charges + deferred - later - max(payments - total, 0n), [...estimate, ...outdated])
+        next = measured(charges + deferred - later - max(payments - total, 0n), [
+          ...new Set([...estimate, ...unanswered, ...outdated]),
+        ])
       }
     }
 

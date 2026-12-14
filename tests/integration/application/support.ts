@@ -20,6 +20,7 @@ export async function sessionFor(db: TestDatabase, subject: string) {
     reviews: ledger.reviews,
     categories: ledger.categories,
     cards: ledger.cards,
+    planning: ledger.planning,
   }
   return { ...session, review: session.reviews }
 }

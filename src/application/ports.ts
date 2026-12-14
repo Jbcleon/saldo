@@ -2,6 +2,8 @@ import type {
   AccountDetail,
   AccountId,
   AccountSummary,
+  AnswerClosingPaymentRequest,
+  AnsweredClosingPayment,
   ArchiveCategoryRequest,
   CardBasis,
   CardBasisQuery,
@@ -10,6 +12,7 @@ import type {
   CloseAccountRequest,
   ClosedAccount,
   CreateCategoryRequest,
+  EndRecurrenceRequest,
   EntryDetail,
   JournalEntry,
   MovementPage,
@@ -21,6 +24,7 @@ import type {
   Overview,
   OverviewBasis,
   PeriodResult,
+  PlanningBasis,
   PostEntryRequest,
   PostedEntry,
   QueuedReview,
@@ -32,6 +36,7 @@ import type {
   RecordStatementRequest,
   RenameCategoryRequest,
   ResolvedReview,
+  ResolveOccurrenceRequest,
   ResolveReviewRequest,
   Result,
   ReverseEntryRequest,
@@ -40,9 +45,20 @@ import type {
   ReviewPage,
   ReviewQuery,
   SavedCardTerms,
+  SavedGoal,
   SavedInstallmentPlan,
+  SavedLoanSchedule,
+  SavedPlanningHorizon,
+  SavedRecurrence,
+  SaveGoalRequest,
+  SaveRecurrenceRequest,
   SetCardTermsRequest,
+  SetGoalStatusRequest,
   SetInstallmentPlanRequest,
+  SetLoanScheduleRequest,
+  SetPlanningHorizonRequest,
+  SetReserveRequest,
+  SettleLoanInstallmentRequest,
   TrendBasis,
   TrendQuery,
 } from '@/contracts'
@@ -107,6 +123,24 @@ export interface CardStore {
   setTerms(request: SetCardTermsRequest): Promise<Result<SavedCardTerms>>
   recordStatement(request: RecordStatementRequest): Promise<Result<RecordedStatement>>
   setInstallmentPlan(request: SetInstallmentPlanRequest): Promise<Result<SavedInstallmentPlan>>
+  answerClosingPayment(request: AnswerClosingPaymentRequest): Promise<Result<AnsweredClosingPayment>>
+}
+
+/**
+ * Recurrencias, calendarios de créditos, metas y reservas. No escribe asientos: una expectativa nunca mueve dinero, y el
+ * pago real va por `LedgerWriter`.
+ */
+export interface PlanningStore {
+  basis(): Promise<Result<PlanningBasis>>
+  setHorizon(request: SetPlanningHorizonRequest): Promise<Result<SavedPlanningHorizon>>
+  saveRecurrence(request: SaveRecurrenceRequest): Promise<Result<SavedRecurrence>>
+  endRecurrence(request: EndRecurrenceRequest): Promise<Result<SavedRecurrence>>
+  resolveOccurrence(request: ResolveOccurrenceRequest): Promise<Result<SavedRecurrence>>
+  setLoanSchedule(request: SetLoanScheduleRequest): Promise<Result<SavedLoanSchedule>>
+  settleLoanInstallment(request: SettleLoanInstallmentRequest): Promise<Result<SavedLoanSchedule>>
+  saveGoal(request: SaveGoalRequest): Promise<Result<SavedGoal>>
+  setGoalStatus(request: SetGoalStatusRequest): Promise<Result<SavedGoal>>
+  setReserve(request: SetReserveRequest): Promise<Result<SavedGoal>>
 }
 
 /** Lecturas con las que la aplicación calcula `LedgerReader.overview` y `LedgerReader.trend`. */
@@ -122,4 +156,5 @@ export interface SaldoSession {
   readonly reviews: ReviewReader & ReviewWriter
   readonly categories: CategoryStore
   readonly cards: CardStore
+  readonly planning: PlanningStore
 }

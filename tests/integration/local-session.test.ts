@@ -33,7 +33,7 @@ it('sin el propietario local no entrega datos vacíos', async () => {
 it('lee y escribe solo como el propietario sintético, por las mismas RPC', async () => {
   await db.provision('auth-ajeno')
   await db.provision(LOCAL_SUBJECT)
-  const { reader, ledger, reviews, categories } = openLocalSession(url)
+  const { reader, ledger, reviews, categories, planning } = openLocalSession(url)
   const opened = await ledger.openAccount({ idempotency: manual(), account, opening: null, openingKnown: true })
   const { accountId } = unwrap(opened)
   const operation = clpSingle('income', accountId, 9_007_199_254_740_993n)
@@ -53,6 +53,13 @@ it('lee y escribe solo como el propietario sintético, por las mismas RPC', asyn
     ok: false,
     error: { code: 'duplicated_name' },
   })
+  const goal = { name: 'Vacaciones', target: null, targetOn: null, covers: null }
+  const { goalId } = unwrap(await planning.saveGoal({ idempotency: manual(), goalId: null, ...goal }))
+  const amount = money('CLP', 1n)
+  unwrap(await planning.setReserve({ idempotency: manual(), goalId, accountId, amount }))
+  expect(unwrap(await planning.basis()).goals).toEqual([
+    { id: goalId, ...goal, status: 'active', closedOn: null, reserves: [{ accountId, amount }] },
+  ])
   expect(unwrap(await db.ledger(user('auth-ajeno')).accounts())).toEqual([])
 })
 

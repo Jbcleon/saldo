@@ -1,13 +1,14 @@
-import type { AccountId, EntryId, FxQuote, RecordOperation, UnitCode } from '@/contracts'
+import type { AccountId, EntryId, FxQuote, Money, RecordOperation, UnitCode } from '@/contracts'
 import { money } from '@/contracts'
 import { ACCOUNTS as SHARED } from './journal'
 
 /** Intenciones sintéticas para los casos compartidos. Los importes son magnitudes en la unidad menor de cada cuenta. */
 
-/** Las cuentas de los casos compartidos y una tarjeta en dólares, para pagar una deuda en la misma moneda extranjera. */
+/** Las cuentas de los casos compartidos, una tarjeta en dólares y un crédito en pesos. */
 export const ACCOUNTS = {
   ...SHARED,
   dollarCard: { id: '00000000-0000-4000-8000-000000000008', unit: 'USD', productKind: 'credit_card' },
+  loan: { id: '00000000-0000-4000-8000-000000000009', unit: 'CLP', productKind: 'consumer_loan' },
 } as const
 
 export type AccountKey = keyof typeof ACCOUNTS
@@ -69,3 +70,22 @@ export const transfer = (
   amountIn: money(ACCOUNTS[to].unit, into),
   fee: fee === 0n ? null : money(ACCOUNTS[from].unit, fee),
 })
+
+type Charges = { interest?: bigint | undefined; fees?: bigint | undefined; insurance?: bigint | undefined }
+
+/** Pago de una cuota: `out` es todo lo que se paga y `principal`, lo que reduce la deuda. */
+export const installment = (
+  [from, out]: [AccountKey, bigint],
+  [to, principal]: [AccountKey, bigint],
+  charges: Charges,
+  fxQuotes: FxQuote[] = [],
+  fee = 0n,
+  unit: UnitCode = ACCOUNTS[to].unit,
+): RecordOperation => {
+  const of = (minor: bigint | undefined): Money | null => (minor === undefined ? null : money(unit, minor))
+  const operation = transfer('debt_payment', [from, out], [to, principal], fxQuotes, fee)
+  return {
+    ...(operation as Extract<RecordOperation, { type: 'debt_payment' }>),
+    charges: { interest: of(charges.interest), fees: of(charges.fees), insurance: of(charges.insurance) },
+  }
+}

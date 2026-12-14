@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { type AccountId, type CategoryId, type EntryId, money, type PostEntryRequest } from '@/contracts'
+import {
+  type AccountId,
+  type CategoryId,
+  type EntryId,
+  type Goal,
+  type GoalStatus,
+  money,
+  type PostEntryRequest,
+} from '@/contracts'
 import {
   ANON,
   asSession,
@@ -43,6 +51,36 @@ const cardPlan = () => ({
   ...{ idempotency: manual(), entryId: purchase, count: 3, interest: 'none' as const, firstClosingOn: '2026-02-20' },
 })
 
+let closingPayment: EntryId
+const closingAnswer = () => ({ idempotency: manual(), entryId: closingPayment, answer: 'excluded' as const })
+
+let recurrenceId: string
+let goalId: string
+let loan: AccountId
+const recurrence = (id: string | null, accountId = bank) => ({
+  ...{ idempotency: manual(), recurrenceId: id, kind: 'expense' as const, description: 'Arriendo', accountId },
+  ...{ categoryId: null, unit: 'CLP' as const, expected: { kind: 'variable' as const, estimate: null } },
+  ...{ frequency: { period: 'month' as const, every: 1, day: 15 }, toleranceDays: 0, startsOn: '2026-01-01' },
+})
+const ending = () => ({ idempotency: manual(), recurrenceId, endsOn: null })
+const occurrence = () => ({
+  ...{ idempotency: manual(), recurrenceId, expectedOn: '2026-01-15' },
+  resolution: { state: 'settled' as const, entryId },
+})
+const goal = (id: string | null, covers: Goal['covers'] = null) => ({
+  ...{ idempotency: manual(), goalId: id, name: 'Viaje', target: null, targetOn: null, covers },
+})
+const goalStatus = (status: GoalStatus) => ({ idempotency: manual(), goalId, status })
+const reserve = (id: string, accountId: AccountId, minor = 1n) => ({
+  ...{ idempotency: manual(), goalId: id, accountId, amount: money('CLP', minor) },
+})
+const loanSchedule = () => ({
+  ...{ idempotency: manual(), accountId: loan, asOf: '2026-01-01', source: 'manual' as const },
+  installments: [{ number: 1, dueOn: '2026-02-01', total: money('CLP', 1n), breakdown: null }],
+})
+const settlement = (entryIds: EntryId[]) => ({ idempotency: manual(), accountId: loan, number: 1, entryIds })
+const horizon = () => ({ idempotency: manual(), horizon: 3 as const })
+
 const expense = (accountId: AccountId) => clpSingle('expense', accountId, 1_000n)
 
 const sql = (session: Session, text: string, values: unknown[] = []) =>
@@ -70,8 +108,25 @@ beforeAll(async () => {
   unwrap(await db.ledger(ANA).cards.setTerms(cardTerms()))
   unwrap(await db.ledger(ANA).cards.recordStatement(cardStatement()))
   unwrap(await db.ledger(ANA).cards.setInstallmentPlan(cardPlan()))
+  const settled = transfer('debt_payment', [bank, money('CLP', 1n)], [card, money('CLP', 1n)])
+  closingPayment = unwrap(await post(db.ledger(ANA), { ...settled, postedOn: '2026-01-20' })).entryId
+  unwrap(await db.ledger(ANA).cards.answerClosingPayment(closingAnswer()))
   const unopened = await openAccount(db.ledger(ANA), 'cash', 'CLP', false)
   unwrap(await db.ledger(ANA).recordOpening({ idempotency: manual(), accountId: unopened, opening: null }))
+  const { planning } = db.ledger(ANA)
+  recurrenceId = unwrap(await planning.saveRecurrence(recurrence(null))).recurrenceId
+  unwrap(await planning.endRecurrence(ending()))
+  unwrap(await planning.resolveOccurrence(occurrence()))
+  goalId = unwrap(await planning.saveGoal(goal(null))).goalId
+  const saved = await openAccount(db.ledger(ANA), 'savings', 'CLP')
+  unwrap(await post(db.ledger(ANA), clpSingle('income', saved, 10n)))
+  unwrap(await planning.setGoalStatus(goalStatus('active')))
+  unwrap(await planning.setReserve(reserve(goalId, saved, 10n)))
+  loan = await openAccount(db.ledger(ANA), 'consumer_loan', 'CLP')
+  unwrap(await planning.setLoanSchedule(loanSchedule()))
+  const paid = transfer('debt_payment', [bank, money('CLP', 1n)], [loan, money('CLP', 1n)])
+  unwrap(await planning.settleLoanInstallment(settlement([unwrap(await post(db.ledger(ANA), paid)).entryId])))
+  unwrap(await planning.setHorizon(horizon()))
   await db.admin.query(`insert into public.connections (owner_id, source, label) values ($1, 'file', 'Cartola')`, [
     owners.ana,
   ])
@@ -86,11 +141,25 @@ const OWNED = [
   'categories',
   'classification_splits',
   'classifications',
+  'closing_payment_answers',
   'connections',
+  'goal_reserves',
+  'goal_statuses',
+  'goal_versions',
+  'goals',
   'installment_plans',
   'journal_entries',
+  'loan_installments',
+  'loan_schedules',
+  'loan_settlement_entries',
+  'loan_settlements',
+  'occurrence_resolutions',
   'opening_declarations',
+  'planning_horizons',
   'postings',
+  'recurrence_ends',
+  'recurrence_versions',
+  'recurrences',
   'review_dismissals',
   'reviews',
 ]
@@ -234,7 +303,28 @@ describe('comandos y consultas', () => {
     expect(await beto.cards.setTerms(cardTerms())).toEqual(notFound)
     expect(await beto.cards.recordStatement(cardStatement())).toEqual(notFound)
     expect(await beto.cards.setInstallmentPlan(cardPlan())).toEqual(notFound)
+    expect(await beto.cards.answerClosingPayment(closingAnswer())).toEqual(notFound)
     expect(unwrap(await beto.cards.basis({ accountId: null }))).toEqual([])
+    expect(await beto.planning.saveRecurrence(recurrence(null))).toEqual(notFound)
+    expect(await beto.planning.saveRecurrence(recurrence(recurrenceId, own))).toEqual(notFound)
+    expect(await beto.planning.saveRecurrence({ ...recurrence(null, own), categoryId })).toEqual(notFound)
+    expect(await beto.planning.endRecurrence(ending())).toEqual(notFound)
+    expect(await beto.planning.resolveOccurrence(occurrence())).toEqual(notFound)
+    expect(await beto.planning.saveGoal(goal(goalId))).toEqual(notFound)
+    expect(await beto.planning.saveGoal(goal(null, { kind: 'recurrence', recurrenceId }))).toEqual(notFound)
+    expect(await beto.planning.saveGoal(goal(null, { kind: 'debt', accountId: card }))).toEqual(notFound)
+    expect(await beto.planning.setGoalStatus(goalStatus('cancelled'))).toEqual(notFound)
+    expect(await beto.planning.setReserve(reserve(goalId, own))).toEqual(notFound)
+    expect(await beto.planning.setLoanSchedule(loanSchedule())).toEqual(notFound)
+    expect(await beto.planning.settleLoanInstallment(settlement([]))).toEqual(notFound)
+    expect(unwrap(await beto.planning.basis())).toMatchObject({
+      ...{ horizon: 1, cards: [], recurrences: [], loans: [], goals: [] },
+    })
+    // Con algo propio, lo ajeno tampoco se puede usar. El nombre de una meta de Ana no impide usarlo.
+    const ownRecurrence = unwrap(await beto.planning.saveRecurrence(recurrence(null, own))).recurrenceId
+    expect(await beto.planning.resolveOccurrence({ ...occurrence(), recurrenceId: ownRecurrence })).toEqual(notFound)
+    const ownGoal = unwrap(await beto.planning.saveGoal(goal(null))).goalId
+    expect(await beto.planning.setReserve(reserve(ownGoal, bank))).toEqual(notFound)
     expect(await beto.account(bank)).toEqual(notFound)
     const idempotency = manual()
     expect(await beto.recordOpening({ idempotency, accountId: bank, opening: null })).toEqual(notFound)
@@ -295,6 +385,17 @@ describe('comandos y consultas', () => {
         () => ledger.cards.setTerms(cardTerms()),
         () => ledger.cards.recordStatement(cardStatement()),
         () => ledger.cards.setInstallmentPlan(cardPlan()),
+        () => ledger.cards.answerClosingPayment(closingAnswer()),
+        () => ledger.planning.basis(),
+        () => ledger.planning.saveRecurrence(recurrence(null)),
+        () => ledger.planning.endRecurrence(ending()),
+        () => ledger.planning.resolveOccurrence(occurrence()),
+        () => ledger.planning.saveGoal(goal(null)),
+        () => ledger.planning.setGoalStatus(goalStatus('completed')),
+        () => ledger.planning.setReserve(reserve(goalId, bank)),
+        () => ledger.planning.setLoanSchedule(loanSchedule()),
+        () => ledger.planning.settleLoanInstallment(settlement([])),
+        () => ledger.planning.setHorizon(horizon()),
         () => ledger.categories.list(),
         () => ledger.categories.create({ name: 'x', parentId: null }),
         () => ledger.categories.rename({ categoryId, name: 'x' }),

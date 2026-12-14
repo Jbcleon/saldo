@@ -65,11 +65,16 @@ describe('recurrencias', () => {
 })
 
 describe('calendario de un crédito', () => {
-  const installment = (number: number, dueOn: string, total: Money, parts: [Money, Money, Money] | null = null) => ({
+  const installment = (
+    number: number,
+    dueOn: string,
+    total: Money,
+    parts: [Money, Money, Money, Money] | null = null,
+  ) => ({
     number,
     dueOn,
     total,
-    breakdown: parts && { principal: parts[0], interest: parts[1], charges: parts[2] },
+    breakdown: parts && { principal: parts[0], interest: parts[1], fees: parts[2], insurance: parts[3] },
   })
   const accepts = (...installments: unknown[]) =>
     LOAN_RPC.set_loan_schedule.request.safeParse({
@@ -79,10 +84,12 @@ describe('calendario de un crédito', () => {
   it('el desglose suma exactamente el total, o no se informa', () => {
     const total = uf(150_000n)
     expect(accepts(installment(13, '2026-02-05', total))).toBe(true)
-    expect(accepts(installment(13, '2026-02-05', total, [uf(90_000n), uf(55_000n), uf(5_000n)]))).toBe(true)
-    expect(accepts(installment(13, '2026-02-05', total, [uf(90_000n), uf(55_000n), uf(4_999n)]))).toBe(false)
-    expect(accepts(installment(13, '2026-02-05', total, [uf(150_000n), clp(0n), uf(0n)]))).toBe(false)
-    expect(accepts(installment(13, '2026-02-05', total, [uf(160_000n), uf(-10_000n), uf(0n)]))).toBe(false)
+    expect(accepts(installment(13, '2026-02-05', total, [uf(90_000n), uf(55_000n), uf(1_000n), uf(4_000n)]))).toBe(true)
+    expect(accepts(installment(13, '2026-02-05', total, [uf(90_000n), uf(55_000n), uf(1_000n), uf(3_999n)]))).toBe(
+      false,
+    )
+    expect(accepts(installment(13, '2026-02-05', total, [uf(150_000n), clp(0n), uf(0n), uf(0n)]))).toBe(false)
+    expect(accepts(installment(13, '2026-02-05', total, [uf(160_000n), uf(-10_000n), uf(0n), uf(0n)]))).toBe(false)
   })
 
   it('las cuotas van en orden, sin repetirse y en una sola unidad', () => {
@@ -110,16 +117,20 @@ describe('metas y reservas', () => {
     expect([accepts(clp(1n)), accepts(clp(0n)), accepts(clp(-1n))]).toEqual([true, true, false])
   })
 
-  it('una meta archivada no aparta dinero, y cada cuenta aparece una vez', () => {
+  it('solo una meta activa aparta dinero, y cada cuenta aparece una vez', () => {
     const reserve = { accountId: ID, amount: clp(10n) }
-    const accepts = (archived: boolean, reserves: unknown[]) =>
+    const accepts = (status: string, closedOn: string | null, reserves: unknown[]) =>
       GoalSchema.safeParse({
-        ...{ id: ID, name: 'Vacaciones', target: null, targetOn: null, covers: null, archived, reserves },
+        ...{ id: ID, name: 'Vacaciones', target: null, targetOn: null, covers: null, status, closedOn, reserves },
       }).success
-    expect(accepts(false, [reserve, { ...reserve, accountId: OTHER }])).toBe(true)
-    expect(accepts(false, [reserve, reserve])).toBe(false)
-    expect(accepts(true, [])).toBe(true)
-    expect(accepts(true, [reserve])).toBe(false)
+    expect(accepts('active', null, [reserve, { ...reserve, accountId: OTHER }])).toBe(true)
+    expect(accepts('active', null, [reserve, reserve])).toBe(false)
+    expect(accepts('active', '2026-01-15', [])).toBe(false)
+    for (const status of ['completed', 'cancelled']) {
+      expect(accepts(status, '2026-01-15', [])).toBe(true)
+      expect(accepts(status, '2026-01-15', [reserve])).toBe(false)
+      expect(accepts(status, null, [])).toBe(false)
+    }
   })
 })
 
@@ -134,6 +145,7 @@ it('el dinero libre admite datos desconocidos y un horizonte que no termina ante
     unconfirmed: [],
     overReserved: [],
     unscheduled: [ID],
+    ...{ liquidAccounts: [], liquidReserves: [], incomes: [], undated: [], possiblyPaid: [] },
   }
   expect(AvailabilitySchema.safeParse(view).success).toBe(true)
   expect(AvailabilitySchema.safeParse({ ...view, until: '2026-01-14' }).success).toBe(false)

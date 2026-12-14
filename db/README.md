@@ -15,7 +15,14 @@
 | `reads` | Detalle de cuenta y asiento, cotizaciones de una fecha y base del resumen |
 | `verification` (segunda) | Reemplaza la anterior: agrega aperturas posteriores y cierres |
 | `cards` | Condiciones, estados de cuenta y cuotas de tarjetas. No escribe asientos |
-| `cards_verification` | Agrega las tarjetas. Un módulo nuevo amplía `command_has_result` y `verify_cards`, no `verify_ledger` |
+| `cards_verification` | Agrega las tarjetas |
+| `card_amounts`, `trend` | Lectura de importes de tarjetas y resultados por mes |
+| `loan_payments` | Cuotas con interés, comisiones y seguros aparte del capital, y la cuenta nominal `insurance` |
+| `closing_payments` | Si el estado de cuenta ya incluía un pago hecho el día del cierre. Deja `verify_ledger` como lista de comprobaciones: un módulo nuevo agrega la suya ahí y amplía `command_has_result` |
+| `recurrences` | Recurrencias, sus fechas previstas y qué pasó con cada una |
+| `goals` | Metas, su estado y lo apartado para ellas en cada cuenta |
+| `loan_schedules` | Calendarios de créditos y los pagos de cada cuota |
+| `planning` | Horizonte, `planning_basis` y la comprobación de todo lo anterior |
 
 ## Cómo se registra una operación
 
@@ -24,6 +31,12 @@
 3. La huella de idempotencia cubre la intención, las fechas y la descripción. Un reintento devuelve el mismo resultado aunque los saldos hayan cambiado.
 
 Una cuenta creada sin conocer su saldo se completa con `record_opening`. Un saldo inicial cero no genera asiento: queda en `opening_declarations`, con el número del asiento desde el que vale, y no se puede revertir. `close_account` exige saldo conocido y cero, y es definitivo. `resolve_review` confirma con las mismas reglas de `post_journal_entry` o descarta sin tocar el ledger.
+
+## Planificación
+
+Ningún comando de planificación escribe asientos. Cada cambio agrega una versión y rige la última, así que un respaldo conserva el historial. Al guardar se reconstruye la solicitud desde las tablas y debe ser idéntica a la recibida; `verify_planning` repite esa misma reconstrucción.
+
+Las ocurrencias no se guardan: `private.occurrence_dates` las calcula igual que `src/domain/planning`, y `planning.test.ts` compara ambas con condiciones aleatorias. Una ocurrencia o una cuota vuelve a quedar pendiente si se revierte el asiento que la pagó, sin otro comando. `planning_basis` entrega todo en una sola instantánea.
 
 `recorded_entry` responde si una clave ya se registró. `enqueue_review` guarda, sin asiento, la operación que el motor no puede resolver. `tests/integration/db/engine.test.ts` compara ambos motores en secuencias aleatorias; `SALDO_ENGINE_RUNS` cambia cuántas.
 
@@ -58,6 +71,14 @@ Las RPC de `public` son `security invoker`. Los comandos llaman a una función d
 ```bash
 SALDO_DATABASE_URL=postgresql://saldo_api@127.0.0.1:55441/saldo_local pnpm db:local
 ```
+
+`pnpm db:local --escenario` prepara otra base, `saldo_local_escenario`, con seis meses de finanzas inventadas alrededor de hoy: sueldo, cuentas, suscripciones, una tarjeta con cuotas, un crédito con capital, interés y seguro, metas con reservas y pagos próximos, vencidos y sin vincular. Nunca comparte base con `saldo_local`. Si se interrumpe, repetirlo lo completa; terminado, no lo vuelve a tocar. Para verlo:
+
+```bash
+SALDO_DATABASE_URL=postgresql://saldo_api@127.0.0.1:55440/saldo_local_escenario pnpm dev:local
+```
+
+`--reset` borra y rehace solo la base elegida. Los movimientos entran por los casos de uso de la aplicación (`scripts/db/scenario.ts`), así que cumplen las mismas reglas que los que registra una persona.
 
 La aplicación se conecta con `src/infrastructure/local/session.ts`: entra como `saldo_api`, sin privilegios, y cada llamada es una transacción con el rol `authenticated` y la identidad sintética.
 
@@ -97,3 +118,13 @@ Ensayada en `tests/integration/db/recovery.test.ts` con pérdida de la base y de
 5. Comprobar con una sesión real que cada persona ve sus cuentas y nadie más.
 
 `exportData` entrega los datos **sin cifrar**. Las huellas detectan daños accidentales y el recálculo, cifras incoherentes; ninguno prueba quién hizo el archivo. Falta el cifrado autenticado, con la clave fuera del respaldo, la programación diaria y el almacenamiento, que son requisitos previos a usar datos reales.
+
+## Pendiente antes de usar datos reales
+
+| Qué falta | Estado |
+|---|---|
+| Sesión real de Auth | Aquí la identidad es sintética. Falta comprobar en un entorno autorizado que la Data API entrega el mismo rol y los mismos datos del JWT, con la matriz de permisos y el aislamiento |
+| Respaldo cifrado | `exportData` y `restoreData` existen y están probados sin cifrado. Falta lo descrito en «Recuperación» |
+| Restauración | Ensayada en local. Falta ensayarla en la nube y medir si cumple el RTO de 4 horas |
+
+Las tres requieren recursos remotos, así que dependen de la autorización del Product Owner.

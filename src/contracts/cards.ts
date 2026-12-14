@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { IdempotencyKeySchema } from './commands'
 import { AccountPositionSchema } from './ledger'
-import { MoneySchema } from './money'
+import { MoneySchema, PositiveMoneySchema } from './money'
 import { AccountIdSchema, CalendarDateSchema, EntryIdSchema, LabelSchema } from './primitives'
 import { MeasuredMoneySchema } from './views'
 
@@ -87,6 +87,36 @@ export const SetInstallmentPlanRequestSchema = z.strictObject({
 })
 export type SetInstallmentPlanRequest = z.infer<typeof SetInstallmentPlanRequestSchema>
 
+/**
+ * Un pago contabilizado el mismo día del cierre. El emisor pudo cerrar antes o después de recibirlo, y la fecha no permite
+ * saberlo: lo dice la persona, mirando su estado de cuenta. `answer: null` mientras no responda.
+ */
+export const ClosingPaymentSchema = z.strictObject({
+  entryId: EntryIdSchema,
+  amount: PositiveMoneySchema,
+  /** `included`: el total facturado ya lo había descontado. `excluded`: todavía no, así que paga ese estado de cuenta. */
+  answer: z.enum(['included', 'excluded']).nullable(),
+})
+export type ClosingPayment = z.infer<typeof ClosingPaymentSchema>
+
+/**
+ * Indica si el estado de cuenta que cerró el día de un pago ya lo incluía; `null` retira la respuesta. Rige la última y se
+ * conserva el historial. No cambia el asiento ni la deuda.
+ *
+ * La respuesta vale para el total que el estado de cuenta tenía al darla. Si una corrección cambia ese total, `card_basis`
+ * vuelve a informar `answer: null` y se pregunta otra vez; corregir solo el vencimiento o el mínimo no la borra.
+ *
+ * Falla con `not_found` si el asiento no existe, con
+ * `already_reversed` si se revirtió y con `invalid_input` si no es un pago a una tarjeta contabilizado el día del cierre de
+ * uno de sus estados de cuenta.
+ */
+export const AnswerClosingPaymentRequestSchema = z.strictObject({
+  idempotency: IdempotencyKeySchema,
+  entryId: EntryIdSchema,
+  answer: ClosingPaymentSchema.shape.answer,
+})
+export type AnswerClosingPaymentRequest = z.infer<typeof AnswerClosingPaymentRequestSchema>
+
 /** Una compra en cuotas, tal como se guardó. Las cuotas no se guardan: el dominio las calcula siempre igual. */
 export const PlannedPurchaseSchema = z.strictObject({
   entryId: EntryIdSchema,
@@ -122,6 +152,8 @@ export const CardBasisSchema = z.strictObject({
       quantityAtClosing: MoneySchema,
       /** Pagos contabilizados después del cierre. */
       payments: NonNegativeMoneySchema,
+      /** Pagos contabilizados el día del cierre. Ya están en `quantityAtClosing` y no en `payments`. */
+      onClosing: z.array(ClosingPaymentSchema),
     })
     .nullable(),
   /** Planes vigentes de más de una cuota, de compras no revertidas. Los ya terminados se pueden omitir. */
@@ -161,6 +193,8 @@ export const CardSummarySchema = z.strictObject({
       outstanding: MoneySchema,
       /** Facturado menos lo que el ledger tenía por facturar a ese cierre. Distinto de cero, hay algo por conciliar. */
       difference: MeasuredMoneySchema,
+      /** Pagos del día del cierre. Si falta una respuesta, se supone que el estado de cuenta ya los incluía. */
+      onClosing: z.array(ClosingPaymentSchema),
     })
     .nullable(),
   /** Próximo cierre sin estado de cuenta registrado. Si ya pasó, falta registrarlo. */
@@ -191,12 +225,15 @@ export const RecordedStatementSchema = z.strictObject({ outcome, statementId: z.
 export type RecordedStatement = z.infer<typeof RecordedStatementSchema>
 export const SavedInstallmentPlanSchema = z.strictObject({ outcome, entryId: EntryIdSchema })
 export type SavedInstallmentPlan = z.infer<typeof SavedInstallmentPlanSchema>
+export const AnsweredClosingPaymentSchema = z.strictObject({ outcome, entryId: EntryIdSchema })
+export type AnsweredClosingPayment = z.infer<typeof AnsweredClosingPaymentSchema>
 
 /** Comandos idempotentes, con la misma clave y la misma regla de conflicto que los del ledger. La huella no incluye la clave. */
 export const CARD_RPC = {
   set_card_terms: { request: SetCardTermsRequestSchema, response: SavedCardTermsSchema },
   record_statement: { request: RecordStatementRequestSchema, response: RecordedStatementSchema },
   set_installment_plan: { request: SetInstallmentPlanRequestSchema, response: SavedInstallmentPlanSchema },
+  answer_closing_payment: { request: AnswerClosingPaymentRequestSchema, response: AnsweredClosingPaymentSchema },
 } as const
 
 /** `accountId: null` lee todas las tarjetas. Una cuenta que no es tarjeta o es de otro propietario falla con `not_found`. */

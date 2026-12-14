@@ -5,7 +5,8 @@ import { MeasuredAggregateMoneySchema, MeasuredMoneySchema } from './views'
 
 /** Horizontes de la especificación, más el mes siguiente. */
 export const HORIZONS = [1, 3, 6, 12, 24] as const
-export type Horizon = (typeof HORIZONS)[number]
+export const HorizonSchema = z.literal(HORIZONS)
+export type Horizon = z.infer<typeof HorizonSchema>
 /** Decidido por el Product Owner para el dinero comprometido y el libre. */
 export const DEFAULT_HORIZON: Horizon = 1
 

@@ -1,7 +1,14 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { type Recurrence, RecurrenceSchema, type RecurrenceTerms } from '@/contracts'
-import { occurrencesOf } from '@/domain/planning'
+import {
+  money,
+  OccurrenceViewSchema,
+  type Recurrence,
+  RecurrenceSchema,
+  type RecurrenceTerms,
+  type UnlinkedMovement,
+} from '@/contracts'
+import { occurrencesOf, occurrenceViews } from '@/domain/planning'
 import { entryId, idOf } from './support'
 
 const ID = '00000000-0000-4000-8000-000000000090'
@@ -91,5 +98,63 @@ describe('ocurrencias', () => {
       }),
       { numRuns: 200 },
     )
+  })
+})
+
+describe('situación de cada ocurrencia', () => {
+  const TODAY = '2026-04-15'
+  const clp = (minor: bigint) => money('CLP', minor)
+  const views = (of: Recurrence, movements: UnlinkedMovement[] = [], until = '2026-07-15') =>
+    occurrenceViews([of], movements, TODAY, until).map((item) => OccurrenceViewSchema.parse(item))
+
+  it('distingue lo esperado, lo confirmado, lo pagado, lo omitido y lo que hay que revisar', () => {
+    const of = recurrence([monthly('2026-01-10', 10)], {
+      resolved: [
+        { expectedOn: '2026-01-10', resolution: { state: 'settled', entryId: entryId(1) } },
+        { expectedOn: '2026-03-10', resolution: { state: 'skipped', note: 'Mes sin cobro' } },
+        { expectedOn: '2026-04-10', resolution: { state: 'settled', entryId: entryId(2) } },
+        { expectedOn: '2026-05-10', resolution: { state: 'confirmed', date: '2026-05-12', amount: clp(9n) } },
+      ],
+    })
+    expect(views(of).map(({ expectedOn, state, date }) => [expectedOn, state, date])).toEqual([
+      // Enero y marzo, ya resueltas, quedaron fuera por antiguas. Febrero sigue sin respuesta.
+      ['2026-02-10', 'review', '2026-02-10'],
+      ['2026-04-10', 'paid', '2026-04-10'],
+      ['2026-05-10', 'confirmed', '2026-05-12'],
+      ['2026-06-10', 'expected', '2026-06-10'],
+      ['2026-07-10', 'expected', '2026-07-10'],
+    ])
+    const [, paid, confirmed, expected] = views(of)
+    expect(paid?.entryId).toBe(entryId(2))
+    expect(confirmed?.amount).toEqual({ state: 'known', value: clp(9n) })
+    expect(expected?.amount).toEqual({ state: 'unknown', reasons: ['projected'] })
+  })
+
+  it('propone los movimientos cercanos, primero los de importe exacto, y deja de hacerlo al vincular', () => {
+    const terms: RecurrenceTerms = {
+      ...monthly('2026-04-20', 20),
+      expected: { kind: 'fixed', amount: clp(500n) },
+      toleranceDays: 5,
+    }
+    const movement = (n: number, occurredOn: string, minor: bigint): UnlinkedMovement => ({
+      ...{ entryId: entryId(n), kind: 'expense', accountId: idOf('bank'), occurredOn, amount: clp(minor) },
+      description: 'Cargo sintético',
+    })
+    const movements = [
+      movement(1, '2026-04-19', 400n),
+      movement(2, '2026-04-15', 500n),
+      movement(3, '2026-04-17', 450n),
+      movement(4, '2026-04-14', 500n),
+    ]
+    const of = recurrence([terms], { endsOn: '2026-04-30' })
+    expect(views(of, movements)[0]?.candidates).toEqual([
+      { entryId: entryId(2), exact: true },
+      { entryId: entryId(1), exact: false },
+      { entryId: entryId(3), exact: false },
+    ])
+    const resolved: Recurrence['resolved'] = [
+      { expectedOn: '2026-04-20', resolution: { state: 'settled', entryId: entryId(2) } },
+    ]
+    expect(views({ ...of, resolved }, movements)[0]).toMatchObject({ state: 'paid', candidates: [] })
   })
 })

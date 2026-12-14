@@ -85,10 +85,21 @@ export type EndRecurrenceRequest = z.infer<typeof EndRecurrenceRequestSchema>
 
 const settled = z.strictObject({ state: z.literal('settled'), entryId: EntryIdSchema })
 const skipped = z.strictObject({ state: z.literal('skipped'), note: LabelSchema.nullable() })
+/**
+ * La persona confirmó cuándo y por cuánto será, y todavía no se paga. Cambia solo esta ocurrencia, que sigue identificada por
+ * su fecha prevista. Si `date` pasa sin un pago vinculado, vuelve a quedar por revisar.
+ */
+const confirmed = z.strictObject({
+  state: z.literal('confirmed'),
+  date: CalendarDateSchema,
+  /** En la unidad de la recurrencia. */
+  amount: PositiveMoneySchema,
+})
 
 /** `pending` deshace una resolución anterior. */
 export const OccurrenceResolutionSchema = z.discriminatedUnion('state', [
   settled,
+  confirmed,
   skipped,
   z.strictObject({ state: z.literal('pending') }),
 ])
@@ -97,7 +108,8 @@ export type OccurrenceResolution = z.infer<typeof OccurrenceResolutionSchema>
 /**
  * Indica qué pasó con una ocurrencia. Rige la última y se conserva el historial. Falla con `not_found` si el asiento no
  * existe, con `already_reversed` si se revirtió y con `invalid_input` si `expectedOn` no es una fecha de la recurrencia, si
- * el asiento no es de su `kind` o si ya cumple otra ocurrencia. Revertir después el asiento la deja pendiente.
+ * el asiento no es de su `kind` o si ya cumple otra ocurrencia; y con `unit_mismatch` si el importe confirmado está en otra
+ * unidad. Revertir después el asiento la deja pendiente.
  */
 export const ResolveOccurrenceRequestSchema = z.strictObject({
   idempotency: IdempotencyKeySchema,
@@ -119,11 +131,11 @@ export const RecurrenceSchema = z.strictObject({
       message: 'unordered',
     }),
   endsOn: CalendarDateSchema.nullable(),
-  /** Solo las resueltas; una ocurrencia que no está aquí sigue pendiente. */
+  /** Solo las que tienen una resolución vigente; una ocurrencia que no está aquí sigue pendiente. */
   resolved: z.array(
     z.strictObject({
       expectedOn: CalendarDateSchema,
-      resolution: z.discriminatedUnion('state', [settled, skipped]),
+      resolution: z.discriminatedUnion('state', [settled, confirmed, skipped]),
     }),
   ),
 })
