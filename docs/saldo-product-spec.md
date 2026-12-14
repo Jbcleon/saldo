@@ -1,7 +1,7 @@
 # Saldo — Especificación de producto e implementación
 
-**Versión:** 1.2 · 13 de diciembre de 2026
-**Estado:** Fase 0 completada y auditada; primera ola de la Fase 1 cerrada el 13 de diciembre de 2026, en local y con datos sintéticos. La segunda ola requiere autorización. Datos reales y producción no autorizados.  
+**Versión:** 1.3 · 14 de diciembre de 2026
+**Estado:** Fase 0 completada y auditada; las tres primeras olas de la Fase 1 funcionan en local y con datos sintéticos. La cuarta ola requiere autorización. Datos reales y producción no autorizados.  
 **Propósito:** fuente de verdad para el coordinador de Claude Code, los agentes de implementación y Codex. El resumen público de la Fase 0 está en `docs/phase-0-summary.md`.
 
 ## 1. Visión y alcance
@@ -239,13 +239,26 @@ Desde la ola 2, la profundidad de cada revisión es proporcional al riesgo del c
 
 La interfaz ya lee y escribe en PostgreSQL local: cuentas y saldo inicial, movimientos, devoluciones y reversiones, cola de revisión, categorías, tarjetas con cuotas sin interés, pagos que vienen, valorizaciones y evolución mensual. Sin base local configurada muestra una demostración de solo lectura.
 
-Planificación, contratos propuestos: recurrencias, calendarios de créditos, metas con reservas y la lectura única para calcular lo comprometido y lo libre (`src/contracts/{recurrences,loans,goals,planning}.ts`). Nada de eso genera asientos. Las ocurrencias se calculan, no se guardan; un movimiento se vincula con una solo por decisión de la persona; una recurrencia pagada con tarjeta se cuenta en el estado de cuenta y no en su fecha; y lo que una reserva ya aparta para una obligación no se descuenta otra vez. Rigen los criterios de la sección 5. El cálculo existe en `src/domain/planning`, sin persistencia ni pantallas, así que el resumen sigue mostrando `committed` y `free` como desconocidos.
-
 Contratos de la ola 2, implementados: lectura y resolución de la cola de revisión, apertura posterior, cierre de cuentas, categorías y datos para calcular el resumen. Dos límites que rigen mientras no se decida otra cosa: solo se cierra una cuenta con saldo conocido y en cero, y una cuenta en otra unidad con saldo ya registrado no admite una apertura posterior, porque el costo de lo que salió no se puede reconstruir.
 
 Tarjetas, primera versión: cupo, fechas de cierre y vencimiento, estado de cuenta informado y compras en cuotas sin interés. Nada de eso genera asientos; solo reparte por fecha la deuda del ledger. El disponible es una estimación hasta que el emisor lo confirme. Los pagos posteriores al cierre se muestran descontados del último estado de cuenta, que ya incluye lo impago de los anteriores. Quedan pendientes los intereses, el cupo compartido entre tarjetas o monedas, el cupo informado por el emisor, la postergación y el prepago.
 
-Compromisos, primera versión: solo ubica en su vencimiento lo que las tarjetas ya deben. No proyecta gastos ni ingresos, no convierte unidades y no supone fechas; lo que no se puede fechar, y los créditos sin calendario, se informan aparte. Por eso `committed` y `free` siguen desconocidos en el resumen: calcular el dinero libre requiere registrar recurrencias, calendarios de créditos y reservas.
+Compromisos, primera versión: solo ubica en su vencimiento lo que las tarjetas ya deben. No proyecta gastos ni ingresos, no convierte unidades y no supone fechas; lo que no se puede fechar, y los créditos sin calendario, se informan aparte.
+
+#### Ola 3
+
+Planificación: recurrencias, calendarios de créditos, metas con reservas y una lectura única para calcular lo comprometido y lo libre. El resumen ya muestra el dinero libre con el desglose de cada cifra y un horizonte configurable. Rigen los criterios de la sección 5.
+
+- Planificar no genera asientos. Las ocurrencias se calculan, no se guardan; un movimiento se vincula con una solo por decisión de la persona.
+- Una recurrencia pagada con tarjeta se cuenta en el estado de cuenta y no en su fecha. Lo que una reserva ya aparta para una obligación no se descuenta otra vez.
+- Pagar una cuota sí genera un asiento, con capital, interés, comisiones y seguros separados.
+- Si un pago de tarjeta se contabilizó el día del cierre, se pregunta si el estado de cuenta ya lo descontaba; mientras no haya respuesta se supone que sí, que es la deuda mayor. Corregir el total del estado vuelve a preguntar; corregir solo el vencimiento o el mínimo conserva la respuesta.
+- `pnpm db:local --escenario` prepara una base aparte con seis meses de finanzas inventadas para probar la aplicación.
+
+Pendientes de decisión, no bloqueantes:
+
+- Apertura posterior de una cuenta en otra unidad que ya tiene movimientos, y movimientos anteriores a la apertura.
+- Cuotas de tarjeta con interés, prepago de créditos y cuotas que solo pagan interés.
 
 Dependencias: core/contratos y esquema antes de escritura real; fixtures y API mocks permiten UI en paralelo; conciliación depende de ingesta y comandos; proyecciones dependen de obligaciones; scheduler depende de OAuth, IAM, costos y preview. Migraciones coordinadas (no colisiones de numeración). Adaptadores externos pendientes se exponen como no disponibles, con fallback manual; no bloquear todas las demás funcionalidades.
 
@@ -272,4 +285,4 @@ Claude coordina; agentes implementan por ownership; Codex audita de forma indepe
 - Gmail Personal: https://support.google.com/cloud/answer/15549945 ; sync: https://developers.google.com/workspace/gmail/api/guides/sync ; scopes: https://developers.google.com/workspace/gmail/api/auth/scopes
 - Banco de Chile: https://sitiospublicos.bancochile.cl/api-store/saldos-y-movimientos ; acceso de producción para personas no confirmado; priorizar correo y cartolas.
 
-**Siguiente acción:** acordar el alcance de la ola 2 con el Product Owner. No comienza sin su autorización. Los detalles de APIs bancarias, formatos reales, identidad de restauración, costos, OAuth, OCR/Atajos, MFA e indicadores permanecen sujetos a pruebas. Ninguna decisión delegada sustituye autorizaciones de gasto, acceso a correo/banco o despliegue de producción.
+**Siguiente acción:** acordar el alcance de la ola 4 con el Product Owner: ingesta de cartolas y correos, conciliación y reglas, primero con datos sintéticos. No comienza sin su autorización. Los detalles de APIs bancarias, formatos reales, identidad de restauración, costos, OAuth, OCR/Atajos, MFA e indicadores permanecen sujetos a pruebas. Ninguna decisión delegada sustituye autorizaciones de gasto, acceso a correo/banco o despliegue de producción.

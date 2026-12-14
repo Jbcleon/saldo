@@ -21,7 +21,7 @@ const availability = AvailabilitySchema.parse({
   liquidReserves: [],
   incomes: [],
   undated: [],
-  possiblyPaid: [],
+  possiblyPaid: [{ kind: 'recurrence', recurrenceId: ACCOUNT, expectedOn: '2027-01-05' }],
   payments: [
     {
       kind: 'recurrence',
@@ -38,7 +38,11 @@ const availability = AvailabilitySchema.parse({
   overReserved: [ACCOUNT],
   unscheduled: [],
 })
-const planned: Planned = { availability, accountNames: new Map([[ACCOUNT, 'Cuenta sintética']]) }
+const planned: Planned = {
+  availability,
+  accountNames: new Map([[ACCOUNT, 'Cuenta sintética']]),
+  goalNames: new Map(),
+}
 
 async function render(plan?: Planned) {
   const overview = await demoReader().overview()
@@ -59,6 +63,7 @@ describe('dinero disponible en Inicio', () => {
     const html = await render(planned)
     expect(html).toContain('Ingresos esperados')
     expect(html).toContain('1 fecha por confirmar')
+    expect(html).toContain('1 pago por vincular')
     expect(html).toContain('Arriendo sintético')
     expect(html).toContain('Reservas más que el saldo en Cuenta sintética')
     expect(html).toContain('Sin dato porque no se registra todavía.')

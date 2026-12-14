@@ -1,5 +1,6 @@
 import { ArrowUpRight, ChevronRight, RefreshCwOff } from 'lucide-react'
 import Link from 'next/link'
+import { readPlanning } from '@/application/planning'
 import { MovementList } from '@/components/movements/movement-list'
 import { Available } from '@/components/overview/available'
 import { MonthFlow } from '@/components/overview/month-flow'
@@ -10,17 +11,25 @@ import { formatFullDay, formatMonth } from '@/components/ui/format'
 import { isKnownZero, Measured } from '@/components/ui/money'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
-import { getCommitments, getMode, getReader, type SearchParams } from './_data/reader'
+import { HORIZONS } from '@/contracts'
+import { planningOf } from './_data/planning'
+import { first, getCommitments, getMode, getReader, getSession, type SearchParams } from './_data/reader'
+import { HorizonNav } from './horizon-nav'
 
 export default async function HomePage({ searchParams }: { searchParams: SearchParams }) {
-  const reader = getReader(await searchParams)
-  const [overview, recent, commitments] = await Promise.all([
+  const params = await searchParams
+  const reader = getReader(params)
+  const planning = planningOf(getSession())
+  const horizon = HORIZONS.find((value) => String(value) === first(params.meses)) ?? null
+  const [overview, recent, commitments, planned, accounts] = await Promise.all([
     reader.overview(),
     reader.movements({ accountId: null, status: null, from: null, to: null, search: null, cursor: null, limit: 5 }),
     getCommitments(1),
+    planning ? readPlanning(horizon, { planning }) : null,
+    planning ? reader.accounts() : null,
   ])
 
-  if (!overview.ok || !recent.ok) {
+  if (!overview.ok || !recent.ok || (planned && !planned.ok) || (accounts && !accounts.ok)) {
     return (
       <>
         <PageHeader title="Inicio" />
@@ -49,8 +58,21 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
 
   return (
     <>
-      <PageHeader title="Inicio" lead={`Tu situación al ${formatFullDay(data.today)}.`} />
-      <Available overview={data} />
+      <PageHeader title="Inicio" lead={`Tu situación al ${formatFullDay(data.today)}.`}>
+        {planned ? <HorizonNav path="/" horizon={horizon ?? planned.value.basis.horizon} /> : null}
+      </PageHeader>
+      <Available
+        overview={data}
+        {...(planned && accounts
+          ? {
+              planned: {
+                availability: planned.value.availability,
+                accountNames: new Map(accounts.value.map(({ id, name }) => [id, name])),
+                goalNames: new Map(planned.value.basis.goals.map(({ id, name }) => [id, name])),
+              },
+            }
+          : {})}
+      />
       {data.reviewCount > 0 ? (
         <Link href={local ? '/revision' : '/movimientos?status=needs_review'} className="review-strip">
           <span className="review-count">{data.reviewCount}</span>

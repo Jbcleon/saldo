@@ -15,6 +15,7 @@ import { LoadError, Notice } from '@/components/ui/states'
 import { AccountIdSchema, type CardSummary } from '@/contracts'
 import { getSession } from '../../_data/reader'
 import * as actions from '../../_forms/actions'
+import { ClosingPayments } from './closing-payments'
 
 export const metadata: Metadata = { title: 'Tarjeta' }
 
@@ -79,7 +80,10 @@ export default async function CardPage({ params }: { params: Promise<{ id: strin
         <CardFigures card={card} />
         <Section title="Último estado de cuenta">
           {card.statement ? (
-            <StatementFacts statement={card.statement} />
+            <>
+              <StatementFacts statement={card.statement} />
+              <ClosingPayments payments={card.statement.onClosing} />
+            </>
           ) : (
             <Notice title="Todavía no registras un estado de cuenta">
               Sin él no se puede saber cuánto está facturado.

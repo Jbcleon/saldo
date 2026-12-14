@@ -4,6 +4,7 @@ import {
   recordOpening as recordOpeningCase,
 } from '@/application/accounts'
 import {
+  answerClosingPayment as answerClosingPaymentCase,
   readCards,
   recordInstallmentPurchase,
   recordStatement as recordStatementCase,
@@ -12,6 +13,17 @@ import {
 } from '@/application/cards'
 import { classifyEntry as classifyEntryCase } from '@/application/classify-entry'
 import { entryOptions, reverseEntry as reverseEntryCase } from '@/application/entries'
+import { payLoanInstallment as payLoanInstallmentCase } from '@/application/loans'
+import {
+  endRecurrence as endRecurrenceCase,
+  resolveOccurrence as resolveOccurrenceCase,
+  saveGoal as saveGoalCase,
+  saveRecurrence as saveRecurrenceCase,
+  setGoalStatus as setGoalStatusCase,
+  setLoanSchedule as setLoanScheduleCase,
+  setReserve as setReserveCase,
+  settleLoanInstallment as settleLoanInstallmentCase,
+} from '@/application/planning'
 import type { SaldoSession } from '@/application/ports'
 import { withEffectiveRate } from '@/application/quotes'
 import {
@@ -23,11 +35,13 @@ import { REVIEW_LABEL } from '@/components/forms/review-labels'
 import { ERROR_MESSAGE, type FormState } from '@/components/forms/state'
 import {
   type AccountId,
+  AnswerClosingPaymentRequestSchema,
   ArchiveCategoryRequestSchema,
   CategoryIdSchema,
   ClassifyEntryRequestSchema,
   CloseAccountRequestSchema,
   CreateCategoryRequestSchema,
+  EndRecurrenceRequestSchema,
   type FxQuote,
   type IdempotencyKey,
   type Money,
@@ -37,16 +51,25 @@ import {
   RecordOperationSchema,
   RecordStatementRequestSchema,
   RenameCategoryRequestSchema,
+  ResolveOccurrenceRequestSchema,
   type Result,
   ReverseEntryRequestSchema,
   reviewReasonOf,
   type SaldoError,
+  SaveGoalRequestSchema,
+  SaveRecurrenceRequestSchema,
   SetCardTermsRequestSchema,
+  SetGoalStatusRequestSchema,
   SetInstallmentPlanRequestSchema,
+  SetLoanScheduleRequestSchema,
+  SetReserveRequestSchema,
+  SettleLoanInstallmentRequestSchema,
   UNIT_CODES,
   type UnitCode,
 } from '@/contracts'
 import { firstClosing } from '@/domain/credit'
+import { addDays } from '@/domain/credit/calendar'
+import { planningOf } from '../_data/planning'
 import { parseAmount, parseRate } from './parse'
 
 /** Error de un campo, detectado antes de llamar a la sesión. */
@@ -507,4 +530,307 @@ export const setInstallmentPlan: Handler = async (app, form) => {
     status: 'done',
     message: 'Cuotas guardadas.',
   }))
+}
+
+const NO_PLANNING: FormState = { status: 'error', message: 'La planificación todavía no está disponible.' }
+
+const chosenUnit = (form: FormData): UnitCode => UNIT_CODES.find((code) => code === text(form, 'unit')) ?? 'CLP'
+
+/** `cubre` llega como `recurrence:<id>` o `debt:<id>`. */
+function coversOf(value: string) {
+  if (!value) return null
+  const [kind, id] = value.split(':')
+  return kind === 'recurrence' ? { kind, recurrenceId: id } : { kind, accountId: id }
+}
+
+export const saveGoal: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const unit = chosenUnit(form)
+  const command = parsed(SaveGoalRequestSchema, {
+    idempotency: keyOf(form),
+    goalId: text(form, 'goalId') || null,
+    name: required(form, 'name', 'el nombre'),
+    target: text(form, 'target') ? amount(form, 'target', unit, 'el objetivo') : null,
+    targetOn: text(form, 'targetOn') || null,
+    covers: coversOf(text(form, 'covers')),
+  })
+  return outcome(await saveGoalCase(command, { planning }), () => ({ status: 'done', message: 'Meta guardada.' }))
+}
+
+const GOAL_DONE = {
+  completed: 'Meta completada. Lo apartado vuelve a estar libre.',
+  cancelled: 'Meta cancelada. Lo apartado vuelve a estar libre.',
+  active: 'Meta reactivada, sin reservas.',
+}
+
+export const setGoalStatus: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const next = text(form, 'status')
+  // Cerrar libera reservas: se pide confirmación explícita.
+  if (next !== 'active' && text(form, 'confirm') !== 'on') throw new Invalid('Marca la confirmación.')
+  const command = parsed(SetGoalStatusRequestSchema, {
+    idempotency: keyOf(form),
+    goalId: text(form, 'goalId'),
+    status: next,
+  })
+  return outcome(await setGoalStatusCase(command, { planning }), () => ({
+    status: 'done',
+    message: GOAL_DONE[command.status],
+  }))
+}
+
+export const answerClosingPayment: Handler = async (app, form) => {
+  const answer = text(form, 'answer')
+  if (!answer) throw new Invalid('Elige una respuesta.')
+  const command = parsed(AnswerClosingPaymentRequestSchema, {
+    idempotency: keyOf(form),
+    entryId: text(form, 'entryId'),
+    answer,
+  })
+  return outcome(await answerClosingPaymentCase(command, { cards: app.cards }), () => ({
+    status: 'done',
+    message: 'Respuesta guardada.',
+  }))
+}
+
+export const setReserve: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const pick = await accountUnits(app)
+  if (!pick) return NO_READ
+  const account = pick(form, 'accountId')
+  const total = parseAmount(required(form, 'amount', 'el total apartado'), account.unit)
+  if (!total || total.minor.startsWith('-')) throw new Invalid('Escribe el total apartado, o 0 para liberarlo.')
+  const command = parsed(SetReserveRequestSchema, {
+    idempotency: keyOf(form),
+    goalId: text(form, 'goalId'),
+    accountId: account.id,
+    amount: total,
+  })
+  return outcome(await setReserveCase(command, { planning }), () => ({
+    status: 'done',
+    message: total.minor === '0' ? 'Dinero liberado.' : 'Reserva guardada. El dinero sigue en tu cuenta.',
+  }))
+}
+
+/** El día pactado se conserva cuando un mes corto lo adelanta: un 31 no pasa a ser 28 por editarlo en febrero. */
+function agreedDay(startsOn: string, previous: number) {
+  const day = Number(startsOn.slice(8))
+  const endOfMonth = addDays(startsOn, 1).endsWith('-01')
+  return endOfMonth && previous > day ? previous : day
+}
+
+function frequencyOf(form: FormData, startsOn: string) {
+  const [period, every] = required(form, 'frequency', 'la frecuencia').split(':')
+  if (period === 'week') return { period, every: Number(every) }
+  return { period, every: Number(every), day: agreedDay(startsOn, Number(text(form, 'day'))) }
+}
+
+export const saveRecurrence: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const startsOn = required(form, 'startsOn', 'la fecha')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startsOn)) throw new Invalid('Elige una fecha válida.')
+  const unit = chosenUnit(form)
+  const value = text(form, 'amount') ? amount(form, 'amount', unit, 'el importe') : null
+  const variable = text(form, 'variable') === 'on'
+  if (!variable && !value) throw new Invalid('Escribe el importe, o marca que varía.')
+  const command = parsed(SaveRecurrenceRequestSchema, {
+    idempotency: keyOf(form),
+    recurrenceId: text(form, 'recurrenceId') || null,
+    kind: text(form, 'kind'),
+    description: required(form, 'description', 'la descripción'),
+    accountId: required(form, 'accountId', 'la cuenta'),
+    categoryId: text(form, 'categoryId') || null,
+    unit,
+    expected: variable ? { kind: 'variable', estimate: value } : { kind: 'fixed', amount: value },
+    frequency: frequencyOf(form, startsOn),
+    toleranceDays: Number(text(form, 'toleranceDays') || '3'),
+    startsOn,
+  })
+  return outcome(await saveRecurrenceCase(command, { planning }), () => ({
+    status: 'done',
+    message: 'Guardado. No registra ningún movimiento.',
+  }))
+}
+
+export const endRecurrence: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const command = parsed(EndRecurrenceRequestSchema, {
+    idempotency: keyOf(form),
+    recurrenceId: text(form, 'recurrenceId'),
+    endsOn: text(form, 'resume') === 'true' ? null : required(form, 'endsOn', 'el último día'),
+  })
+  return outcome(await endRecurrenceCase(command, { planning }), () => ({
+    status: 'done',
+    message: command.endsOn ? 'Terminada. Lo anterior se conserva.' : 'Reactivada.',
+  }))
+}
+
+export const resolveOccurrence: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const state = text(form, 'state')
+  const command = parsed(ResolveOccurrenceRequestSchema, {
+    idempotency: keyOf(form),
+    recurrenceId: text(form, 'recurrenceId'),
+    expectedOn: text(form, 'expectedOn'),
+    resolution:
+      state === 'settled'
+        ? { state, entryId: required(form, 'entryId', 'el movimiento') }
+        : state === 'confirmed'
+          ? {
+              state,
+              date: required(form, 'date', 'la fecha'),
+              amount: amount(form, 'amount', chosenUnit(form), 'el importe'),
+            }
+          : state === 'skipped'
+            ? { state, note: text(form, 'note') || null }
+            : { state },
+  })
+  const messages = {
+    confirmed: 'Confirmado. Todavía no se registra como pagado.',
+    settled: 'Movimiento vinculado.',
+    skipped: 'Omitida.',
+    pending: 'Quedó pendiente.',
+  }
+  return outcome(await resolveOccurrenceCase(command, { planning }), () => ({
+    status: 'done',
+    message: messages[command.resolution.state],
+  }))
+}
+
+/** Una cuota por línea: `número;fecha;total` y, si el documento lo trae, `capital;interés;comisión;seguro`. */
+function installmentsOfText(written: string, unit: UnitCode) {
+  const lines = written
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  return lines.map((line, index) => {
+    const bad = () => new Invalid(`Revisa la línea ${index + 1} del calendario.`)
+    const [number, dueOn, total, ...parts] = line.split(';').map((part) => part.trim())
+    if (!number || !dueOn || !total || (parts.length !== 0 && parts.length !== 4)) throw bad()
+    const read = (value: string) => {
+      const parsedAmount = parseAmount(value, unit)
+      if (!parsedAmount) throw bad()
+      return parsedAmount
+    }
+    const [principal, interest, fees, insurance] = parts.map(read)
+    return {
+      number: Number(number),
+      dueOn,
+      total: read(total),
+      breakdown: parts.length === 0 ? null : { principal, interest, fees, insurance },
+    }
+  })
+}
+
+export const setLoanSchedule: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const pick = await accountUnits(app)
+  if (!pick) return NO_READ
+  const account = pick(form, 'accountId')
+  const command = parsed(SetLoanScheduleRequestSchema, {
+    idempotency: keyOf(form),
+    accountId: account.id,
+    asOf: required(form, 'asOf', 'la fecha del documento'),
+    source: 'manual',
+    installments: installmentsOfText(required(form, 'installments', 'las cuotas'), account.unit),
+  })
+  return outcome(await setLoanScheduleCase(command, { planning }), () => ({
+    status: 'done',
+    message: 'Calendario guardado. No cambió tu deuda.',
+  }))
+}
+
+export const settleLoanInstallment: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const entryId = text(form, 'entryId')
+  if (!entryId && text(form, 'undo') !== 'true') throw new Invalid('Elige el pago.')
+  const command = parsed(SettleLoanInstallmentRequestSchema, {
+    idempotency: keyOf(form),
+    accountId: required(form, 'accountId', 'el crédito'),
+    number: Number(text(form, 'number')),
+    entryIds: entryId ? [entryId] : [],
+  })
+  const settled = await settleLoanInstallmentCase(command, { planning })
+  if (!settled.ok && settled.error.code === 'already_resolved') {
+    return {
+      status: 'error',
+      message: 'Esa cuota ya está pagada con otro movimiento. Para cambiarlo, déjala pendiente primero.',
+    }
+  }
+  return outcome(settled, () => ({
+    status: 'done',
+    message: entryId ? 'Cuota marcada como pagada.' : 'La cuota quedó pendiente.',
+  }))
+}
+
+export const payLoanInstallment: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const pick = await accountUnits(app)
+  if (!pick) return NO_READ
+  const loan = pick(form, 'accountId')
+  const from = pick(form, 'fromAccountId')
+  const date = required(form, 'occurredOn', 'la fecha')
+  const ports = {
+    reader: app.reader,
+    ledger: app.ledger,
+    review: app.reviews,
+    categories: app.categories,
+    planning,
+  }
+  const result = await payLoanInstallmentCase(
+    {
+      idempotency: keyOf(form),
+      accountId: loan.id,
+      number: Number(text(form, 'number')),
+      fromAccountId: from.id,
+      paid: amount(form, 'paid', from.unit, 'lo que salió'),
+      fee: text(form, 'fee') ? amount(form, 'fee', from.unit, 'la comisión') : null,
+      breakdown: null,
+      occurredOn: date,
+      postedOn: date,
+      description: `Cuota ${text(form, 'number')}`,
+    },
+    ports,
+  )
+  if (!result.ok && result.error.code === 'already_resolved') {
+    return { status: 'error', message: 'Esa cuota ya estaba pagada. No se registró un segundo pago.' }
+  }
+  if (result.ok && result.value.state === 'posted') {
+    const { settlement, posted } = result.value
+    // El pago se escribió, pero otro movimiento ya había pagado la cuota: la persona decide cuál sobra.
+    if (settlement && !settlement.ok && settlement.error.code === 'already_resolved') {
+      return {
+        status: 'error',
+        message: 'La cuota ya estaba pagada y este pago también quedó registrado. Revísalo y reviértelo si sobra.',
+        href: `/movimientos/${posted.entryId}`,
+        linkLabel: 'Ver el segundo pago',
+      }
+    }
+  }
+  return outcome(result, (value) => {
+    if (value.state === 'needs_review') {
+      return {
+        status: 'done',
+        message: 'Quedó por revisar: la cuota sigue pendiente.',
+        href: '/revision',
+        linkLabel: 'Ver la revisión',
+      }
+    }
+    return {
+      status: 'done',
+      message:
+        value.settlement && !value.settlement.ok
+          ? 'El pago quedó registrado, pero no se vinculó con la cuota. Vincúlalo desde aquí.'
+          : 'Pago registrado y cuota marcada como pagada.',
+    }
+  })
 }
