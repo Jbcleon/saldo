@@ -56,28 +56,34 @@ $$;
 
 /* -------------------------------------------------- Respuestas */
 
--- Rige la última respuesta; null la retira.
+alter table public.card_statements add unique (id, owner_id);
+
+-- Rige la última respuesta, mientras el total del estado de cuenta sea el mismo; null la retira.
 create table public.closing_payment_answers (
-  command_id  uuid primary key,
-  owner_id    uuid not null references public.owners,
-  entry_id    uuid not null,
-  version     integer not null check (version > 0),
-  answer      text check (answer in ('included', 'excluded')),
-  recorded_at timestamptz not null default clock_timestamp(),
+  command_id   uuid primary key,
+  owner_id     uuid not null references public.owners,
+  entry_id     uuid not null,
+  version      integer not null check (version > 0),
+  answer       text check (answer in ('included', 'excluded')),
+  -- Versión del estado de cuenta que regía al responder.
+  statement_id uuid not null,
+  recorded_at  timestamptz not null default clock_timestamp(),
   unique (entry_id, version),
   foreign key (command_id, owner_id) references private.commands (id, owner_id),
-  foreign key (entry_id, owner_id) references public.journal_entries (id, owner_id)
+  foreign key (entry_id, owner_id) references public.journal_entries (id, owner_id),
+  foreign key (statement_id, owner_id) references public.card_statements (id, owner_id)
 );
 create index closing_payment_answers_owner on public.closing_payment_answers (owner_id);
+create index closing_payment_answers_statement on public.closing_payment_answers (statement_id, owner_id);
 select private.protect_history('public.closing_payment_answers');
 
-/* Pago a una tarjeta contabilizado el día del cierre de uno de sus estados de cuenta. */
-create function private.paid_on_closing(entry public.journal_entries) returns boolean
+/* Versiones del estado de cuenta que cerró el día en que se contabilizó este pago a la tarjeta. */
+create function private.closing_statements(entry public.journal_entries) returns setof public.card_statements
 language sql stable set search_path = ''
 as $$
-  select entry.kind = 'debt_payment' and exists (
-    select from public.card_statements statement
-    where statement.account_id::text = entry.intent ->> 'toAccountId' and statement.closing_on = entry.posted_on)
+  select statement.* from public.card_statements statement
+  where entry.kind = 'debt_payment' and statement.account_id::text = entry.intent ->> 'toAccountId'
+    and statement.closing_on = entry.posted_on
 $$;
 
 create function private.answer_content(saved public.closing_payment_answers) returns jsonb
@@ -90,6 +96,7 @@ as $$
 declare
   context private.command_context;
   entry public.journal_entries;
+  reported uuid;
   saved public.closing_payment_answers;
   response jsonb;
 begin
@@ -104,17 +111,19 @@ begin
     perform private.fail('not_found', 'entry');
   elsif exists (select from public.journal_entries reversal where reversal.reverses_id = entry.id) then
     perform private.fail('already_reversed');
-  elsif private.paid_on_closing(entry) is not true then
+  end if;
+  select statement.id into reported from private.closing_statements(entry) statement order by statement.version desc limit 1;
+  if not found then
     perform private.fail('invalid_input', 'not_a_closing_payment');
   end if;
 
   response := private.record_command(context, entry.id, jsonb_build_object('entryId', entry.id));
-  insert into public.closing_payment_answers (command_id, owner_id, entry_id, version, answer)
+  insert into public.closing_payment_answers (command_id, owner_id, entry_id, version, answer, statement_id)
   values (
     context.command_id, context.owner_id, entry.id,
     (select coalesce(max(previous.version), 0) + 1 from public.closing_payment_answers previous
       where previous.entry_id = entry.id),
-    request ->> 'answer'
+    request ->> 'answer', reported
   ) returning * into saved;
   perform private.require_same(request - 'idempotency', private.answer_content(saved));
   return response;
@@ -124,7 +133,10 @@ exception
 end
 $$;
 
-/* Igual que antes, más los pagos del día del cierre: siguen dentro de `quantityAtClosing` y fuera de `payments`. */
+/*
+ * Igual que antes, más los pagos del día del cierre: siguen dentro de `quantityAtClosing` y fuera de `payments`. La respuesta
+ * vale mientras el total facturado sea el mismo que había al darla; si no, hay que volver a preguntar.
+ */
 create or replace function private.since_closing(card uuid, closing_on date) returns jsonb
 language sql stable set search_path = ''
 as $$
@@ -136,13 +148,23 @@ as $$
     'onClosing', coalesce(jsonb_agg(jsonb_build_object(
       'entryId', entry.id, 'amount', private.money_json(account.unit, posting.amount),
       'answer', (
-        select given.answer from public.closing_payment_answers given where given.entry_id = entry.id
+        select case when reported.total = (
+          select seen.total from public.card_statements seen where seen.id = given.statement_id
+        ) then given.answer end
+        from public.closing_payment_answers given where given.entry_id = entry.id
         order by given.version desc limit 1)
-    ) order by entry.number) filter (where paid and entry.posted_on = since_closing.closing_on), '[]')
+    ) order by entry.number) filter (
+      -- Con diferencia de cambio, el asiento trae además un ajuste de costo sin cantidad.
+      where paid and entry.posted_on = since_closing.closing_on and posting.amount <> 0), '[]')
   )
   from public.accounts account
   left join public.postings posting on posting.account_id = account.id
   left join public.journal_entries entry on entry.id = posting.entry_id
+  left join lateral (
+    select statement.total from public.card_statements statement
+    where statement.account_id = card and statement.closing_on = since_closing.closing_on
+    order by statement.version desc limit 1
+  ) reported on true
   cross join lateral (
     select entry.kind = 'debt_payment' and not exists (
       select from public.journal_entries reversal where reversal.reverses_id = entry.id) as paid
@@ -151,20 +173,24 @@ as $$
   group by account.unit
 $$;
 
-/* Cada respuesta reproduce su comando y se refiere a un pago del día de un cierre. */
+/* Cada respuesta reproduce su comando y se dio sobre el estado de cuenta que cerró ese día, en una versión nunca anterior. */
 create function private.verify_closing_payments() returns void
 language plpgsql stable set search_path = ''
 as $$
 begin
   if exists (
     select from (
-      select answered.*, row_number() over (partition by answered.entry_id order by answered.version) as expected
+      select answered.command_id, row_number() over history as expected,
+        seen.version < lag(seen.version) over history as went_back
       from public.closing_payment_answers answered
+      join public.card_statements seen on seen.id = answered.statement_id
+      window history as (partition by answered.entry_id order by answered.version)
     ) numbered
     join public.closing_payment_answers saved on saved.command_id = numbered.command_id
     join public.journal_entries entry on entry.id = saved.entry_id
     join private.commands command on command.id = saved.command_id
-    where saved.version <> numbered.expected or private.paid_on_closing(entry) is not true
+    where saved.version <> numbered.expected or numbered.went_back
+      or saved.statement_id not in (select statement.id from private.closing_statements(entry) statement)
       or command.name <> 'answer_closing_payment'
       or command.response <> jsonb_build_object('outcome', 'created', 'entryId', saved.entry_id)
       or command.content_hash <> private.content_hash('answer_closing_payment', private.answer_content(saved))
@@ -208,7 +234,7 @@ end
 $$;
 
 grant execute on function
-  private.require_same(jsonb, jsonb), private.paid_on_closing(public.journal_entries),
+  private.require_same(jsonb, jsonb), private.closing_statements(public.journal_entries),
   private.answer_content(public.closing_payment_answers)
 to saldo_ledger;
 

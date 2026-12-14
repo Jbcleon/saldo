@@ -101,7 +101,12 @@ export type ClosingPayment = z.infer<typeof ClosingPaymentSchema>
 
 /**
  * Indica si el estado de cuenta que cerró el día de un pago ya lo incluía; `null` retira la respuesta. Rige la última y se
- * conserva el historial. No cambia el asiento ni la deuda. Falla con `not_found` si el asiento no existe, con
+ * conserva el historial. No cambia el asiento ni la deuda.
+ *
+ * La respuesta vale para el total que el estado de cuenta tenía al darla. Si una corrección cambia ese total, `card_basis`
+ * vuelve a informar `answer: null` y se pregunta otra vez; corregir solo el vencimiento o el mínimo no la borra.
+ *
+ * Falla con `not_found` si el asiento no existe, con
  * `already_reversed` si se revirtió y con `invalid_input` si no es un pago a una tarjeta contabilizado el día del cierre de
  * uno de sus estados de cuenta.
  */
