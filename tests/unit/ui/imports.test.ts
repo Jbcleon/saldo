@@ -135,6 +135,19 @@ describe('Automatización', () => {
     expect(html).not.toContain('>Categoría<')
   })
 
+  it('avisa lo que no se agregó por estar ya recibido y lo anterior al saldo inicial', async () => {
+    const context = await loaded()
+    const repeated = new File([await file().arrayBuffer(), ' '], 'otra.xls')
+    const again = await uploadDocument(context.session, formOf({ file: repeated, account: idOf('bank') }))
+    expect(again.form).toMatchObject({ message: expect.stringContaining('1 no se agregaron') })
+
+    const [bank] = context.store.accounts
+    if (bank) context.store.accounts[0] = { ...bank, openedOn: '2026-01-07' }
+    const html = renderToStaticMarkup(createElement(Review, await reviewProps(context)))
+    expect(html).toContain('saldo inicial')
+    expect(html).not.toContain('Confirmar gasto')
+  })
+
   it('rechaza un archivo vacío sin leer nada', async () => {
     const { session } = app()
     await expect(uploadDocument(session, formOf({ file: new File([], 'x.csv') }))).rejects.toThrow('Elige un archivo')

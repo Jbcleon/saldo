@@ -35,7 +35,7 @@ const hidden = (recordId: string) => <input type="hidden" name="recordId" value=
 
 function Dismiss({ recordId }: { recordId: string }) {
   return (
-    <ActionForm action={actions.dismissImport} submitLabel="Descartar" variant="secondary">
+    <ActionForm action={actions.dismissImport} submitLabel="Descartar" variant="secondary" className="mt-6">
       {hidden(recordId)}
     </ActionForm>
   )
@@ -340,9 +340,11 @@ export function Review(props: ReviewProps) {
   const kind =
     kinds.find((candidate) => candidate === chosen) ??
     (proposed && kinds.includes(proposed) ? proposed : (kinds[0] as Kind))
-  const blocked = proposal.blockers.some(
-    (blocker) => blocker === 'before_opening' || blocker === 'account_closed' || blocker === 'operation_unsupported',
-  )
+  // `before_opening` puede venir de la otra cuenta del traspaso: entonces aún se puede registrar de otra forma.
+  const opened = basis.accounts.find(({ accountId }) => accountId === account.id)?.openedOn ?? movement.postedOn
+  const blocked =
+    movement.postedOn < opened ||
+    proposal.blockers.some((blocker) => blocker === 'account_closed' || blocker === 'operation_unsupported')
 
   return (
     <>

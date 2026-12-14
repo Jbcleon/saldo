@@ -117,10 +117,15 @@ export async function uploadDocument(app: SaldoSession, form: FormData): Promise
   const received = await importDocument({ ...upload, accounts }, { ...CATALOG, imports: app.imports })
   const state = outcome(received, ({ outcome: how, added, known }) => ({
     status: 'done',
-    message:
+    message: [
       how === 'replayed'
         ? 'Este documento ya estaba cargado; no se duplicó.'
-        : `${added} por confirmar${known ? ` y ${known} que ya estaban` : ''}. Tus saldos no cambiaron.`,
+        : `${added} por confirmar. Tus saldos no cambiaron.`,
+      // Dos compras iguales el mismo día, cada una en su documento, no se distinguen de un período repetido.
+      known ? `${known} no se agregaron por ser iguales a otros ya recibidos: revisa que no falte ninguno.` : '',
+    ]
+      .filter(Boolean)
+      .join(' '),
   }))
   return { form: state, preview: null }
 }
@@ -261,7 +266,7 @@ export const confirmImport: Handler = async (app, form) => {
   const contains = text(form, 'ruleText')
   if (result.ok && result.value.state === 'posted' && category && contains) {
     const rule = SaveCategoryRuleRequestSchema.safeParse({
-      idempotency: { ...keyOf(form), reference: `regla:${recordId}` },
+      idempotency: { ...keyOf(form), reference: `${keyOf(form).reference}:regla` },
       ...{ ruleId: null, contains, direction, institutionId: record.institutionId, accountId: null },
       ...{ categoryId: category, enabled: true },
     })
@@ -306,7 +311,7 @@ export const syncMailbox: Handler = async (app) => {
     status: 'done',
     message: [
       added ? `${added} por confirmar.` : 'No hay nada nuevo.',
-      unreadable ? `${unreadable} avisos no se pudieron leer: puede faltar un movimiento.` : '',
+      unreadable ? `Avisos sin leer: ${unreadable}. Puede faltar un movimiento.` : '',
     ]
       .filter(Boolean)
       .join(' '),

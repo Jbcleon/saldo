@@ -1,5 +1,6 @@
 'use client'
 
+import { ChevronDown } from 'lucide-react'
 import { startTransition, useActionState, useState } from 'react'
 import { fieldStyles } from '@/components/ui/form-field'
 import { buttonStyles } from '../../components/ui/button'
@@ -48,14 +49,17 @@ export function Upload({
       </div>
       <div className="field">
         <label htmlFor="institution">Institución</label>
-        <select id="institution" name="institution" className={fieldStyles} onChange={() => setStale(true)}>
-          <option value="">Reconocer automáticamente</option>
-          {institutions.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
+        <span className="select-input-wrap">
+          <select id="institution" name="institution" className={fieldStyles} onChange={() => setStale(true)}>
+            <option value="">Reconocer automáticamente</option>
+            {institutions.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <ChevronDown aria-hidden="true" className="size-4" />
+        </span>
       </div>
 
       {shown ? (
@@ -82,14 +86,17 @@ export function Upload({
                 {section.ref ? `Cuenta ${section.ref}` : 'Cuenta'} en {section.unit}: {section.movements} movimientos
                 {section.statement ? ' y estado de cuenta' : ''}
               </label>
-              <select id={`account-${index}`} name="account" defaultValue={section.linked} className={fieldStyles}>
-                <option value="">No importar</option>
-                {section.accounts.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
+              <span className="select-input-wrap">
+                <select id={`account-${index}`} name="account" defaultValue={section.linked} className={fieldStyles}>
+                  <option value="">No importar</option>
+                  {section.accounts.map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown aria-hidden="true" className="size-4" />
+              </span>
             </div>
           ))}
         </div>

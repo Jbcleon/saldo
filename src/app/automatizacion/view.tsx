@@ -46,6 +46,19 @@ function Pending({ record, account }: { record: ImportedRecord; account: string 
   )
 }
 
+/** Lo que se ve sin desplegar. */
+const VISIBLE = 8
+
+function List({ records, names }: { records: ImportedRecord[]; names: Map<string, string> }) {
+  return (
+    <ul className="divide-y divide-rule">
+      {records.map((record) => (
+        <Pending key={record.id} record={record} account={names.get(record.accountId ?? '')} />
+      ))}
+    </ul>
+  )
+}
+
 export function Automation({ basis, institutions, accounts, categories }: Props) {
   const names = new Map(accounts.map(({ id, name }) => [id, name]))
   const email = basis.connections.find(({ channel }) => channel === 'email')
@@ -55,11 +68,15 @@ export function Automation({ basis, institutions, accounts, categories }: Props)
         {basis.pending.length === 0 ? (
           <Notice title="Nada por revisar">Lo que cargues esperará aquí. Nada se registra sin tu confirmación.</Notice>
         ) : (
-          <ul className="divide-y divide-rule">
-            {basis.pending.map((record) => (
-              <Pending key={record.id} record={record} account={names.get(record.accountId ?? '')} />
-            ))}
-          </ul>
+          <>
+            <List records={basis.pending.slice(0, VISIBLE)} names={names} />
+            {basis.pending.length > VISIBLE ? (
+              <details className="filter-disclosure">
+                <summary>Ver los otros {basis.pending.length - VISIBLE}</summary>
+                <List records={basis.pending.slice(VISIBLE)} names={names} />
+              </details>
+            ) : null}
+          </>
         )}
         {basis.pendingCount > basis.pending.length ? (
           <p className="field-hint">
@@ -84,7 +101,10 @@ export function Automation({ basis, institutions, accounts, categories }: Props)
         ) : null}
         {email?.skipped?.unreadable ? (
           <p className="text-negative text-sm">
-            {email.skipped.unreadable} avisos no se pudieron leer: puede faltar un movimiento.
+            {email.skipped.unreadable === 1
+              ? 'Un aviso no se pudo leer'
+              : `${email.skipped.unreadable} avisos no se pudieron leer`}
+            : puede faltar un movimiento.
           </p>
         ) : null}
         {email?.gaps.map((gap) => (

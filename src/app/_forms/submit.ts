@@ -131,6 +131,8 @@ const DETAIL_MESSAGE: Record<string, string> = {
   future_date: 'Las fechas futuras no se registran: todavía no ocurrieron.',
   before_entry: 'La reversión no puede ser anterior al movimiento.',
   archived_category: 'Esa categoría está archivada.',
+  before_opening:
+    'Es anterior al saldo inicial de una de sus cuentas, que ya lo incluye: registrarlo lo contaría dos veces.',
 }
 
 function messageOf({ code, detail }: SaldoError) {
