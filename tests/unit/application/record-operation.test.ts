@@ -277,7 +277,7 @@ describe('movimiento con categorías', () => {
     const ports = ledgerWith(() => purchase.basis)
     const entryDetail = async () => {
       const entry = confirm(ports.posted[0]?.draft as never, 20)
-      return ok({ entry, splits: [], refunded: refundOf(entry)?.refunded ?? null })
+      return ok({ entry, splits: [], refunded: refundOf(entry)?.refunded ?? null, evidence: [] })
     }
     return {
       ...ports,

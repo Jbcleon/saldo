@@ -6,8 +6,10 @@ import {
   type EntryId,
   type Goal,
   type GoalStatus,
+  InstitutionIdSchema,
   money,
   type PostEntryRequest,
+  ReceiveImportRequestSchema,
 } from '@/contracts'
 import {
   ANON,
@@ -81,6 +83,39 @@ const loanSchedule = () => ({
 const settlement = (entryIds: EntryId[]) => ({ idempotency: manual(), accountId: loan, number: 1, entryIds })
 const horizon = () => ({ idempotency: manual(), horizon: 3 as const })
 
+let recordId: string
+let syncId: string
+const SOURCE = { institutionId: InstitutionIdSchema.parse('banco-ejemplo'), ref: '1234', unit: 'CLP' as const }
+const MAIL = { channel: 'email' as const, provider: 'correo-ejemplo' }
+const received = () =>
+  ReceiveImportRequestSchema.parse({
+    ...{ connection: MAIL, institutionId: SOURCE.institutionId, sourceId: 'banco-ejemplo.aviso', adapterVersion: 1 },
+    ...{ document: { key: 'mensaje-1', name: 'Aviso', issuedOn: null }, notices: [] },
+    sections: [
+      {
+        ...{ account: { ref: SOURCE.ref, unit: 'CLP', products: ['checking'] }, accountId: bank },
+        records: [
+          {
+            key: 'r-1',
+            content: {
+              type: 'movement',
+              movement: {
+                ...{ externalId: null, occurredOn: '2026-01-15', postedOn: '2026-01-15', direction: 'out' },
+                ...{ amount: money('CLP', 1n), original: null, description: 'Compra', nature: 'purchase' },
+                ...{ installment: null, locator: 'mensaje' },
+              },
+            },
+          },
+        ],
+      },
+    ],
+  })
+const rule = () => ({
+  ...{ idempotency: manual(), ruleId: null, contains: 'Compra', direction: null, institutionId: null },
+  ...{ accountId: null, categoryId, enabled: true },
+})
+const finished = () => ({ result: 'failed' as const, syncId, reason: 'unavailable' as const })
+
 const expense = (accountId: AccountId) => clpSingle('expense', accountId, 1_000n)
 
 const sql = (session: Session, text: string, values: unknown[] = []) =>
@@ -127,9 +162,13 @@ beforeAll(async () => {
   const paid = transfer('debt_payment', [bank, money('CLP', 1n)], [loan, money('CLP', 1n)])
   unwrap(await planning.settleLoanInstallment(settlement([unwrap(await post(db.ledger(ANA), paid)).entryId])))
   unwrap(await planning.setHorizon(horizon()))
-  await db.admin.query(`insert into public.connections (owner_id, source, label) values ($1, 'file', 'Cartola')`, [
-    owners.ana,
-  ])
+  const { imports } = db.ledger(ANA)
+  unwrap(await imports.receive(received()))
+  recordId = unwrap(await imports.basis()).pending[0]?.id ?? ''
+  unwrap(await imports.resolve({ action: 'dismiss', recordId, note: null }))
+  unwrap(await imports.saveRule(rule()))
+  syncId = unwrap(await imports.startSync({ connection: MAIL })).syncId
+  unwrap(await imports.finishSync(finished()))
 })
 afterAll(() => db.drop())
 
@@ -139,6 +178,7 @@ const OWNED = [
   'card_statements',
   'card_terms',
   'categories',
+  'category_rules',
   'classification_splits',
   'classifications',
   'closing_payment_answers',
@@ -147,6 +187,9 @@ const OWNED = [
   'goal_statuses',
   'goal_versions',
   'goals',
+  'import_batches',
+  'import_decisions',
+  'import_records',
   'installment_plans',
   'journal_entries',
   'loan_installments',
@@ -162,6 +205,9 @@ const OWNED = [
   'recurrences',
   'review_dismissals',
   'reviews',
+  'source_links',
+  'sync_results',
+  'sync_runs',
 ]
 
 describe('lectura', () => {
@@ -215,6 +261,9 @@ describe('escritura directa', () => {
     ['borrar la auditoría', 'delete from public.audit_events'],
     ['borrar una categoría', 'delete from public.categories'],
     ['borrar una revisión', 'delete from public.reviews'],
+    ['cambiar un registro importado', `update public.import_records set content = '{}'`],
+    ['borrar una decisión', 'delete from public.import_decisions'],
+    ['crear una conexión', `insert into public.connections (source, label, provider) values ('file', 'x', 'x')`],
     ['crear una categoría', `insert into public.categories (name) values ('x')`],
     ['renombrar una categoría', `update public.categories set name = 'x'`],
     [
@@ -317,6 +366,15 @@ describe('comandos y consultas', () => {
     expect(await beto.planning.setReserve(reserve(goalId, own))).toEqual(notFound)
     expect(await beto.planning.setLoanSchedule(loanSchedule())).toEqual(notFound)
     expect(await beto.planning.settleLoanInstallment(settlement([]))).toEqual(notFound)
+    expect(await beto.imports.receive(received())).toEqual(notFound)
+    expect(await beto.imports.record(recordId)).toEqual(notFound)
+    expect(await beto.imports.resolve({ action: 'reopen', recordId })).toEqual(notFound)
+    expect(await beto.imports.linkAccount({ ...SOURCE, accountId: bank })).toEqual(notFound)
+    expect(await beto.imports.saveRule(rule())).toEqual(notFound)
+    expect(await beto.imports.finishSync(finished())).toEqual(notFound)
+    expect(unwrap(await beto.imports.basis())).toMatchObject({
+      ...{ connections: [], batches: [], pending: [], entries: [], links: [], rules: [] },
+    })
     expect(unwrap(await beto.planning.basis())).toMatchObject({
       ...{ horizon: 1, cards: [], recurrences: [], loans: [], goals: [] },
     })
@@ -396,6 +454,14 @@ describe('comandos y consultas', () => {
         () => ledger.planning.setLoanSchedule(loanSchedule()),
         () => ledger.planning.settleLoanInstallment(settlement([])),
         () => ledger.planning.setHorizon(horizon()),
+        () => ledger.imports.basis(),
+        () => ledger.imports.record(recordId),
+        () => ledger.imports.receive(received()),
+        () => ledger.imports.resolve({ action: 'reopen', recordId }),
+        () => ledger.imports.linkAccount({ ...SOURCE, accountId: bank }),
+        () => ledger.imports.saveRule(rule()),
+        () => ledger.imports.startSync({ connection: MAIL }),
+        () => ledger.imports.finishSync(finished()),
         () => ledger.categories.list(),
         () => ledger.categories.create({ name: 'x', parentId: null }),
         () => ledger.categories.rename({ categoryId, name: 'x' }),

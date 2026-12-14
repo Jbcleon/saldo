@@ -175,6 +175,8 @@ export const DEMO_MOVEMENTS: (Movement & { accountId: DemoAccount['id'] })[] = R
       entryId: posted ? EntryIdSchema.parse(uuid(3, index + 1)) : null,
       kind,
       status,
+      // Lo que espera revisión llegó de un documento; lo conciliado además coincidió con uno.
+      origin: status === 'reconciled' ? 'reconciled' : posted ? 'manual' : 'imported',
       occurredOn: date,
       postedOn: posted,
       description,

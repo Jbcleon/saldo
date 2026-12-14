@@ -23,6 +23,10 @@
 | `goals` | Metas, su estado y lo apartado para ellas en cada cuenta |
 | `loan_schedules` | Calendarios de créditos y los pagos de cada cuota |
 | `planning` | Horizonte, `planning_basis` y la comprobación de todo lo anterior |
+| `imports` | Documentos y avisos recibidos, sus registros, qué se decidió sobre cada uno y las cuentas de la fuente |
+| `rules_and_sync` | Reglas de categoría y turnos de sincronización |
+| `import_reads` | `import_basis`, `get_import_record`, y el origen y la evidencia de cada movimiento |
+| `import_verification` | Agrega las importaciones |
 
 ## Cómo se registra una operación
 
@@ -39,6 +43,14 @@ Ningún comando de planificación escribe asientos. Cada cambio agrega una versi
 Las ocurrencias no se guardan: `private.occurrence_dates` las calcula igual que `src/domain/planning`, y `planning.test.ts` compara ambas con condiciones aleatorias. Una ocurrencia o una cuota vuelve a quedar pendiente si se revierte el asiento que la pagó, sin otro comando. `planning_basis` entrega todo en una sola instantánea.
 
 `recorded_entry` responde si una clave ya se registró. `enqueue_review` guarda, sin asiento, la operación que el motor no puede resolver. `tests/integration/db/engine.test.ts` compara ambos motores en secuencias aleatorias; `SALDO_ENGINE_RUNS` cambia cuántas.
+
+## Importaciones
+
+Recibir nunca escribe asientos. La situación de un registro no se guarda: `private.record_states` la deduce de sus decisiones y de lo que nació de él, que usa la clave `importado:<registro>`. Si ese asiento se revierte, el registro vuelve a quedar pendiente con un intento nuevo, y la clave anterior deja de valer.
+
+`private.open_command` comprueba esa clave antes de buscar una repetición: el registro debe ser de esa conexión, seguir pendiente o confirmado, estar en ese intento y tocar la cuenta de la operación. Como los comandos de un propietario van en serie, confirmar y vincular a la vez deja un solo hecho.
+
+Un turno de sincronización vence a los 5 minutos. Solo uno completo avanza el punto de lectura.
 
 ## Publicaciones oficiales
 
