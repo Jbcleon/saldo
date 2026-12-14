@@ -10,6 +10,7 @@ import {
   type PlanningBasis,
   SYSTEM_ACCOUNT_ROLES,
   type SystemAccountRole,
+  type UnlinkedMovement,
 } from '@/contracts'
 import { goalProgress, loanSummary } from '@/domain/planning'
 import { entryId, expectOk, idOf, quote } from '../domain/support'
@@ -22,7 +23,8 @@ const valuation = { today: TODAY, bookUnit: 'CLP' as const, officialQuotes: [quo
 const idempotency = { source: 'manual' as const, connectionId: null, reference: 'p-1' }
 
 const goal = (extra: Partial<Goal>): Goal => ({
-  ...{ id: ID, name: 'Meta', target: clp(1_000_000n), targetOn: null, covers: null, archived: false, reserves: [] },
+  ...{ id: ID, name: 'Meta', target: clp(1_000_000n), targetOn: null, covers: null, reserves: [] },
+  ...{ status: 'active', closedOn: null },
   ...extra,
 })
 const progress = (extra: Partial<Goal>, input: Parameters<typeof goalProgress>[1] = valuation) =>
@@ -54,6 +56,14 @@ describe('avance de una meta', () => {
     expect(progress({ target: null, reserves })).toMatchObject({ remaining: null, monthly: null })
   })
 
+  it('una meta completada o cancelada no pide más aportes', () => {
+    for (const status of ['completed', 'cancelled'] as const) {
+      expect(progress({ status, closedOn: TODAY, targetOn: '2026-06-01' })).toMatchObject({
+        ...{ status, closedOn: TODAY, remaining: null, monthly: null },
+      })
+    }
+  })
+
   it('conserva la unidad del objetivo si puede, y sin valor de la UF no inventa lo que falta', () => {
     const inUf = { target: uf(1_000_000n), reserves: [{ accountId: idOf('mortgage'), amount: uf(400_000n) }] }
     expect(progress(inUf).remaining).toEqual({ state: 'known', value: uf(600_000n) })
@@ -81,16 +91,33 @@ const schedule: LoanSchedule = {
 
 describe('situación de un crédito', () => {
   it('separa el costo de lo que reduce la deuda y no completa lo que falta', () => {
-    const summary: LoanSummary = expectOk(loanSummary(schedule, TODAY))
+    const summary: LoanSummary = expectOk(loanSummary(schedule, TODAY, []))
     expect(summary).toMatchObject({ next: { number: 9 }, pending: 3, settled: 1 })
     expect(summary.unconfirmed.map(({ number }) => number)).toEqual([8])
     expect(summary.remaining).toEqual({ state: 'known', value: uf(450_000n) })
     expect(summary.cost).toEqual({ state: 'estimated', value: uf(120_000n), reasons: ['not_tracked'] })
     const paid = schedule.installments.map(({ number }) => ({ number, entryIds: [entryId(number)] }))
-    expect(expectOk(loanSummary({ ...schedule, settled: paid }, TODAY))).toMatchObject({
+    expect(expectOk(loanSummary({ ...schedule, settled: paid }, TODAY, []))).toMatchObject({
       ...{ next: null, unconfirmed: [], pending: 0, settled: 4 },
       remaining: { state: 'known', value: { minor: '0' } },
     })
+  })
+
+  it('propone los pagos cercanos a cada cuota pendiente, y ninguno a una pagada', () => {
+    const payment = (n: number, occurredOn: string, amount = clp(6_000_000n)): UnlinkedMovement => ({
+      ...{ entryId: entryId(n), kind: 'debt_payment', accountId: idOf('mortgage'), occurredOn, amount },
+      description: 'Pago sintético',
+    })
+    const movements = [payment(3, '2026-01-12'), payment(2, '2026-01-08', uf(150_000n)), payment(1, '2025-12-10')]
+    expect(expectOk(loanSummary(schedule, TODAY, movements)).candidates).toEqual([
+      {
+        number: 8,
+        movements: [
+          { entryId: entryId(2), exact: true },
+          { entryId: entryId(3), exact: false },
+        ],
+      },
+    ])
   })
 })
 
@@ -110,7 +137,7 @@ describe('casos de uso', () => {
         system: system as Record<SystemAccountRole, ReturnType<typeof clp>>,
       },
     },
-    ...{ horizon: 3, cards: [], recurrences: [], loans: [schedule], goals: [goal({})] },
+    ...{ horizon: 3, cards: [], recurrences: [], loans: [schedule], goals: [goal({})], movements: [] },
   }
 
   it('usa el horizonte elegido, salvo que la pantalla pida otro', async () => {

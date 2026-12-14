@@ -10,22 +10,24 @@ import {
   type MeasuredAggregateMoney,
   type MeasuredMoney,
   type Money,
+  type ObligationRef,
   type PlannedPayment,
   PRODUCT_CLASS,
   type Recurrence,
   type Result,
-  type Unconfirmed,
   type UnitCode,
+  type UnlinkedMovement,
 } from '@/contracts'
 import { cardCommitments, firstClosing } from '../credit'
 import { nextOnDay } from '../credit/calendar'
 import { attempt, Fault } from '../fault'
 import { sumMeasured } from '../ledger'
-import { aggregateOf, minorOf } from '../money'
+import { aggregateOf, minorOf, moneyOf } from '../money'
+import { installmentCandidates, occurrenceCandidates } from './candidates'
 import { isLiquidKind } from './liquid'
 import { pendingInstallments } from './loans'
 import { bookValue, minorIn, reasonsOf, unwrap, type ValuationInput } from './measure'
-import { type Occurrence, occurrencesOf } from './occurrences'
+import { amountOf, dateOf, isPending, occurrencesDue } from './occurrences'
 
 export type AvailabilityInput = ValuationInput & {
   readonly until: CalendarDate
@@ -36,6 +38,7 @@ export type AvailabilityInput = ValuationInput & {
   readonly recurrences: readonly Recurrence[]
   readonly loans: readonly LoanSchedule[]
   readonly goals: readonly Goal[]
+  readonly movements: readonly UnlinkedMovement[]
 }
 
 const MISSING: MeasuredMoney = { state: 'unknown', reasons: ['not_tracked'] }
@@ -46,15 +49,18 @@ const opposite = (measured: MeasuredAggregateMoney): MeasuredAggregateMoney =>
     ? measured
     : { ...measured, value: aggregateOf(measured.value.unit, -BigInt(measured.value.minor)) }
 
-/** Qué obligación paga un importe. Un gasto recurrente con tarjeta pertenece a las dos. */
-type Owed = PlannedPayment & { readonly recurrenceId: string | null }
+type Owed = Omit<PlannedPayment, 'covered'>
+
+/** Por recurrencia o cuota, de la fecha prevista más antigua a la más reciente. */
+const byDate = (a: ObligationRef, b: ObligationRef) => compare(a.expectedOn, b.expectedOn)
+const compare = (a: CalendarDate, b: CalendarDate) => (a < b ? -1 : a > b ? 1 : 0)
 
 /**
  * Dinero libre hasta `until`. Solo lee: no registra, no vincula y no reserva nada. Las reglas están en `AvailabilitySchema`.
  */
 export const availabilityOf = (input: AvailabilityInput): Result<Availability> =>
   attempt(() => {
-    const { today, until, bookUnit, liquid, accounts, cards, recurrences, loans, goals } = input
+    const { today, until, bookUnit, liquid, accounts, cards, recurrences, loans, goals, movements } = input
     if (until < today) throw new Fault('invalid_input', 'period')
     const accountOf = (id: AccountId) => {
       const account = accounts.find(({ accountId }) => accountId === id)
@@ -68,54 +74,70 @@ export const availabilityOf = (input: AvailabilityInput): Result<Availability> =
     const owed: Owed[] = []
     /** Lo que falta para que el total sea completo, sin importe que sumar. */
     const gaps: MeasuredMoney[] = []
-    const unconfirmed: Unconfirmed[] = []
-    const add = (payment: Omit<PlannedPayment, 'bookAmount'>, recurrenceId: string | null = null) =>
-      owed.push({ ...payment, bookAmount: inBook(payment.amount, payment.dueOn), recurrenceId })
+    const undated: Availability['undated'] = []
+    const unconfirmed: ObligationRef[] = []
+    const possiblyPaid: ObligationRef[] = []
+    const add = (payment: Omit<Owed, 'bookAmount'>) =>
+      owed.push({ ...payment, bookAmount: inBook(payment.amount, payment.dueOn) })
+    const postpone = (item: Availability['undated'][number]) => {
+      undated.push(item)
+      gaps.push(MISSING)
+    }
 
     const openCards = cards.filter(({ status }) => status === 'open')
     for (const card of openCards) {
       const { accountId } = card
       for (const { dueOn, amount } of cardCommitments(card, accountOf(accountId).unit)) {
-        if (dueOn === null) gaps.push(MISSING)
-        else if (dueOn <= until) add({ kind: 'card', accountId, description: null, dueOn, amount })
+        if (dueOn === null) postpone({ accountId, ref: null, amount })
+        else if (dueOn <= until) add({ kind: 'card', ref: null, accountId, description: null, dueOn, amount })
       }
     }
 
-    const expected: MeasuredMoney[] = []
+    const incomes: Availability['incomes'] = []
     const incomeGaps: MeasuredMoney[] = []
-    for (const occurrence of recurrences.flatMap((recurrence) => occurrencesOf(recurrence, until))) {
-      const { recurrenceId, expectedOn, terms, resolution } = occurrence
-      if (resolution !== null) continue
-      const isIncome = terms.kind === 'income'
-      if (expectedOn < today) {
-        unconfirmed.push({ kind: 'recurrence', recurrenceId, expectedOn })
-        ;(isIncome ? incomeGaps : gaps).push(UNCONFIRMED)
-        continue
-      }
-      const amount = expectedAmount(occurrence)
-      if (isIncome) {
-        expected.push(inBook(amount, expectedOn))
-        continue
-      }
+    for (const occurrence of recurrences.flatMap((recurrence) => occurrencesDue(recurrence, until))) {
+      if (!isPending(occurrence)) continue
+      const { recurrenceId, expectedOn, terms } = occurrence
       const { accountId, description } = terms
+      const ref = { kind: 'recurrence' as const, recurrenceId, expectedOn }
+      const missing = terms.kind === 'income' ? incomeGaps : gaps
+      const date = dateOf(occurrence)
+      const matched = occurrenceCandidates(occurrence, movements).some(({ exact }) => exact)
+      if (matched) possiblyPaid.push(ref)
+      if (date < today) {
+        unconfirmed.push(ref)
+        missing.push(UNCONFIRMED)
+        continue
+      }
+      const amount = amountOf(occurrence)
+      if (terms.kind === 'income') {
+        incomes.push({ ref, accountId, description, date, amount, bookAmount: inBook(amount, date) })
+        if (matched) missing.push(UNCONFIRMED)
+        continue
+      }
       const card = cards.find((candidate) => candidate.accountId === accountId)
-      const dueOn = card === undefined ? expectedOn : dueWithCard(expectedOn, card)
-      if (dueOn === null) gaps.push(MISSING)
-      else if (dueOn <= until) add({ kind: 'recurrence', accountId, description, dueOn, amount }, recurrenceId)
+      const dueOn = card === undefined ? date : dueWithCard(date, card)
+      if (dueOn === null) postpone({ accountId, ref, amount })
+      else if (dueOn <= until) {
+        add({ kind: 'recurrence', ref, accountId, description, dueOn, amount })
+        if (matched) missing.push(UNCONFIRMED)
+      }
     }
 
     const scheduled = new Set<AccountId>()
     const openLoans = loans.filter(({ accountId }) => accountOf(accountId).status === 'open')
     for (const loan of openLoans) {
       const { accountId } = loan
-      for (const { number, dueOn, total } of pendingInstallments(loan)) {
+      for (const installment of pendingInstallments(loan)) {
+        const { number, dueOn, total } = installment
         scheduled.add(accountId)
-        if (dueOn < today) {
-          unconfirmed.push({ kind: 'loan', accountId, number, expectedOn: dueOn })
-          gaps.push(UNCONFIRMED)
-        } else if (dueOn <= until) {
-          add({ kind: 'loan', accountId, description: null, dueOn, amount: { state: 'known', value: total } })
-        }
+        if (dueOn > until) continue
+        const ref = { kind: 'loan' as const, accountId, number, expectedOn: dueOn }
+        const matched = installmentCandidates(loan, installment, movements).some(({ exact }) => exact)
+        if (matched) possiblyPaid.push(ref)
+        if (dueOn < today) unconfirmed.push(ref)
+        else add({ kind: 'loan', ref, accountId, description: null, dueOn, amount: { state: 'known', value: total } })
+        if (matched || dueOn < today) gaps.push(UNCONFIRMED)
       }
     }
     const unscheduled = accounts
@@ -137,14 +159,22 @@ export const availabilityOf = (input: AvailabilityInput): Result<Availability> =
     const tracked = openCards.length + openLoans.length + expenses.length + gaps.length > 0
     const committed = tracked ? sum([...owed.map(({ bookAmount }) => bookAmount), ...gaps]) : sum([MISSING])
 
-    const reserves = goals.flatMap(({ covers, reserves: own }) =>
-      own.map(({ accountId, amount }) => ({ covers, account: accountOf(accountId), amount })),
+    const reserves = goals.flatMap(({ id, covers, reserves: own }) =>
+      own.map(({ accountId, amount }) => ({ goalId: id, covers, account: accountOf(accountId), amount })),
     )
     const liquidReserves = reserves
       .filter(({ account }) => isLiquidKind(account.productKind))
-      .map(({ covers, amount }) => ({ covers, value: inBook({ state: 'known', value: amount }) }))
-    const reserved = sum(liquidReserves.map(({ value }) => value))
-    const covered = coveredBy(liquidReserves, owed, bookUnit)
+      .map(({ goalId, covers, account: { accountId }, amount: value }) => {
+        const amount: MeasuredMoney = { state: 'known', value }
+        return { covers, part: { goalId, accountId, amount, bookAmount: inBook(amount) } }
+      })
+    const reserved = sum(liquidReserves.map(({ part }) => part.bookAmount))
+    const { covered, payments } = coveredBy(
+      liquidReserves.map(({ covers, part }) => ({ covers, value: part.bookAmount })),
+      // Una reserva cubre primero lo que vence antes.
+      owed.sort((a, b) => compare(a.dueOn, b.dueOn)),
+      bookUnit,
+    )
 
     return {
       today,
@@ -156,22 +186,32 @@ export const availabilityOf = (input: AvailabilityInput): Result<Availability> =
       // Sin saber cuánto hay, restar lo demás daría una deuda que nadie tiene.
       free: liquid.state === 'unknown' ? liquid : sum([liquid, opposite(reserved), opposite(committed), covered]),
       expectedIncome: recurrences.some(({ versions }) => versions.some(({ kind }) => kind === 'income'))
-        ? sum([...expected, ...incomeGaps])
+        ? sum([...incomes.map(({ bookAmount }) => bookAmount), ...incomeGaps])
         : MISSING,
-      payments: owed
-        .map(({ recurrenceId: _, ...payment }) => payment)
-        .sort((a, b) => (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : 0)),
-      unconfirmed: unconfirmed.sort((a, b) => (a.expectedOn < b.expectedOn ? -1 : a.expectedOn > b.expectedOn ? 1 : 0)),
+      liquidAccounts: accounts
+        .filter(({ productKind }) => isLiquidKind(productKind))
+        .map((account) => ({ accountId: account.accountId, ...balanceOf(account, input) })),
+      liquidReserves: liquidReserves.map(({ part }) => part),
+      incomes: incomes.sort((a, b) => compare(a.date, b.date)),
+      payments,
+      undated,
+      unconfirmed: unconfirmed.sort(byDate),
+      possiblyPaid: possiblyPaid.sort(byDate),
       overReserved: overReserved(reserves),
       unscheduled,
     }
   })
 
-function expectedAmount({ terms: { expected } }: Occurrence): MeasuredMoney {
-  if (expected.kind === 'fixed') return { state: 'known', value: expected.amount }
-  return expected.estimate === null
-    ? { state: 'unknown', reasons: ['projected'] }
-    : { state: 'estimated', value: expected.estimate, reasons: ['projected'] }
+/** Saldo de una cuenta y su valor. Un cero conocido vale cero aunque falte la cotización. */
+function balanceOf({ openingKnown, quantity }: AccountPosition, input: ValuationInput) {
+  const amount: MeasuredMoney = openingKnown
+    ? { state: 'known', value: quantity }
+    : { state: 'unknown', reasons: ['opening_unknown'] }
+  const empty = openingKnown && minorOf(quantity) === 0n
+  const bookAmount: MeasuredMoney = empty
+    ? { state: 'known', value: moneyOf(input.bookUnit, 0n) }
+    : bookValue(amount, input.today, input)
+  return { amount, bookAmount }
 }
 
 /** Vencimiento del estado de cuenta que incluiría una compra de ese día, o `null` si faltan las fechas de la tarjeta. */
@@ -181,41 +221,68 @@ function dueWithCard(on: CalendarDate, card: CardSummary): CalendarDate | null {
   return closingOn === null || dueDay === null ? null : nextOnDay(closingOn, dueDay)
 }
 
+const min = (a: bigint, b: bigint) => (a < b ? a : b)
+
 type Reserve = { readonly covers: Goal['covers']; readonly value: MeasuredMoney }
 
 /**
- * Parte de lo comprometido que pagan las reservas. Cada una cubre como máximo su obligación, y un gasto recurrente con
- * tarjeta cubierto por su propia meta ya no lo cubre la de la tarjeta.
+ * Parte de lo comprometido que pagan las reservas, en total y por pago. Cada una cubre como máximo su obligación, y un gasto
+ * recurrente con tarjeta cubierto por su propia meta ya no lo cubre la de la tarjeta.
  */
-function coveredBy(reserves: readonly Reserve[], owed: readonly Owed[], bookUnit: UnitCode): MeasuredAggregateMoney {
-  const reasons = new Set<GapReason>()
-  const total = (parts: readonly MeasuredMoney[]) => {
-    for (const reason of parts.flatMap(reasonsOf)) reasons.add(reason)
-    return parts.reduce((all, part) => all + minorIn(part), 0n)
+function coveredBy(reserves: readonly Reserve[], owed: readonly Owed[], bookUnit: UnitCode) {
+  const left = owed.map((payment) => ({
+    payment,
+    minor: minorIn(payment.bookAmount),
+    covered: 0n,
+    reasons: new Set(reasonsOf(payment.bookAmount)),
+  }))
+  const measured = (minor: bigint, reasons: ReadonlySet<GapReason>): MeasuredMoney => {
+    const value = moneyOf(bookUnit, minor)
+    return reasons.size === 0 ? { state: 'known', value } : { state: 'estimated', value, reasons: [...reasons] }
   }
-  const left = owed.map((payment) => ({ payment, minor: minorIn(payment.bookAmount) }))
-  let covered = 0n
-  const cover = (matches: (payment: Owed) => boolean, available: bigint) => {
-    const targets = left.filter(({ payment }) => matches(payment))
-    total(targets.map(({ payment }) => payment.bookAmount))
-    for (const target of targets) {
-      const part = available < target.minor ? available : target.minor
+  const all = new Set<GapReason>()
+  const cover = (matches: (payment: Owed) => boolean, own: readonly Reserve[]) => {
+    const reasons = own.flatMap(({ value }) => reasonsOf(value))
+    let available = own.reduce((total, { value }) => total + minorIn(value), 0n)
+    for (const reason of reasons) all.add(reason)
+    for (const target of left.filter(({ payment }) => matches(payment))) {
+      for (const reason of reasonsOf(target.payment.bookAmount)) all.add(reason)
+      const part = min(available, target.minor)
+      if (part === 0n) continue
+      for (const reason of reasons) target.reasons.add(reason)
       target.minor -= part
+      target.covered += part
       available -= part
-      covered += part
     }
   }
   const keyOf = (covers: NonNullable<Goal['covers']>) =>
     covers.kind === 'recurrence' ? covers.recurrenceId : covers.accountId
+  const paysKey = (kind: 'recurrence' | 'debt', key: string) => (payment: Owed) =>
+    kind === 'debt' ? payment.accountId === key : payment.ref?.kind === 'recurrence' && payment.ref.recurrenceId === key
   for (const kind of ['recurrence', 'debt'] as const) {
-    const own = reserves.filter(({ covers }) => covers?.kind === kind)
-    for (const key of new Set(own.flatMap(({ covers }) => (covers === null ? [] : [keyOf(covers)])))) {
-      const available = total(own.filter(({ covers }) => covers !== null && keyOf(covers) === key).map((r) => r.value))
-      cover((payment) => (kind === 'recurrence' ? payment.recurrenceId === key : payment.accountId === key), available)
+    const own = reserves.flatMap(({ covers, value }) =>
+      covers?.kind === kind ? [{ key: keyOf(covers), covers, value }] : [],
+    )
+    for (const key of new Set(own.map((reserve) => reserve.key))) {
+      cover(
+        paysKey(kind, key),
+        own.filter((reserve) => reserve.key === key),
+      )
     }
   }
-  const value = aggregateOf(bookUnit, covered)
-  return reasons.size === 0 ? { state: 'known', value } : { state: 'estimated', value, reasons: [...reasons] }
+  const total = left.reduce((sum, { covered }) => sum + covered, 0n)
+  const value = aggregateOf(bookUnit, total)
+  const covered: MeasuredAggregateMoney =
+    all.size === 0 ? { state: 'known', value } : { state: 'estimated', value, reasons: [...all] }
+  return {
+    covered,
+    payments: left.map(
+      ({ payment, covered: part, reasons }): PlannedPayment => ({
+        ...payment,
+        covered: payment.bookAmount.state === 'unknown' ? payment.bookAmount : measured(part, reasons),
+      }),
+    ),
+  }
 }
 
 /** Cuentas con más dinero apartado del que tienen. Con un saldo desconocido no se puede afirmar. */

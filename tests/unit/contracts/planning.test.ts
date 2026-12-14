@@ -117,16 +117,20 @@ describe('metas y reservas', () => {
     expect([accepts(clp(1n)), accepts(clp(0n)), accepts(clp(-1n))]).toEqual([true, true, false])
   })
 
-  it('una meta archivada no aparta dinero, y cada cuenta aparece una vez', () => {
+  it('solo una meta activa aparta dinero, y cada cuenta aparece una vez', () => {
     const reserve = { accountId: ID, amount: clp(10n) }
-    const accepts = (archived: boolean, reserves: unknown[]) =>
+    const accepts = (status: string, closedOn: string | null, reserves: unknown[]) =>
       GoalSchema.safeParse({
-        ...{ id: ID, name: 'Vacaciones', target: null, targetOn: null, covers: null, archived, reserves },
+        ...{ id: ID, name: 'Vacaciones', target: null, targetOn: null, covers: null, status, closedOn, reserves },
       }).success
-    expect(accepts(false, [reserve, { ...reserve, accountId: OTHER }])).toBe(true)
-    expect(accepts(false, [reserve, reserve])).toBe(false)
-    expect(accepts(true, [])).toBe(true)
-    expect(accepts(true, [reserve])).toBe(false)
+    expect(accepts('active', null, [reserve, { ...reserve, accountId: OTHER }])).toBe(true)
+    expect(accepts('active', null, [reserve, reserve])).toBe(false)
+    expect(accepts('active', '2026-01-15', [])).toBe(false)
+    for (const status of ['completed', 'cancelled']) {
+      expect(accepts(status, '2026-01-15', [])).toBe(true)
+      expect(accepts(status, '2026-01-15', [reserve])).toBe(false)
+      expect(accepts(status, null, [])).toBe(false)
+    }
   })
 })
 
@@ -141,6 +145,7 @@ it('el dinero libre admite datos desconocidos y un horizonte que no termina ante
     unconfirmed: [],
     overReserved: [],
     unscheduled: [ID],
+    ...{ liquidAccounts: [], liquidReserves: [], incomes: [], undated: [], possiblyPaid: [] },
   }
   expect(AvailabilitySchema.safeParse(view).success).toBe(true)
   expect(AvailabilitySchema.safeParse({ ...view, until: '2026-01-14' }).success).toBe(false)
