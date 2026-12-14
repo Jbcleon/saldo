@@ -190,6 +190,32 @@ describe('estados de cuenta', () => {
     expect((await seen()).answers).toEqual([])
   })
 
+  it('corregir el total del estado de cuenta vuelve a preguntar por el pago; corregir lo demás, no', async () => {
+    await buy(10_000n, '2026-01-20')
+    const entryId = await pay(4_000n, '2026-01-20')
+    const correct = async (changes = {}) => unwrap(await ledger.cards.recordStatement(statement(changes)))
+    const reply = async (answer: 'included' | 'excluded') =>
+      unwrap(await ledger.cards.answerClosingPayment({ idempotency: manual(), entryId, answer }))
+    const answer = async () => (await basis()).sinceClosing?.onClosing[0]?.answer
+    await correct({ total: clp(9_000n) })
+    await correct()
+    await reply('excluded')
+    await correct({ dueOn: '2026-02-07', minimum: null })
+    await correct({ closingOn: '2025-12-20', dueOn: '2026-01-05', total: clp(1_000n) })
+    expect(await answer()).toBe('excluded')
+    await correct({ total: clp(6_000n) })
+    expect(await answer()).toBeNull()
+    const [summary] = unwrap(await readCards(card, ledger))
+    expect(summary?.billed).toEqual({ state: 'estimated', value: clp(6_000n), reasons: ['pending_review'] })
+    await reply('included')
+    expect(await answer()).toBe('included')
+    const { rows } = await db.admin.query(
+      'select answer from public.closing_payment_answers where entry_id = $1 order by version',
+      [entryId],
+    )
+    expect(rows.map((row) => row.answer)).toEqual(['excluded', 'included'])
+  })
+
   it('un pago del día del cierre en otra moneda aparece una vez, aunque tenga diferencia de cambio', async () => {
     const visa = await openAccount(ledger, 'credit_card', 'USD')
     unwrap(await post(ledger, single('expense', visa, usd(10_000n), [quote('USD', '900')])))
