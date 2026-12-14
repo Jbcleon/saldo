@@ -35,7 +35,7 @@ function linesOf(pieces: Piece[]): TextLine[] {
 /** Solo el texto que trae el PDF. Uno escaneado no se lee: reconocer caracteres puede inventar una cifra. */
 export async function readPdf(bytes: Uint8Array): Promise<{ kind: 'text'; pages: TextLine[][] } | Reason> {
   try {
-    const document = await getDocumentProxy(bytes, { stopAtErrors: true })
+    const document = await getDocumentProxy(bytes, { stopAtErrors: true, verbosity: 0 })
     if (document.numPages > LIMITS.pages) return 'limits'
     const pages: TextLine[][] = []
     let fragments = 0

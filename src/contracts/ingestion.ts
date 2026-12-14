@@ -186,7 +186,7 @@ const origin = { institutionId: InstitutionIdSchema, sourceId: SourceIdSchema }
  * - La identidad es conexión + `document.key` + `sourceId` + `adapterVersion`. Un adaptador corregido sube su versión y puede
  *   volver a leer el mismo archivo.
  * - Del mismo documento solo entran las secciones que no se habían recibido en un lote anterior, reconocidas por `account.ref` y `account.unit`:
- *   así se importa después una que se dejó fuera. Otra vez la misma sección se omite entera, aunque venga con otra cuenta, que
+ *   así se importa después una que se dejó fuera, salvo que otra del mismo documento se identifique igual. Otra vez la misma sección se omite entera, aunque venga con otra cuenta, que
  *   se corrige con `assign`. Si algo entra es un lote nuevo; si no, devuelve `replayed` sin escribir, tampoco el vínculo.
  * - Un registro cuya `key` ya existe en la conexión no se agrega ni se modifica, aunque esté descartado. Cuenta en `known`.
  * - `accountId: null` solo si se desconoce la cuenta: la base usa el vínculo guardado para esa institución, `ref` y unidad, y
@@ -268,6 +268,9 @@ export type RecordState = (typeof RECORD_STATES)[number]
  * conexión, que siga pendiente y que la referencia sea la del intento vigente; si no, falla con `already_resolved`. Lo hace
  * antes de buscar una repetición, para no responder `replayed` sobre un asiento revertido. Repetir la confirmación vigente sí
  * devuelve `replayed`. Así confirmarlo y vincularlo a la vez no deja un hecho contado dos veces.
+ *
+ * Un asiento así tiene que tocar la cuenta del registro y no ser anterior a la apertura de ninguna de sus cuentas; si no, la
+ * base falla con `invalid_input`. La cola de revisión permite corregir la operación, y también llega por ahí.
  */
 export const recordReference = (recordId: string, attempt = 1) =>
   attempt === 1 ? `importado:${recordId}` : `importado:${recordId}:${attempt}`

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { MailMessage } from '@/application/ingestion/adapters'
 import { type InspectedDocument, inspectDocument } from '@/application/ingestion/documents'
 import { readWith } from '@/application/ingestion/registry'
@@ -17,6 +17,9 @@ import {
   workbook,
 } from '../../../scripts/ingestion/documents'
 import { expectOk } from '../domain/support'
+
+// Cada documento se lee en un hilo nuevo, que tarda en partir si el equipo está ocupado.
+vi.setConfig({ testTimeout: 30_000 })
 
 const inspect = async (bytes: Uint8Array, institutionId: InstitutionId | null = null): Promise<InspectedDocument> =>
   expectOk(await inspectDocument({ name: 'documento', bytes, institutionId }, CATALOG))

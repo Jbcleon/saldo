@@ -7,12 +7,13 @@ export const foldText = (text: string) =>
     .replace(/\s+/g, ' ')
     .trim()
 
-/** Un número de tarjeta o de cuenta, aunque venga separado, o un RUT. En Chile una cuenta puede tener ocho dígitos. */
-const IDENTIFIER = /\d{1,2}(?:\.\d{3}){2}-[\dk]|\d(?:[ -]?\d){10,}|\d{8,}/gi
+/** Un número de tarjeta o de cuenta, aunque venga separado, o un RUT. Una fecha se reconoce para no tocarla. En Chile una cuenta puede tener ocho dígitos. */
+const IDENTIFIER =
+  /(?<date>\b(?:0[1-9]|[12]\d|3[01])-(?:0[1-9]|1[0-2])-20\d\d(?![-\d]))|\d{1,2}(?:\.\d{3}){2}-[\dk]|\d(?:[ -]?\d){10,}|\d{8,}/gi
 
 /** Deja solo los últimos cuatro dígitos de algo que parece identificar a una persona, una tarjeta o una cuenta. */
 export const maskNumbers = (text: string) =>
-  text.replace(IDENTIFIER, (match) => `****${match.replace(/\D/g, '').slice(-4)}`)
+  text.replace(IDENTIFIER, (match, date) => date ?? `****${match.replace(/\D/g, '').slice(-4)}`)
 
 /** Los primeros `length` caracteres. Nunca deja medio emoji al final: PostgreSQL rechazaría el documento completo. */
 export const clip = (text: string, length: number) => text.slice(0, length).replace(/\p{Cs}$/u, '')

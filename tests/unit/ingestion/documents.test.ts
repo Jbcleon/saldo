@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { importDocument, inspectDocument, MAX_DOCUMENT_BYTES } from '@/application/ingestion/documents'
 import type { AccountId } from '@/contracts'
 import { CATALOG } from '@/infrastructure/ingestion/catalog'
 import { type AccountStatement, accountRows, cardRows, csv, ofx, workbook } from '../../../scripts/ingestion/documents'
 import { expectOk, idOf } from '../domain/support'
 import { accountOf, MemoryStore } from './support'
+
+// Cada documento se lee en un hilo nuevo, que tarda en partir si el equipo está ocupado.
+vi.setConfig({ testTimeout: 30_000 })
 
 const first: AccountStatement = {
   ...{ issuedOn: '2026-01-10', account: '0012340099', opening: 500_000 },

@@ -1,3 +1,4 @@
+import './silent.ts'
 import { parentPort, workerData } from 'node:worker_threads'
 import type { IsolatedFormat } from './index.ts'
 import { readPdf } from './pdf.ts'

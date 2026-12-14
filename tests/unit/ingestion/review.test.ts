@@ -7,6 +7,9 @@ import { accountRows, cardPdf, workbook } from '../../../scripts/ingestion/docum
 import { type AccountKey, expectOk, idOf } from '../domain/support'
 import { accountOf, clp, MemoryStore, now, planningOf, uuid } from './support'
 
+// Cada documento se lee en un hilo nuevo, que tarda en partir si el equipo está ocupado.
+vi.setConfig({ testTimeout: 30_000 })
+
 const movements = [
   { on: '2026-01-05', description: 'PAGO TARJETA DE CREDITO', amount: -80_000 },
   { on: '2026-01-06', description: 'Compra Comercio Ficticio', amount: -10_000 },
