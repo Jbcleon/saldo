@@ -56,7 +56,7 @@ $$;
 
 /* -------------------------------------------------- Respuestas */
 
--- Rige la última respuesta, mientras no cambie el total del estado de cuenta; null la retira.
+-- Rige la última respuesta, mientras el total del estado de cuenta sea el mismo; null la retira.
 create table public.closing_payment_answers (
   command_id  uuid primary key,
   owner_id    uuid not null references public.owners,
@@ -126,7 +126,7 @@ $$;
 
 /*
  * Igual que antes, más los pagos del día del cierre: siguen dentro de `quantityAtClosing` y fuera de `payments`. La respuesta
- * se dio mirando un total: si después se corrigió, hay que volver a preguntar.
+ * vale mientras el total facturado sea el mismo que había al darla; si no, hay que volver a preguntar.
  */
 create or replace function private.since_closing(card uuid, closing_on date) returns jsonb
 language sql stable set search_path = ''
@@ -139,14 +139,11 @@ as $$
     'onClosing', coalesce(jsonb_agg(jsonb_build_object(
       'entryId', entry.id, 'amount', private.money_json(account.unit, posting.amount),
       'answer', (
-        select case when not exists (
-          select from public.card_statements later
-          where later.account_id = card and later.closing_on = since_closing.closing_on
-            and later.recorded_at > given.recorded_at and later.total <> (
-              select seen.total from public.card_statements seen
-              where seen.account_id = card and seen.closing_on = since_closing.closing_on
-                and seen.recorded_at <= given.recorded_at
-              order by seen.version desc limit 1)
+        select case when reported.total = (
+          select seen.total from public.card_statements seen
+          where seen.account_id = card and seen.closing_on = since_closing.closing_on
+            and seen.recorded_at <= given.recorded_at
+          order by seen.version desc limit 1
         ) then given.answer end
         from public.closing_payment_answers given where given.entry_id = entry.id
         order by given.version desc limit 1)
@@ -157,6 +154,11 @@ as $$
   from public.accounts account
   left join public.postings posting on posting.account_id = account.id
   left join public.journal_entries entry on entry.id = posting.entry_id
+  left join lateral (
+    select statement.total from public.card_statements statement
+    where statement.account_id = card and statement.closing_on = since_closing.closing_on
+    order by statement.version desc limit 1
+  ) reported on true
   cross join lateral (
     select entry.kind = 'debt_payment' and not exists (
       select from public.journal_entries reversal where reversal.reverses_id = entry.id) as paid

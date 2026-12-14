@@ -207,6 +207,10 @@ describe('estados de cuenta', () => {
     expect(await answer()).toBeNull()
     const [summary] = unwrap(await readCards(card, ledger))
     expect(summary?.billed).toEqual({ state: 'estimated', value: clp(6_000n), reasons: ['pending_review'] })
+    // Con el total que había al responder, la respuesta vuelve a valer.
+    await correct()
+    expect(await answer()).toBe('excluded')
+    await correct({ total: clp(6_000n) })
     await reply('included')
     expect(await answer()).toBe('included')
     const { rows } = await db.admin.query(
