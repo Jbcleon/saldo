@@ -6,6 +6,7 @@ import {
   type GoalProgress,
   type Horizon,
   type LoanSummary,
+  type OccurrenceView,
   ok,
   type PlanningBasis,
   type ResolveOccurrenceRequest,
@@ -28,7 +29,7 @@ import {
   type SettleLoanInstallmentRequest,
   SettleLoanInstallmentRequestSchema,
 } from '@/contracts'
-import { goalProgress, loanSummary } from '@/domain/planning'
+import { goalProgress, loanSummary, occurrenceViews } from '@/domain/planning'
 import { availabilityFrom } from './availability'
 import { type Clock, rejectFuture } from './dates'
 import type { PlanningStore } from './ports'
@@ -46,6 +47,8 @@ const send = async <T, R>(schema: Parser<T>, command: T, save: (request: T) => P
 export type Planning = {
   basis: PlanningBasis
   availability: Availability
+  /** Hasta el mismo día que `availability`, más todo lo que falta resolver. */
+  occurrences: OccurrenceView[]
   loans: LoanSummary[]
   goals: GoalProgress[]
 }
@@ -64,13 +67,15 @@ export async function readPlanning(horizon: Horizon | null, { planning }: Store<
   const read = await planning.basis()
   if (!read.ok) return read
   const basis = read.value
+  const { today } = basis.overview
   const availability = availabilityFrom(basis, horizon ?? basis.horizon)
   if (!availability.ok) return availability
-  const loans = all(basis.loans.map((loan) => loanSummary(loan, basis.overview.today)))
+  const loans = all(basis.loans.map((loan) => loanSummary(loan, today, basis.movements)))
   if (!loans.ok) return loans
   const goals = all(basis.goals.map((goal) => goalProgress(goal, basis.overview)))
   if (!goals.ok) return goals
-  return ok({ basis, availability: availability.value, loans: loans.value, goals: goals.value })
+  const occurrences = occurrenceViews(basis.recurrences, basis.movements, today, availability.value.until)
+  return ok({ basis, availability: availability.value, occurrences, loans: loans.value, goals: goals.value })
 }
 
 export const setPlanningHorizon = (
@@ -92,7 +97,7 @@ export const endRecurrence = (
 ): Promise<Result<SavedRecurrence>> =>
   send(EndRecurrenceRequestSchema, command, (request) => planning.endRecurrence(request))
 
-/** Vincula una ocurrencia con su movimiento ya registrado, la omite o la deja otra vez pendiente. */
+/** Vincula una ocurrencia con su movimiento ya registrado, confirma su fecha e importe, la omite o la deja otra vez pendiente. */
 export const resolveOccurrence = (
   command: ResolveOccurrenceRequest,
   { planning }: Store<'resolveOccurrence'>,
