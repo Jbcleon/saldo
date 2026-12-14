@@ -23,7 +23,7 @@ Las interfaces están en `src/application/ingestion/adapters.ts` y los esquemas 
    - `parse`: entrega hechos normalizados. Usa `rows.ts` y `values.ts`. Lo que no se entiende se informa con un aviso; nunca se completa ni se omite en silencio.
    - `version`: súbela cuando el mismo documento pase a leerse de otra manera.
 3. Exporta la `Institution` y agrégala a la lista de `institutions/index.ts`.
-4. Si el archivo viene en un formato nuevo, agrega su lector en `readers/`.
+4. Si el archivo viene en un formato nuevo, agrega su lector en `readers/`. Si lo interpreta una biblioteca, va en `readers/isolated`: corre en un hilo aparte, con límite de tiempo y de memoria.
 
 No se tocan el dominio, los casos de uso, la base ni la interfaz. Si hace falta, el contrato está incompleto: propón el cambio antes de agregar un caso especial.
 

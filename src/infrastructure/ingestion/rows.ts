@@ -103,8 +103,11 @@ export function valuesAfter(rows: readonly Row[], label: RegExp): Cell[] {
   )
 }
 
-/** Los últimos cuatro dígitos de una cuenta o de una tarjeta. El número completo no sale de aquí. */
-export const lastDigits = (text: string) => text.replace(/\D/g, '').slice(-4).padStart(4, '*') || null
+/** Los últimos cuatro dígitos de una cuenta o de una tarjeta, o `null` si no trae. El número completo no sale de aquí. */
+export function lastDigits(text: string): string | null {
+  const digits = text.replace(/\D/g, '')
+  return digits === '' ? null : digits.slice(-4).padStart(4, '*')
+}
 
 type MovementInput = Pick<SourceMovement, 'occurredOn' | 'nature' | 'locator'> & {
   readonly unit: UnitCode

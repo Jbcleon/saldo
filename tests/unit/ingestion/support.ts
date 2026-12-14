@@ -62,7 +62,12 @@ export class MemoryStore {
   readonly entries: Entry[] = []
   readonly reversed: Entry[] = []
   readonly records: Stored[] = []
-  readonly batches: (ImportBasis['batches'][number] & { identity: string; added: number })[] = []
+  readonly batches: (ImportBasis['batches'][number] & {
+    identity: string
+    sections: string[]
+    added: number
+    known: number
+  })[] = []
   readonly connections: (ImportBasis['connections'][number] & { cursor: string | null; syncId: string | null })[] = []
   readonly links: LinkSourceAccountRequest[] = []
   readonly rules: CategoryRule[] = []
@@ -136,7 +141,7 @@ export class MemoryStore {
       .map((record) => this.view(record))
       .flatMap((record) =>
         record.entryId === entryId && record.accountId !== null
-          ? [{ batchId: record.batchId, accountId: record.accountId }]
+          ? [{ batchId: record.batchId, sourceId: record.sourceId, accountId: record.accountId }]
           : [],
       )
   }
@@ -148,14 +153,19 @@ export class MemoryStore {
       const { connection: ref, document, sourceId, institutionId, adapterVersion } = request
       const connection = this.connection(ref)
       const identity = JSON.stringify([connection.id, document.key, sourceId, adapterVersion])
-      const replayed = this.batches.find((batch) => batch.identity === identity)
-      if (replayed !== undefined) {
-        const { id: batchId, added } = replayed
-        return ok({ outcome: 'replayed', connectionId: connection.id, batchId, added, known: 0 })
+      const before = this.batches.filter((batch) => batch.identity === identity)
+      const received = new Set(before.flatMap(({ sections }) => sections))
+      const sectionOf = ({ ref, unit }: { ref: string | null; unit: string }) => JSON.stringify([ref, unit])
+      const fresh = request.sections.filter(({ account }) => !received.has(sectionOf(account)))
+      const [first] = before
+      if (first !== undefined && fresh.length === 0) {
+        const { id: batchId, added, known } = first
+        return ok({ outcome: 'replayed', connectionId: connection.id, batchId, added, known })
       }
       const batchId = randomUUID()
-      let [added, known] = [0, 0]
-      for (const { account, accountId, records } of request.sections) {
+      const skipped = request.sections.filter((section) => !fresh.includes(section))
+      let [added, known] = [0, skipped.reduce((sum, { records }) => sum + records.length, 0)]
+      for (const { account, accountId, records } of fresh) {
         const linked = this.links.find(
           (link) => link.institutionId === institutionId && link.ref === account.ref && link.unit === account.unit,
         )
@@ -187,7 +197,8 @@ export class MemoryStore {
       }
       this.batches.push({
         ...{ id: batchId, connectionId: connection.id, institutionId, sourceId, name: document.name },
-        ...{ receivedAt: now().toISOString(), notices: request.notices, identity, added },
+        ...{ receivedAt: now().toISOString(), notices: request.notices, identity, added, known },
+        sections: fresh.map(({ account }) => sectionOf(account)),
         records: { pending: 0, confirmed: 0, linked: 0, dismissed: 0 },
       })
       return ok({ outcome: 'created', connectionId: connection.id, batchId, added, known })
@@ -276,7 +287,7 @@ export class MemoryStore {
         ImportBasisSchema.parse({
           ...{ today: TODAY, accounts: this.accounts, links: this.links, rules: this.rules },
           connections: this.connections.map(({ cursor: _c, syncId: _s, ...connection }) => connection),
-          batches: this.batches.map(({ identity: _i, added: _a, ...batch }) => batch),
+          batches: this.batches.map(({ identity: _i, added: _a, known: _k, sections: _s, ...batch }) => batch),
           ...{ pending, pendingCount: pending.length },
           entries: this.entries.map(({ idempotency: _i, request: _r, ...entry }) => ({
             ...entry,

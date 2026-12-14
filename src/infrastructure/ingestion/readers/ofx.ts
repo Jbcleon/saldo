@@ -1,7 +1,8 @@
 import type { DocumentReader, OfxElement } from '@/application/ingestion/adapters'
 import { ok } from '@/contracts'
-import { LIMITS, unreadable } from './limits'
+import { LIMITS } from './limits'
 import { decodeText } from './text'
+import { unreadable } from './unreadable'
 
 const MAX_DEPTH = 24
 const MAX_ELEMENTS = 100_000
@@ -50,7 +51,8 @@ function parseOfx(text: string): OfxElement | null {
 export const ofxReader: DocumentReader = {
   format: 'ofx',
   matches: (bytes) => {
-    const start = decodeText(bytes.subarray(0, 4_096))?.trimStart() ?? ''
+    // Se decodifica entero: cortar antes podría partir un carácter.
+    const start = decodeText(bytes)?.trimStart().slice(0, 4_096) ?? ''
     return /^OFXHEADER\s*:/i.test(start) || /^(<\?xml[^>]*\?>\s*)?(<\?OFX[^>]*\?>\s*)?<OFX>/i.test(start)
   },
   read: async (bytes) => {

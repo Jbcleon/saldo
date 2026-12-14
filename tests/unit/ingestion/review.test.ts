@@ -115,6 +115,20 @@ describe('confirmar un movimiento importado', () => {
     expect(store.entries).toHaveLength(0)
   })
 
+  it('tampoco cuenta dos veces lo anterior a la apertura de la otra cuenta', async () => {
+    const { confirm, ids, store } = await setup()
+    const savings = store.accounts.find(({ accountId }) => accountId === idOf('savings'))
+    Object.assign(savings ?? {}, { openedOn: '2026-01-12' })
+    const operation = {
+      ...{ type: 'own_transfer', fromAccountId: idOf('bank'), toAccountId: idOf('savings') },
+      ...{ amountOut: clp(10_000), amountIn: clp(10_000), fee: null },
+    }
+    expect(await confirm(ids.purchase, operation)).toEqual(fail('invalid_input', 'before_opening'))
+    expect(store.entries).toHaveLength(0)
+    const after = { occurredOn: '2026-01-12', postedOn: '2026-01-12' }
+    expect((await confirm(ids.purchase, { ...operation, ...after })).ok).toBe(true)
+  })
+
   it('uno vinculado o descartado no se registra', async () => {
     const { confirm, ids, store, ports } = await setup()
     const entryId = store.existing('bank', clp(-10_000), '2026-01-06', 'Comercio')

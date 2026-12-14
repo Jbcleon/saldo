@@ -69,6 +69,16 @@ describe('conciliar con lo registrado', () => {
     ])
   })
 
+  it('dos avisos de la misma fuente son dos hechos: parecerse no basta para una coincidencia fuerte', async () => {
+    const { store, propose, ids } = await setup([
+      { document: 'ayer' },
+      { document: 'hoy', occurredOn: '2026-01-11', postedOn: '2026-01-11' },
+    ])
+    const entryId = store.existing('bank', clp(-10_000), '2026-01-10', 'Comercio Ficticio')
+    expectOk(await store.imports.resolve({ action: 'link', recordId: ids[0] ?? '', entryId }))
+    expect((await propose())[0]?.matches).toMatchObject([{ entryId, strength: 'possible' }])
+  })
+
   it('con dos candidatos parejos ninguno es fuerte', async () => {
     const { store, propose } = await setup([{}])
     store.existing('bank', clp(-10_000), '2026-01-10', 'Comercio Ficticio')
@@ -148,6 +158,17 @@ describe('qué sería si es nuevo', () => {
     expect(out).toMatchObject({ operation: 'own_transfer', counterparts: [ids[1]] })
     expect(into).toMatchObject({ operation: 'own_transfer', counterparts: [ids[0]] })
     expect(payment?.counterparts).toEqual([])
+  })
+
+  it('avisa si el hecho es anterior a la apertura de la otra cuenta, y no si puede ser otra', async () => {
+    const late = accountOf('savings', { openedOn: '2026-01-12' })
+    const other = { direction: 'in', nature: 'deposit' } as const
+    const drafts: Draft[] = [{ nature: 'transfer' }, { account: 'savings', ...other }]
+    const { propose } = await setup(drafts, new MemoryStore([accountOf('bank'), late]))
+    expect((await propose()).map(({ blockers }) => blockers)).toEqual([['before_opening'], ['before_opening']])
+    const open = new MemoryStore([accountOf('bank'), late, accountOf('card')])
+    const { propose: again } = await setup([...drafts, { account: 'card', ...other }], open)
+    expect((await again())[0]).toMatchObject({ blockers: [], counterparts: [expect.any(String), expect.any(String)] })
   })
 
   it('una compra y un abono del mismo importe no son una transferencia', async () => {

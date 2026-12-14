@@ -76,8 +76,26 @@ describe('recibir un documento', () => {
     // Un movimiento y el estado de cuenta de la tarjeta en pesos.
     expect(expectOk(await load(bytes, [idOf('card'), null]))).toMatchObject({ added: 2 })
     expect(new Set(store.records.map(({ accountId }) => accountId))).toEqual(new Set([idOf('card')]))
+    // La que se dejó fuera se puede importar después; la otra no se repite, ni siquiera con otra cuenta.
+    expect(expectOk(await load(bytes, [idOf('bank'), idOf('dollarCard')]))).toMatchObject({
+      ...{ outcome: 'created', added: 2, known: 2 },
+    })
+    expect(store.records.map(({ accountId }) => accountId)).toEqual(
+      ['card', 'card', 'dollarCard', 'dollarCard'].map((key) => idOf(key as 'card')),
+    )
+    expect(expectOk(await load(bytes, [idOf('card'), idOf('dollarCard')]))).toMatchObject({ outcome: 'replayed' })
     expect((await load(bytes, [idOf('card')])).ok).toBe(false)
     expect((await load(bytes, [null, null])).ok).toBe(false)
+  })
+
+  it('los mismos movimientos en dos cuentas son hechos distintos', async () => {
+    const { load, store } = setup(
+      new MemoryStore([accountOf('bank'), accountOf('savings', { productKind: 'checking' })]),
+    )
+    expectOk(await load(csv(accountRows(first))))
+    const other = { ...first, account: '0055667788' }
+    expect(expectOk(await load(csv(accountRows(other)), [idOf('savings')]))).toMatchObject({ added: 3, known: 0 })
+    expect(new Set(store.records.map(({ key }) => key)).size).toBe(6)
   })
 
   it('no guarda el archivo ni un número completo', async () => {

@@ -7,16 +7,22 @@ export const foldText = (text: string) =>
     .replace(/\s+/g, ' ')
     .trim()
 
-/** Deja solo los últimos cuatro dígitos de algo que parece un número de tarjeta o de cuenta. */
+/** Un número de tarjeta o de cuenta, aunque venga separado, o un RUT. En Chile una cuenta puede tener ocho dígitos. */
+const IDENTIFIER = /\d{1,2}(?:\.\d{3}){2}-[\dk]|\d(?:[ -]?\d){10,}|\d{8,}/gi
+
+/** Deja solo los últimos cuatro dígitos de algo que parece identificar a una persona, una tarjeta o una cuenta. */
 export const maskNumbers = (text: string) =>
-  text.replace(/\d(?:[ -]?\d){10,18}/g, (match) => `****${match.replace(/\D/g, '').slice(-4)}`)
+  text.replace(IDENTIFIER, (match) => `****${match.replace(/\D/g, '').slice(-4)}`)
+
+/** Los primeros `length` caracteres. Nunca deja medio emoji al final: PostgreSQL rechazaría el documento completo. */
+export const clip = (text: string, length: number) => text.slice(0, length).replace(/\p{Cs}$/u, '')
 
 /** Letras, números y signos visibles. Un carácter de control o de dirección podría alterar cómo se muestra el resto. */
 const UNSAFE = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}]/gu
 
 /** Una descripción de la fuente, lista para guardarse: sin caracteres invisibles ni números completos. Puede quedar vacía. */
 export const toLabel = (text: string) =>
-  maskNumbers(text.replace(UNSAFE, ' ').replace(/\s+/g, ' ')).trim().slice(0, 120).trim()
+  clip(maskNumbers(text.replace(UNSAFE, ' ').replace(/\s+/g, ' ')).trim(), 120).trim()
 
 /** Palabras que sirven para reconocer un comercio o una persona. Las cortas y los números sueltos no dicen nada. */
 const words = (text: string) => new Set(foldText(text).match(/[a-z]{3,}/g) ?? [])

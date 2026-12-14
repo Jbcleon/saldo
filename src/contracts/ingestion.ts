@@ -183,8 +183,11 @@ const origin = { institutionId: InstitutionIdSchema, sourceId: SourceIdSchema }
 /**
  * Recibe un documento o un mensaje completo en una sola transacción: entra entero o no entra. RPC `receive_import`.
  *
- * - La identidad es conexión + `document.key` + `sourceId` + `adapterVersion`. Repetirla devuelve `replayed` sin escribir,
- *   aunque `sections` difiera; un adaptador corregido sube su versión y puede volver a leer el mismo archivo.
+ * - La identidad es conexión + `document.key` + `sourceId` + `adapterVersion`. Un adaptador corregido sube su versión y puede
+ *   volver a leer el mismo archivo.
+ * - Del mismo documento solo entran las secciones que no se habían recibido en un lote anterior, reconocidas por `account.ref` y `account.unit`:
+ *   así se importa después una que se dejó fuera. Otra vez la misma sección se omite entera, aunque venga con otra cuenta, que
+ *   se corrige con `assign`. Si algo entra es un lote nuevo; si no, devuelve `replayed` sin escribir, tampoco el vínculo.
  * - Un registro cuya `key` ya existe en la conexión no se agrega ni se modifica, aunque esté descartado. Cuenta en `known`.
  * - `accountId: null` solo si se desconoce la cuenta: la base usa el vínculo guardado para esa institución, `ref` y unidad, y
  *   si no hay, el registro queda sin cuenta. Con `accountId` y `ref`, además guarda o reemplaza ese vínculo.
@@ -232,9 +235,12 @@ export const ReceivedImportSchema = z.strictObject({
   outcome: z.enum(['created', 'replayed']),
   connectionId: z.uuid(),
   batchId: z.uuid(),
-  /** Registros nuevos. En un `replayed`, los de la primera vez. */
+  /** Registros nuevos. En un `replayed`, los del primer lote de ese documento. */
   added: z.number().int().min(0),
-  /** Registros que ya existían. */
+  /**
+   * Registros que ya existían. Si no es cero hay que mostrarlo: dos compras idénticas el mismo día, cada una en un documento
+   * distinto, no se distinguen de un período repetido.
+   */
   known: z.number().int().min(0),
 })
 export type ReceivedImport = z.infer<typeof ReceivedImportSchema>
@@ -478,7 +484,7 @@ export const ReconcilableEntrySchema = z.strictObject({
   /** Cuotas de la compra, si tiene un plan vigente. */
   installments: z.number().int().min(2).max(60).nullable(),
   /** Documentos que ya lo respaldan, y en qué cuenta: los registros confirmados o vinculados. */
-  evidence: z.array(z.strictObject({ batchId: z.uuid(), accountId: AccountIdSchema })),
+  evidence: z.array(z.strictObject({ batchId: z.uuid(), sourceId: SourceIdSchema, accountId: AccountIdSchema })),
 })
 export type ReconcilableEntry = z.infer<typeof ReconcilableEntrySchema>
 
@@ -546,7 +552,7 @@ export const ImportProposalSchema = z.strictObject({
     z.enum([
       'account_missing',
       'account_closed',
-      /** Anterior a la apertura de la cuenta: el saldo inicial ya lo incluye y registrarlo lo contaría dos veces. */
+      /** Anterior a la apertura de su cuenta, o de la otra si es un traspaso o un pago: el saldo inicial ya lo incluye y registrarlo lo contaría dos veces. */
       'before_opening',
       /** Es una cuota y no se sabe el total de la compra. */
       'installment_total_missing',

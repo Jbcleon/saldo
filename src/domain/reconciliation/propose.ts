@@ -57,6 +57,10 @@ function matchOf({ record, movement }: Movement, entry: ReconcilableEntry): Matc
   }
   const describes = similar(movement.description, entry.description)
   const { entryId } = entry
+  // Una misma fuente no informa dos veces lo mismo: lo repetido ya se reconoció por su clave. Parecerse no alcanza.
+  const reported = entry.evidence.some(
+    (known) => known.sourceId === record.sourceId && known.accountId === record.accountId,
+  )
   if (movement.installment?.part === 'one') {
     if (!paysInstallment(movement, minorOf(leg.amount), entry) || entry.occurredOn > movement.postedOn) return null
     const signals: Match['signals'] = describes ? ['installments', 'description'] : ['installments']
@@ -67,7 +71,7 @@ function matchOf({ record, movement }: Movement, entry: ReconcilableEntry): Matc
   const signals: Match['signals'] = []
   if (distance <= NEAR_DAYS) signals.push('date')
   if (describes) signals.push('description')
-  return { entryId, strength: signals.length === 2 ? 'strong' : 'possible', signals }
+  return { entryId, strength: signals.length === 2 && !reported ? 'strong' : 'possible', signals }
 }
 
 /** Lo que distingue a dos registros iguales es solo su clave: si uno coincide con un asiento, el otro también. */
@@ -214,11 +218,18 @@ const nothing = (recordId: string, blockers: Blocker[]): ImportProposal => ({
   blockers,
 })
 
-/** Lo que impide registrar cualquier cosa en la cuenta de un registro. */
-function accountBlockers(account: Account | undefined, postedOn: CalendarDate): Blocker[] {
-  if (account === undefined) return ['account_missing']
-  if (account.status === 'closed') return ['account_closed']
-  return postedOn < account.openedOn ? ['before_opening'] : []
+function blockerOf(account: Account | undefined, postedOn: CalendarDate): Blocker | null {
+  if (account === undefined) return 'account_missing'
+  if (account.status === 'closed') return 'account_closed'
+  return postedOn < account.openedOn ? 'before_opening' : null
+}
+
+/** Lo que impide registrar el movimiento en su cuenta, o en todas las que podrían ser la otra: con una libre se puede elegir. */
+function accountBlockers(account: Account | undefined, others: (Account | undefined)[], postedOn: CalendarDate) {
+  const own = blockerOf(account, postedOn)
+  if (own !== null) return [own]
+  const found = others.map((other) => blockerOf(other, postedOn))
+  return found.every((blocker) => blocker !== null) ? found.slice(0, 1) : []
 }
 
 /**
@@ -239,9 +250,10 @@ export function proposeAll(basis: ImportBasis, planning: Obligations): ImportPro
       return nothing(record.id, account === undefined || content.type !== 'statement' ? ['account_missing'] : [])
     }
     const { movement } = item
-    const blockers = accountBlockers(account, movement.postedOn)
-    if (account === undefined) return { ...nothing(record.id, blockers), category: categoryOf(item, basis.rules) }
     const counterparts = counterpartsOf(item, movements)
+    const others = counterparts.map((id) => accounts.get(byId.get(id)?.record.accountId as AccountId))
+    const blockers = accountBlockers(account, others, movement.postedOn)
+    if (account === undefined) return { ...nothing(record.id, blockers), category: categoryOf(item, basis.rules) }
     const blocked = unsupported(movement, account)
     const operation = blocked ? null : operationOf(movement, account, counterparts.length > 0)
     if (blocked) blockers.push('operation_unsupported')

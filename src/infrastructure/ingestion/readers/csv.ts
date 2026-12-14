@@ -1,7 +1,8 @@
 import type { Cell, DocumentReader } from '@/application/ingestion/adapters'
 import { ok } from '@/contracts'
-import { LIMITS, textCell, unreadable } from './limits'
+import { LIMITS, textCell } from './limits'
 import { decodeText } from './text'
+import { unreadable } from './unreadable'
 
 /** El que aparece en más líneas del comienzo. En un empate gana el punto y coma: la coma también separa decimales. */
 function delimiterOf(text: string): string | null {

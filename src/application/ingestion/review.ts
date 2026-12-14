@@ -1,4 +1,5 @@
 import {
+  type AccountId,
   type EntryId,
   fail,
   type IdempotencyKey,
@@ -76,7 +77,7 @@ const keyOf = ({ record, connection, attempt }: ImportRecordDetail): Idempotency
   reference: recordReference(record.id, attempt),
 })
 
-const accountsOf = (operation: ReviewedOperation) =>
+const accountsOf = (operation: ReviewedOperation): AccountId[] =>
   'fromAccountId' in operation ? [operation.fromAccountId, operation.toAccountId] : [operation.accountId]
 
 /**
@@ -93,9 +94,11 @@ function checkConfirmable(
   if (record.accountId === null || !accountsOf(operation).includes(record.accountId)) {
     return fail('invalid_input', 'account')
   }
-  const account = basis.accounts.find(({ accountId }) => accountId === record.accountId)
-  // El saldo inicial ya incluye lo anterior: registrarlo desde un documento lo contaría dos veces.
-  return account !== undefined && operation.postedOn < account.openedOn ? fail('invalid_input', 'before_opening') : null
+  const touched = new Set(accountsOf(operation))
+  // El saldo inicial ya incluye lo anterior: registrarlo desde un documento lo contaría dos veces, en cualquiera de sus cuentas.
+  return basis.accounts.some(({ accountId, openedOn }) => touched.has(accountId) && operation.postedOn < openedOn)
+    ? fail('invalid_input', 'before_opening')
+    : null
 }
 
 type Registered = MovementOutcome & Pick<ConfirmedRecord, 'installments' | 'obligation'>

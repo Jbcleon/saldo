@@ -1,5 +1,5 @@
 import type { AccountId, ReceiveImportRequest, SourceMovement, SourceSection } from '@/contracts'
-import { foldText } from './text'
+import { clip, foldText } from './text'
 
 export type AssignedSection = { readonly section: SourceSection; readonly accountId: AccountId | null }
 type Sections = ReceiveImportRequest['sections']
@@ -14,7 +14,7 @@ const contentKey = ({ occurredOn, direction, amount, installment, description }:
     direction,
     `${amount.unit}${amount.minor}`,
     installment?.part === 'one' ? `${installment.number}/${installment.count}` : '',
-    foldText(description).slice(0, 80),
+    clip(foldText(description), 80),
   ].join('|')
 
 /**

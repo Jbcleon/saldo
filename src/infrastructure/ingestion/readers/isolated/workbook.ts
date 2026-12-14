@@ -1,12 +1,7 @@
 import { read, SSF, type WorkBook, type WorkSheet } from '@e965/xlsx'
-import type { Cell, DocumentReader, Sheet } from '@/application/ingestion/adapters'
-import { type DocumentFormat, ok, type Result } from '@/contracts'
-import { LIMITS, textCell, unreadable } from './limits'
-import { startsWith } from './text'
-import { inspectZip } from './zip'
-
-const CFB = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]
-const ZIP = [0x50, 0x4b, 0x03, 0x04]
+import type { Cell, Sheet } from '@/application/ingestion/adapters'
+import { LIMITS, type Reason, textCell } from '../limits.ts'
+import { extract, pack } from './zip.ts'
 
 type RawCell = { t: string; v?: unknown; z?: string | number }
 
@@ -37,7 +32,7 @@ function sheetOf(name: string, sheet: WorkSheet | undefined, date1904: boolean):
   return { name: name.slice(0, 40), rows }
 }
 
-function readWorkbook(bytes: Uint8Array, format: DocumentFormat): Result<{ kind: 'table'; sheets: Sheet[] }> {
+export function readWorkbook(bytes: Uint8Array): { kind: 'table'; sheets: Sheet[] } | Reason {
   let book: WorkBook
   try {
     book = read(bytes, {
@@ -46,31 +41,32 @@ function readWorkbook(bytes: Uint8Array, format: DocumentFormat): Result<{ kind:
       ...{ cellFormula: false, cellHTML: false, cellText: false, cellStyles: false, bookVBA: false, bookDeps: false },
     })
   } catch (error) {
-    return unreadable(format, /password|encrypt/i.test(String(error)) ? 'protected' : 'damaged')
+    return /password|encrypt/i.test(String(error)) ? 'protected' : 'damaged'
   }
-  if (book.SheetNames.length > LIMITS.sheets) return unreadable(format, 'limits')
+  if (book.SheetNames.length > LIMITS.sheets) return 'limits'
   const date1904 = book.Workbook?.WBProps?.date1904 === true
   const sheets: Sheet[] = []
+  let cells = 0
   for (const name of book.SheetNames) {
     const sheet = sheetOf(name, book.Sheets[name], date1904)
-    if (sheet === null) return unreadable(format, 'limits')
+    if (sheet === null) return 'limits'
+    cells += sheet.rows.reduce((sum, row) => sum + row.length, 0)
+    if (cells > LIMITS.cells) return 'limits'
     sheets.push(sheet)
   }
-  return ok({ kind: 'table', sheets })
+  return { kind: 'table', sheets }
 }
 
-export const xlsReader: DocumentReader = {
-  format: 'xls',
-  matches: (bytes) => startsWith(bytes, CFB),
-  read: async (bytes) => readWorkbook(bytes, 'xls'),
-}
+const TYPES = '[Content_Types].xml'
+const PART = /^(_rels|xl)\/.+\.(xml|rels)$/i
 
-export const xlsxReader: DocumentReader = {
-  format: 'xlsx',
-  matches: (bytes) => startsWith(bytes, ZIP),
-  read: async (bytes) => {
-    const names = inspectZip(bytes, LIMITS.inflated)
-    if (names === null) return unreadable('xlsx', 'limits')
-    return names.includes('xl/workbook.xml') ? readWorkbook(bytes, 'xlsx') : unreadable('xlsx', 'damaged')
-  },
+/**
+ * Un XLSX es un ZIP, y la biblioteca lo interpreta a su manera: acepta índices contradictorios, otros formatos y archivos
+ * dentro de archivos. Por eso nunca recibe el original, sino uno armado aquí solo con las partes de un libro de Excel.
+ */
+export function readXlsx(bytes: Uint8Array) {
+  const entries = extract(bytes, (name) => name === TYPES || PART.test(name), LIMITS.inflated)
+  if (entries === null) return 'limits'
+  const names = new Set(entries.map(({ name }) => name))
+  return names.has(TYPES) && names.has('xl/workbook.xml') ? readWorkbook(pack(entries)) : 'damaged'
 }
