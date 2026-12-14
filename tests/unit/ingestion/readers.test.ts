@@ -1,12 +1,18 @@
-import { deflateRawSync } from 'node:zlib'
-import { describe, expect, it } from 'vitest'
+import { once } from 'node:events'
+import { Worker } from 'node:worker_threads'
+import { deflateRawSync, deflateSync } from 'node:zlib'
+import { describe, expect, it, vi } from 'vitest'
 import type { DocumentContent, OfxElement } from '@/application/ingestion/adapters'
 import { READERS } from '@/infrastructure/ingestion/readers'
 import { readIsolated } from '@/infrastructure/ingestion/readers/isolated'
+import { readPdf } from '@/infrastructure/ingestion/readers/isolated/pdf'
 import { extract, pack } from '@/infrastructure/ingestion/readers/isolated/zip'
 import { LIMITS } from '@/infrastructure/ingestion/readers/limits'
 import { csv, pdf, workbook } from '../../../scripts/ingestion/documents'
 import { expectOk } from '../domain/support'
+
+// Cada documento se lee en un hilo nuevo, que tarda en partir si el equipo está ocupado.
+vi.setConfig({ testTimeout: 30_000 })
 
 const encode = (text: string) => new TextEncoder().encode(text)
 const read = async (bytes: Uint8Array) => {
@@ -258,23 +264,56 @@ describe('un archivo que pide demasiado trabajo', () => {
     const body = objects.map((object, index) => `${index + 1} 0 obj\n${object}\nendobj\n`).join('')
     return encode(`%PDF-1.5\n${body}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\n%%EOF`)
   }
+  /** Un PDF de una página con ese contenido, comprimido. */
+  const page = (content: string) => {
+    const packed = deflateSync(content)
+    const objects = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Count 1 /Kids [4 0 R] >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 840] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>',
+      `<< /Filter /FlateDecode /Length ${packed.length} >>\nstream\n`,
+    ].map((object, index) => `${index + 1} 0 obj\n${object}${index === 4 ? '' : '\nendobj\n'}`)
+    return join([
+      ...[encode(`%PDF-1.5\n${objects.join('')}`), packed],
+      encode('\nendstream\nendobj\ntrailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF'),
+    ])
+  }
   const budget = { milliseconds: 15_000, heapMb: 256, externalBytes: 256 * 1024 * 1024, checkEvery: 20 }
 
-  it('se corta al pasar el máximo de textos, sin detener el resto de la aplicación', { timeout: 30_000 }, async () => {
+  it('se corta sin detener el resto de la aplicación', async () => {
     let ticks = 0
     const timer = setInterval(() => ticks++, 10)
-    const { result } = await read(nested())
+    const result = await readIsolated('pdf', nested(), { ...budget, milliseconds: 1_000 })
     clearInterval(timer)
     expect(result).toMatchObject({ error: { detail: 'pdf:limits' } })
     expect(ticks).toBeGreaterThan(5)
   })
 
-  it('también por tiempo y por memoria', { timeout: 30_000 }, async () => {
+  it('cada tope corta por sí solo: cantidad de textos, tiempo y memoria', async () => {
+    const text = 'BT /F1 8 Tf 1 0 0 1 50 700 Tm (a) Tj ET\n'
+    expect(await readPdf(page(text))).toMatchObject({ kind: 'text' })
+    expect(await readPdf(page(text.repeat(LIMITS.fragments + 1)))).toBe('limits')
+    const slow = page('q Q '.repeat(200_000))
+    expect(await readIsolated('pdf', slow, budget)).toMatchObject({ error: { detail: 'pdf:no_text' } })
     for (const tight of [{ milliseconds: 1 }, { heapMb: 8 }, { externalBytes: 1, checkEvery: 1 }]) {
-      expect(await readIsolated('pdf', nested(), { ...budget, ...tight })).toMatchObject({
+      expect(await readIsolated('pdf', slow, { ...budget, ...tight })).toMatchObject({
         error: { code: 'document_unreadable', detail: 'pdf:limits' },
       })
     }
+  })
+
+  it('lo que la biblioteca no entiende no llega a la consola', async () => {
+    // Con un aviso por operador, la memoria se agotaría dentro de la consola y se cerraría el proceso, no solo el hilo.
+    const url = new URL('../../../src/infrastructure/ingestion/readers/isolated/worker.ts', import.meta.url)
+    const workerData = { format: 'pdf', bytes: page('zzz '.repeat(1_000)) }
+    const worker = new Worker(url, { workerData, execArgv: [], stdout: true, stderr: true })
+    const written: string[] = []
+    for (const stream of [worker.stdout, worker.stderr]) stream.on('data', (chunk) => written.push(String(chunk)))
+    const answer = once(worker, 'message')
+    await once(worker, 'exit')
+    expect(await answer).toEqual(['no_text'])
+    expect(written.join('')).not.toContain('zzz')
   })
 })
 

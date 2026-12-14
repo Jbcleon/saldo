@@ -14,7 +14,7 @@ import {
   UNIT_CODES,
   type UnitCode,
 } from '@/contracts'
-import { foldText } from '@/domain/ingestion/text'
+import { clip, foldText } from '@/domain/ingestion/text'
 import { lastDigits, movementOf, unreadableRow } from '../rows'
 import { parseAmount, toMoney } from '../values'
 
@@ -69,7 +69,7 @@ function sectionOf(statement: OfxElement, position: number, notices: ImportNotic
         : movementOf({
             ...{ unit, minor, postedOn, locator },
             occurredOn: earliest(occurredOn, postedOn),
-            externalId: dataOf(transaction, 'FITID').slice(0, 120) || null,
+            externalId: clip(dataOf(transaction, 'FITID'), 120) || null,
             description: dataOf(transaction, 'NAME') || dataOf(transaction, 'MEMO') || type,
             nature: NATURES[type] ?? 'other',
           })
