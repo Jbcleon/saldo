@@ -1,6 +1,7 @@
 // Base de desarrollo en Docker, solo en este equipo y con datos sintéticos. Se puede repetir: aplica lo que falte.
 // `--reset` borra su contenido y la crea de nuevo. Con `SALDO_DATABASE_URL` en otro puerto usa un contenedor aparte, para
-// que dos worktrees no compartan la base.
+// que dos worktrees no compartan la base. Con `--escenario` prepara una base propia con seis meses de movimientos
+// inventados; nunca los mezcla con los de `saldo_local`.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -14,12 +15,20 @@ const IMAGE = 'postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8
 const ADMIN = 'saldo_admin'
 const MIGRATOR = 'saldo_migrator'
 
+const scenario = process.argv.includes('--escenario')
+const SUFFIX = '_escenario'
+const fallback = scenario ? `${LOCAL_DATABASE_URL}${SUFFIX}` : LOCAL_DATABASE_URL
+
 const target = new URL(
-  requireLoopback('SALDO_DATABASE_URL', process.env.SALDO_DATABASE_URL || LOCAL_DATABASE_URL, ['postgresql:']),
+  requireLoopback('SALDO_DATABASE_URL', process.env.SALDO_DATABASE_URL || fallback, ['postgresql:']),
 )
 const database = target.pathname.slice(1)
 // El nombre entra en sentencias SQL y `--reset` borra esa base: nunca una que no sea de este script.
 if (!/^saldo_local(_[a-z0-9]+)?$/.test(database)) throw new Error('La base local debe llamarse saldo_local')
+// El escenario y los datos propios nunca comparten base.
+if (database.endsWith(SUFFIX) !== scenario) {
+  throw new Error(`--escenario usa una base terminada en ${SUFFIX}, y solo él puede usarla`)
+}
 const isDefault = target.port === new URL(LOCAL_DATABASE_URL).port
 const CONTAINER = isDefault ? 'saldo-local' : `saldo-local-${target.port}`
 const reset = process.argv.includes('--reset')
@@ -129,6 +138,33 @@ async function provisionOwner(client) {
   })
 }
 
+/**
+ * El escenario se arma alrededor del día en que se creó, que queda guardado: si se interrumpe, repetirlo lo completa sin
+ * duplicar nada. Terminado, no se vuelve a tocar, para no deshacer lo que se cambió a mano.
+ */
+async function prepareScenario(client) {
+  await client.query('create table if not exists local.scenario (today date primary key, finished_at timestamptz)')
+  await client.query(
+    `insert into local.scenario (today) select (now() at time zone 'America/Santiago')::date
+     where not exists (select from local.scenario)`,
+  )
+  const { rows } = await client.query('select today::text, finished_at from local.scenario')
+  const [{ today, finished_at: finishedAt }] = rows
+  if (finishedAt === null) {
+    await import('./typescript.mjs')
+    const { closeLocalSessions, openLocalSession } = await import('../../src/infrastructure/local/session.ts')
+    const { loadScenario } = await import('./scenario.ts')
+    try {
+      await loadScenario(openLocalSession(target.href), today)
+    } finally {
+      await closeLocalSessions()
+    }
+    await client.query('update local.scenario set finished_at = now()')
+  }
+  console.log(`Escenario al ${today}. Para armarlo de nuevo con la fecha de hoy: pnpm db:local --escenario --reset`)
+  console.log(`Inicia la aplicación con SALDO_DATABASE_URL=${target.href} pnpm dev:local`)
+}
+
 startContainer()
 await prepareDatabase()
 const client = await connect(database)
@@ -136,10 +172,11 @@ try {
   const count = await migrate(client)
   await provisionOwner(client)
   await transaction(client, () => publishQuotes(client, MIGRATOR))
-  const seeded = await transaction(client, () => seedOwner(client, LOCAL_SUBJECT))
+  const seeded = await transaction(client, () => seedOwner(client, LOCAL_SUBJECT, { accounts: !scenario }))
   console.log(`Base local lista en ${target.host}/${database}. Migraciones aplicadas ahora: ${count}`)
   console.log(`Datos sintéticos creados ahora: ${seeded.categories} categorías y ${seeded.accounts} cuentas`)
-  console.log('Inicia la aplicación con pnpm dev:local')
+  if (scenario) await prepareScenario(client)
+  else console.log('Inicia la aplicación con pnpm dev:local')
 } finally {
   await client.end()
 }

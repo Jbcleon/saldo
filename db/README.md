@@ -72,6 +72,14 @@ Las RPC de `public` son `security invoker`. Los comandos llaman a una función d
 SALDO_DATABASE_URL=postgresql://saldo_api@127.0.0.1:55441/saldo_local pnpm db:local
 ```
 
+`pnpm db:local --escenario` prepara otra base, `saldo_local_escenario`, con seis meses de finanzas inventadas alrededor de hoy: sueldo, cuentas, suscripciones, una tarjeta con cuotas, un crédito con capital, interés y seguro, metas con reservas y pagos próximos, vencidos y sin vincular. Nunca comparte base con `saldo_local`. Si se interrumpe, repetirlo lo completa; terminado, no lo vuelve a tocar. Para verlo:
+
+```bash
+SALDO_DATABASE_URL=postgresql://saldo_api@127.0.0.1:55440/saldo_local_escenario pnpm dev:local
+```
+
+`--reset` borra y rehace solo la base elegida. Los movimientos entran por los casos de uso de la aplicación (`scripts/db/scenario.ts`), así que cumplen las mismas reglas que los que registra una persona.
+
 La aplicación se conecta con `src/infrastructure/local/session.ts`: entra como `saldo_api`, sin privilegios, y cada llamada es una transacción con el rol `authenticated` y la identidad sintética.
 
 ## Pruebas
@@ -110,3 +118,13 @@ Ensayada en `tests/integration/db/recovery.test.ts` con pérdida de la base y de
 5. Comprobar con una sesión real que cada persona ve sus cuentas y nadie más.
 
 `exportData` entrega los datos **sin cifrar**. Las huellas detectan daños accidentales y el recálculo, cifras incoherentes; ninguno prueba quién hizo el archivo. Falta el cifrado autenticado, con la clave fuera del respaldo, la programación diaria y el almacenamiento, que son requisitos previos a usar datos reales.
+
+## Pendiente antes de usar datos reales
+
+| Qué falta | Estado |
+|---|---|
+| Sesión real de Auth | Aquí la identidad es sintética. Falta comprobar en un entorno autorizado que la Data API entrega el mismo rol y los mismos datos del JWT, con la matriz de permisos y el aislamiento |
+| Respaldo cifrado | `exportData` y `restoreData` existen y están probados sin cifrado. Falta lo descrito en «Recuperación» |
+| Restauración | Ensayada en local. Falta ensayarla en la nube y medir si cumple el RTO de 4 horas |
+
+Las tres requieren recursos remotos, así que dependen de la autorización del Product Owner.
