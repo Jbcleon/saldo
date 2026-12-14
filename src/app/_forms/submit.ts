@@ -530,6 +530,8 @@ export const setInstallmentPlan: Handler = async (app, form) => {
 
 const NO_PLANNING: FormState = { status: 'error', message: 'La planificación todavía no está disponible.' }
 
+const chosenUnit = (form: FormData): UnitCode => UNIT_CODES.find((code) => code === text(form, 'unit')) ?? 'CLP'
+
 /** `cubre` llega como `recurrence:<id>` o `debt:<id>`. */
 function coversOf(value: string) {
   if (!value) return null
@@ -540,7 +542,7 @@ function coversOf(value: string) {
 export const saveGoal: Handler = async (app, form) => {
   const planning = planningOf(app)
   if (!planning) return NO_PLANNING
-  const unit = UNIT_CODES.find((code) => code === text(form, 'unit')) ?? 'CLP'
+  const unit = chosenUnit(form)
   const archived = text(form, 'archived') === 'true'
   const command = parsed(SaveGoalRequestSchema, {
     idempotency: keyOf(form),
@@ -595,7 +597,7 @@ export const saveRecurrence: Handler = async (app, form) => {
   if (!planning) return NO_PLANNING
   const startsOn = required(form, 'startsOn', 'la fecha')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startsOn)) throw new Invalid('Elige una fecha válida.')
-  const unit = UNIT_CODES.find((code) => code === text(form, 'unit')) ?? 'CLP'
+  const unit = chosenUnit(form)
   const value = text(form, 'amount') ? amount(form, 'amount', unit, 'el importe') : null
   const variable = text(form, 'variable') === 'on'
   if (!variable && !value) throw new Invalid('Escribe el importe, o marca que varía.')
@@ -643,11 +645,22 @@ export const resolveOccurrence: Handler = async (app, form) => {
     resolution:
       state === 'settled'
         ? { state, entryId: required(form, 'entryId', 'el movimiento') }
-        : state === 'skipped'
-          ? { state, note: text(form, 'note') || null }
-          : { state },
+        : state === 'confirmed'
+          ? {
+              state,
+              date: required(form, 'date', 'la fecha'),
+              amount: amount(form, 'amount', chosenUnit(form), 'el importe'),
+            }
+          : state === 'skipped'
+            ? { state, note: text(form, 'note') || null }
+            : { state },
   })
-  const messages = { settled: 'Movimiento vinculado.', skipped: 'Omitida.', pending: 'Quedó pendiente.' }
+  const messages = {
+    confirmed: 'Confirmado. Todavía no se registra como pagado.',
+    settled: 'Movimiento vinculado.',
+    skipped: 'Omitida.',
+    pending: 'Quedó pendiente.',
+  }
   return outcome(await resolveOccurrenceCase(command, { planning }), () => ({
     status: 'done',
     message: messages[command.resolution.state],

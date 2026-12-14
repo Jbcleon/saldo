@@ -24,10 +24,34 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
   const chosen = HORIZONS.find((value) => String(value) === first(params.meses)) ?? null
   const session = getSession()
   const planning = planningOf(session)
-  if (session && planning) return <PlanningView session={session} planning={planning} horizon={chosen} />
-
   const horizon = chosen ?? 3
   const [commitments, trend] = await Promise.all([getCommitments(horizon), getReader(params).trend({ months: 6 })])
+  const evolution = (
+    <Section title="Evolución de los últimos meses">
+      {!trend.ok ? (
+        <Notice title="Evolución no disponible">No pudimos calcularla. Tus registros no cambiaron.</Notice>
+      ) : trend.value.length === 0 ? (
+        <p className="text-ink-soft text-sm">Aparecerá cuando agregues una cuenta.</p>
+      ) : (
+        <Trend months={trend.value} />
+      )}
+    </Section>
+  )
+  const byMonth =
+    commitments?.ok && commitments.value.months.length > 0 ? (
+      <Section title="Por mes">
+        <CommitmentMonths months={commitments.value.months} />
+      </Section>
+    ) : null
+
+  if (session && planning) {
+    return (
+      <PlanningView session={session} planning={planning} horizon={chosen}>
+        {byMonth}
+        {evolution}
+      </PlanningView>
+    )
+  }
 
   if (commitments === null) return <Unavailable title="Planificación" planned={PLANNED} />
 
@@ -47,11 +71,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
               <p className="text-ink-soft text-sm">No hay pagos de tarjeta con fecha en este período.</p>
             )}
           </Section>
-          {commitments.value.months.length > 0 ? (
-            <Section title="Por mes">
-              <CommitmentMonths months={commitments.value.months} />
-            </Section>
-          ) : null}
+          {byMonth}
           {commitments.value.undated.length + commitments.value.unscheduled.length > 0 ? (
             <Section title="Sin fecha conocida">
               <CommitmentGaps undated={commitments.value.undated} unscheduled={commitments.value.unscheduled} />
@@ -62,15 +82,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
         <LoadError />
       )}
 
-      <Section title="Evolución de los últimos meses">
-        {!trend.ok ? (
-          <Notice title="Evolución no disponible">No pudimos calcularla. Tus registros no cambiaron.</Notice>
-        ) : trend.value.length === 0 ? (
-          <p className="text-ink-soft text-sm">Aparecerá cuando agregues una cuenta.</p>
-        ) : (
-          <Trend months={trend.value} />
-        )}
-      </Section>
+      {evolution}
     </>
   )
 }

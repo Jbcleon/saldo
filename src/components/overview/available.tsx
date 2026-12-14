@@ -1,4 +1,4 @@
-import type { Availability, MeasuredMoney, Overview, PlannedPayment } from '@/contracts'
+import type { Availability, MeasuredMoney, Overview } from '@/contracts'
 import { formatDay, formatFullDay } from '../ui/format'
 import { isKnownZero, Measured } from '../ui/money'
 import { QuoteNote } from '../ui/quote-note'
@@ -30,25 +30,57 @@ export function shares(overview: Pick<Overview, 'liquid' | 'free' | 'reserved' |
 export type Planned = {
   availability: Availability
   accountNames: ReadonlyMap<string, string>
+  goalNames: ReadonlyMap<string, string>
 }
 
-function Payments({ payments, names }: { payments: readonly PlannedPayment[]; names: Planned['accountNames'] }) {
+type Line = { key: string; label: string; note?: string; value: MeasuredMoney }
+
+/** Lo que compone una cifra, línea por línea. */
+function Lines({ lines }: { lines: readonly Line[] }) {
+  if (lines.length === 0) return null
   return (
     <ul className="mt-2 divide-y divide-rule">
-      {payments.map((payment) => (
-        <li
-          key={`${payment.kind}-${payment.accountId}-${payment.dueOn}-${payment.description}`}
-          className="flex items-baseline justify-between gap-4 py-2"
-        >
+      {lines.map((line) => (
+        <li key={line.key} className="flex items-baseline justify-between gap-4 py-2">
           <span className="min-w-0 break-words">
-            {payment.description ?? names.get(payment.accountId) ?? 'Cuenta'}
-            <span className="block text-ink-soft">{formatDay(payment.dueOn)}</span>
+            {line.label}
+            {line.note ? <span className="block text-ink-soft">{line.note}</span> : null}
           </span>
-          <Measured value={payment.amount} className="shrink-0 text-right" />
+          <Measured value={line.value} className="shrink-0 text-right" />
         </li>
       ))}
     </ul>
   )
+}
+
+/** Las cifras de la planificación, con las cuentas, reservas, pagos e ingresos que las componen. */
+function linesOf({ availability, accountNames, goalNames }: Planned) {
+  const account = (id: string) => accountNames.get(id) ?? 'Cuenta'
+  return {
+    liquid: availability.liquidAccounts.map(({ accountId, amount }) => ({
+      key: accountId,
+      label: account(accountId),
+      value: amount,
+    })),
+    reserved: availability.liquidReserves.map(({ goalId, accountId, amount }) => ({
+      key: `${goalId}-${accountId}`,
+      label: goalNames.get(goalId) ?? 'Meta',
+      note: account(accountId),
+      value: amount,
+    })),
+    committed: availability.payments.map((payment) => ({
+      key: `${payment.kind}-${payment.accountId}-${payment.dueOn}-${payment.description}`,
+      label: payment.description ?? account(payment.accountId),
+      note: formatDay(payment.dueOn),
+      value: payment.amount,
+    })),
+    incomes: availability.incomes.map((income) => ({
+      key: `${income.accountId}-${income.date}-${income.description}`,
+      label: income.description,
+      note: formatDay(income.date),
+      value: income.amount,
+    })),
+  }
 }
 
 export function Available({ overview, planned }: { overview: Overview; planned?: Planned }) {
@@ -56,6 +88,8 @@ export function Available({ overview, planned }: { overview: Overview; planned?:
   const widths = shares(figures)
   const overdrawn = figures.free.state !== 'unknown' && figures.free.value.minor.startsWith('-')
   const unconfirmed = planned?.availability.unconfirmed.length ?? 0
+  const possiblyPaid = planned?.availability.possiblyPaid.length ?? 0
+  const lines = planned ? linesOf(planned) : null
   return (
     <section aria-labelledby="disponible" className="availability">
       <div className="available-total">
@@ -72,10 +106,16 @@ export function Available({ overview, planned }: { overview: Overview; planned?:
             {unconfirmed === 1 ? '1 fecha por confirmar' : `${unconfirmed} fechas por confirmar`}
           </a>
         ) : null}
+        {possiblyPaid > 0 ? (
+          <a href="/planificacion" className="mt-1 flex min-h-11 items-center text-negative text-sm underline">
+            {possiblyPaid === 1 ? '1 pago por vincular' : `${possiblyPaid} pagos por vincular`}
+          </a>
+        ) : null}
       </div>
       <div className="available-breakdown">
         <Figure label="Tu dinero líquido" value={figures.liquid}>
           <p>Cuentas corrientes y vista, efectivo y ahorro. No incluye cupos, inversiones ni bienes.</p>
+          {lines ? <Lines lines={lines.liquid} /> : null}
         </Figure>
         {widths ? (
           <div aria-hidden="true" className="my-3 flex h-2.5 gap-1 overflow-hidden rounded-sm">
@@ -89,6 +129,7 @@ export function Available({ overview, planned }: { overview: Overview; planned?:
         </Figure>
         <Figure label="Reservado" value={figures.reserved} swatch="bg-sage">
           <p>Lo que apartaste para tus metas. Sigue en tus cuentas.</p>
+          {lines ? <Lines lines={lines.reserved} /> : null}
           {planned && planned.availability.overReserved.length > 0 ? (
             <p className="mt-2 text-negative">
               Reservas más que el saldo en{' '}
@@ -100,7 +141,16 @@ export function Available({ overview, planned }: { overview: Overview; planned?:
           <p>Lo que debes de tus tarjetas y lo que vence en créditos y gastos recurrentes.</p>
           {planned ? (
             <>
-              <Payments payments={planned.availability.payments} names={planned.accountNames} />
+              <Lines lines={lines?.committed ?? []} />
+              {planned.availability.undated.length > 0 ? (
+                <p className="mt-2">
+                  Sin fecha de vencimiento, no incluido:{' '}
+                  {planned.availability.undated
+                    .map(({ accountId }) => planned.accountNames.get(accountId) ?? 'una tarjeta')
+                    .join(', ')}
+                  .
+                </p>
+              ) : null}
               {isKnownZero(planned.availability.covered) ? null : (
                 <div className="mt-2 flex items-baseline justify-between gap-4">
                   <span>Ya cubierto por reservas</span>
@@ -122,6 +172,7 @@ export function Available({ overview, planned }: { overview: Overview; planned?:
         {planned ? (
           <Figure label="Ingresos esperados" value={planned.availability.expectedIncome}>
             <p>Se muestran aparte: no aumentan lo que puedes gastar hasta que lleguen.</p>
+            <Lines lines={lines?.incomes ?? []} />
           </Figure>
         ) : null}
         {overview.quotes.map((applied) => (

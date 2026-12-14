@@ -68,6 +68,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
               planned: {
                 availability: planned.value.availability,
                 accountNames: new Map(accounts.value.map(({ id, name }) => [id, name])),
+                goalNames: new Map(planned.value.basis.goals.map(({ id, name }) => [id, name])),
               },
             }
           : {})}

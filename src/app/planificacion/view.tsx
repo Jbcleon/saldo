@@ -3,20 +3,28 @@ import Link from 'next/link'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field, Select } from '@/components/forms/fields'
 import { formatDay } from '@/components/ui/format'
-import { Amount } from '@/components/ui/money'
+import { Measured } from '@/components/ui/money'
 import { Section } from '@/components/ui/page-header'
-import { type AccountSummary, type Category, type Recurrence, type RecurrenceTerms, UNIT_CODES } from '@/contracts'
+import {
+  type AccountSummary,
+  type Category,
+  type Money,
+  type Recurrence,
+  type RecurrenceTerms,
+  UNIT_CODES,
+} from '@/contracts'
 import * as actions from '../_forms/actions'
 import type { AgendaItem } from './agenda'
 
 const STATUS = {
   expected: 'Esperado',
-  unconfirmed: 'Pendiente de confirmar',
+  confirmed: 'Confirmado',
+  review: 'Pendiente de confirmar',
   skipped: 'Omitido',
 } as const
 
 const statusOf = ({ status, income }: AgendaItem) =>
-  status === 'settled' ? (income ? 'Recibido' : 'Pagado') : STATUS[status]
+  status === 'paid' ? (income ? 'Recibido' : 'Pagado') : STATUS[status]
 
 const FREQUENCIES = [
   ['month:1', 'Cada mes'],
@@ -28,7 +36,7 @@ const FREQUENCIES = [
   ['month:12', 'Cada año'],
 ] as const
 
-function written(money: AgendaItem['amount']) {
+function written(money: Money | null) {
   if (!money) return ''
   const digits = money.minor.padStart(money.scale + 1, '0')
   return money.scale === 0 ? digits : `${digits.slice(0, -money.scale)},${digits.slice(-money.scale)}`
@@ -110,11 +118,11 @@ function Resolve({ item }: { item: AgendaItem & { kind: 'recurrence' } }) {
   const hidden = (state: string) => (
     <>
       <input type="hidden" name="recurrenceId" value={item.recurrenceId} />
-      <input type="hidden" name="expectedOn" value={item.on} />
+      <input type="hidden" name="expectedOn" value={item.expectedOn} />
       <input type="hidden" name="state" value={state} />
     </>
   )
-  if (item.status === 'settled' || item.status === 'skipped') {
+  if (item.status === 'paid' || item.status === 'skipped') {
     return (
       <details className="filter-disclosure">
         <summary>Deshacer</summary>
@@ -137,7 +145,7 @@ function Resolve({ item }: { item: AgendaItem & { kind: 'recurrence' } }) {
           {hidden('settled')}
           <Select label="Movimiento registrado" name="entryId" required>
             {item.candidates.map((movement) => (
-              <option key={movement.id} value={movement.entryId ?? ''}>
+              <option key={movement.entryId} value={movement.entryId}>
                 {formatDay(movement.occurredOn)} · {movement.description}
               </option>
             ))}
@@ -152,6 +160,22 @@ function Resolve({ item }: { item: AgendaItem & { kind: 'recurrence' } }) {
           y después vincúlalo aquí.
         </p>
       )}
+      <ActionForm
+        action={actions.resolveOccurrence}
+        submitLabel="Confirmar sin pagar"
+        variant="secondary"
+        reference={randomUUID()}
+      >
+        {hidden('confirmed')}
+        <input type="hidden" name="unit" value={item.amount.state === 'unknown' ? '' : item.amount.value.unit} />
+        <Field label="Fecha confirmada" name="date" type="date" required defaultValue={item.on} />
+        <AmountField
+          label="Importe confirmado"
+          name="amount"
+          required
+          defaultValue={item.amount.state === 'unknown' ? '' : written(item.amount.value)}
+        />
+      </ActionForm>
       <ActionForm
         action={actions.resolveOccurrence}
         submitLabel="Omitir esta vez"
@@ -187,13 +211,15 @@ export function Agenda({ items }: { items: readonly AgendaItem[] }) {
                   </Link>
                 )}
               </p>
-              <p className={item.status === 'unconfirmed' ? 'text-negative text-sm' : 'text-ink-soft text-sm'}>
+              <p className={item.status === 'review' ? 'text-negative text-sm' : 'text-ink-soft text-sm'}>
                 {formatDay(item.on)} · {statusOf(item)}
               </p>
+              {item.possiblyPaid ? (
+                <p className="text-negative text-sm">Hay un movimiento por el mismo importe: vincúlalo.</p>
+              ) : null}
             </div>
             <div className="shrink-0 text-right">
-              {item.amount ? <Amount value={item.amount} className="font-medium" /> : 'Sin dato'}
-              {item.amount && item.estimated ? <span className="block text-ink-soft text-sm">Estimado</span> : null}
+              <Measured value={item.amount} className="font-medium" />
               {item.income ? <span className="block text-ink-soft text-sm">Ingreso</span> : null}
             </div>
           </div>

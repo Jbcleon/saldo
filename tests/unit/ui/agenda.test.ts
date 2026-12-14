@@ -2,44 +2,45 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { SaldoSession } from '@/application/ports'
-import { type Availability, type Movement, money, ok, type PlanningBasis, RecurrenceSchema } from '@/contracts'
+import {
+  type Availability,
+  money,
+  type OccurrenceView,
+  ok,
+  type PlanningBasis,
+  type UnlinkedMovement,
+} from '@/contracts'
 import { resolveOccurrence, saveRecurrence, submit } from '../../../src/app/_forms/submit'
-import { agendaOf, candidatesSince } from '../../../src/app/planificacion/agenda'
+import { agendaOf } from '../../../src/app/planificacion/agenda'
 import { Agenda } from '../../../src/app/planificacion/view'
 
 const ACCOUNT = '00000000-0000-4000-8001-000000000001'
 const ID = '00000000-0000-4000-8004-000000000001'
 const ENTRY = '00000000-0000-4000-8003-000000000001'
 
-const recurrence = RecurrenceSchema.parse({
-  id: ID,
-  versions: [
-    {
-      kind: 'expense',
-      description: 'Arriendo sintético',
-      accountId: ACCOUNT,
-      categoryId: null,
-      unit: 'CLP',
-      expected: { kind: 'variable', estimate: null },
-      frequency: { period: 'month', every: 1, day: 5 },
-      toleranceDays: 3,
-      startsOn: '2026-11-01',
-    },
-  ],
-  endsOn: null,
-  resolved: [{ expectedOn: '2026-12-05', resolution: { state: 'skipped', note: null } }],
-})
-const basis = { recurrences: [recurrence], loans: [] } as unknown as PlanningBasis
-const availability = { today: '2026-12-14', until: '2027-01-14', payments: [] } as unknown as Availability
 const movement = {
-  id: ENTRY,
   entryId: ENTRY,
   kind: 'expense',
-  status: 'confirmed',
   accountId: ACCOUNT,
   occurredOn: '2026-11-06',
   description: 'Pago sintético',
-} as Movement
+} as UnlinkedMovement
+const occurrence = (expectedOn: string, state: OccurrenceView['state'], candidates: string[] = []) =>
+  ({
+    recurrenceId: ID,
+    expectedOn,
+    date: expectedOn,
+    kind: 'expense',
+    description: 'Arriendo sintético',
+    state,
+    amount: { state: 'unknown', reasons: ['not_tracked'] },
+    candidates: candidates.map((entryId) => ({ entryId, exact: false })),
+  }) as unknown as OccurrenceView
+const planning = {
+  basis: { movements: [movement], loans: [] } as unknown as PlanningBasis,
+  availability: { today: '2026-12-14', until: '2027-01-14', payments: [], possiblyPaid: [] } as unknown as Availability,
+  occurrences: [occurrence('2026-11-05', 'review', [ENTRY]), occurrence('2027-01-05', 'expected')],
+}
 
 const form = (fields: Record<string, string>) => {
   const data = new FormData()
@@ -48,20 +49,19 @@ const form = (fields: Record<string, string>) => {
 }
 
 describe('cronología', () => {
-  const items = agendaOf(basis, availability, [movement], new Map())
+  const items = agendaOf(planning, new Map())
 
-  it('distingue omitido, pendiente de confirmar y esperado, en orden', () => {
+  it('muestra el estado de cada ocurrencia en orden', () => {
     expect(items.map(({ on, status }) => [on, status])).toEqual([
-      ['2026-11-05', 'unconfirmed'],
-      ['2026-12-05', 'skipped'],
+      ['2026-11-05', 'review'],
       ['2027-01-05', 'expected'],
     ])
-    expect(candidatesSince(basis, availability.until)).toBe('2026-10-21')
   })
 
-  it('ofrece el movimiento cercano y no muestra cero por un importe desconocido', () => {
+  it('ofrece vincular y confirmar, y no muestra cero por un importe desconocido', () => {
     const html = renderToStaticMarkup(createElement(Agenda, { items }))
     expect(html).toContain('Pago sintético')
+    expect(html).toContain('Confirmar sin pagar')
     expect(html).toContain('Sin dato')
     expect(html).not.toContain('$0')
   })

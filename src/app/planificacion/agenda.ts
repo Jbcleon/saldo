@@ -1,89 +1,71 @@
-import type { Availability, CalendarDate, Money, Movement, PlanningBasis } from '@/contracts'
-import { addDays } from '@/domain/credit/calendar'
-import { occurrencesOf, pendingInstallments } from '@/domain/planning'
+import type { Planning } from '@/application/planning'
+import type { CalendarDate, MeasuredMoney, ObligationRef, OccurrenceView, UnlinkedMovement } from '@/contracts'
+import { pendingInstallments } from '@/domain/planning'
 
-/** Lo resuelto se sigue mostrando un mes, para poder deshacerlo. */
-const RECENT_DAYS = 31
-/** Un cobro puede llegar tarde: se ofrecen movimientos hasta esta distancia de la fecha prevista. */
-const CANDIDATE_DAYS = 15
-
-export type AgendaStatus = 'expected' | 'unconfirmed' | 'settled' | 'skipped'
+export type AgendaStatus = OccurrenceView['state']
 
 export type AgendaItem = {
   key: string
   on: CalendarDate
   label: string
   status: AgendaStatus
-  /** `null` si no se conoce: nunca se muestra como cero. */
-  amount: Money | null
-  estimated: boolean
+  amount: MeasuredMoney
   income: boolean
+  /** Hay un movimiento sin vincular del mismo importe: mientras no se vincule puede contarse dos veces. */
+  possiblyPaid: boolean
 } & (
-  | { kind: 'recurrence'; recurrenceId: string; candidates: Movement[] }
+  | { kind: 'recurrence'; recurrenceId: string; expectedOn: CalendarDate; candidates: UnlinkedMovement[] }
   | { kind: 'loan' | 'card'; accountId: string }
 )
 
+const refKey = (ref: ObligationRef) =>
+  ref.kind === 'recurrence' ? `${ref.recurrenceId}-${ref.expectedOn}` : `${ref.accountId}-${ref.number}`
+
 /** Cronología de ocurrencias, cuotas de créditos y pagos de tarjeta hasta el fin del horizonte. */
 export function agendaOf(
-  basis: PlanningBasis,
-  availability: Availability,
-  movements: readonly Movement[],
+  { basis, availability, occurrences }: Pick<Planning, 'basis' | 'availability' | 'occurrences'>,
   accountNames: ReadonlyMap<string, string>,
 ): AgendaItem[] {
   const { today, until } = availability
-  const since = addDays(today, -RECENT_DAYS)
   const name = (id: string) => accountNames.get(id) ?? 'Cuenta'
+  const possibly = new Set(availability.possiblyPaid.map(refKey))
+  const movements = new Map(basis.movements.map((movement) => [movement.entryId, movement]))
 
-  const recurring = basis.recurrences.flatMap((recurrence) =>
-    occurrencesOf(recurrence, until).flatMap(({ expectedOn, terms, resolution }): AgendaItem[] => {
-      if (resolution !== null && expectedOn < since) return []
-      const { expected, accountId, kind } = terms
-      const from = addDays(expectedOn, -CANDIDATE_DAYS)
-      const to = addDays(expectedOn, CANDIDATE_DAYS)
-      return [
-        {
-          kind: 'recurrence',
-          key: `${recurrence.id}-${expectedOn}`,
-          recurrenceId: recurrence.id,
-          on: expectedOn,
-          label: terms.description,
-          status: resolution?.state ?? (expectedOn < today ? 'unconfirmed' : 'expected'),
-          amount: expected.kind === 'fixed' ? expected.amount : expected.estimate,
-          estimated: expected.kind === 'variable',
-          income: kind === 'income',
-          candidates:
-            resolution === null
-              ? movements.filter(
-                  (m) =>
-                    m.entryId !== null &&
-                    m.status !== 'reversed' &&
-                    m.kind === kind &&
-                    m.accountId === accountId &&
-                    m.occurredOn >= from &&
-                    m.occurredOn <= to,
-                )
-              : [],
-        },
-      ]
-    }),
-  )
+  const recurring = occurrences.map((occurrence): AgendaItem => {
+    const { recurrenceId, expectedOn } = occurrence
+    const key = `${recurrenceId}-${expectedOn}`
+    return {
+      kind: 'recurrence',
+      key,
+      recurrenceId,
+      expectedOn,
+      on: occurrence.date,
+      label: occurrence.description,
+      status: occurrence.state,
+      amount: occurrence.amount,
+      income: occurrence.kind === 'income',
+      possiblyPaid: possibly.has(key),
+      candidates: occurrence.candidates.flatMap(({ entryId }) => movements.get(entryId) ?? []),
+    }
+  })
 
   const loans = basis.loans.flatMap((schedule) =>
     pendingInstallments(schedule)
       .filter(({ dueOn }) => dueOn <= until)
-      .map(
-        ({ number, dueOn, total }): AgendaItem => ({
+      .map(({ number, dueOn, total }): AgendaItem => {
+        const key = `${schedule.accountId}-${number}`
+        return {
           kind: 'loan',
-          key: `${schedule.accountId}-${number}`,
+          key,
           accountId: schedule.accountId,
           on: dueOn,
           label: `${name(schedule.accountId)}, cuota ${number}`,
-          status: dueOn < today ? 'unconfirmed' : 'expected',
-          amount: total,
-          estimated: false,
+          status: dueOn < today ? 'review' : 'expected',
+          amount: { state: 'known', value: total },
           income: false,
-        }),
-      ),
+          possiblyPaid: possibly.has(key),
+        }
+      }),
   )
 
   const cards = availability.payments
@@ -95,21 +77,12 @@ export function agendaOf(
         accountId,
         on: dueOn,
         label: `Pago de ${name(accountId)}`,
-        status: dueOn < today ? 'unconfirmed' : 'expected',
-        amount: amount.state === 'unknown' ? null : amount.value,
-        estimated: amount.state === 'estimated',
+        status: dueOn < today ? 'review' : 'expected',
+        amount,
         income: false,
+        possiblyPaid: false,
       }),
     )
 
   return [...recurring, ...loans, ...cards].sort((a, b) => a.on.localeCompare(b.on) || a.label.localeCompare(b.label))
-}
-
-/** Desde qué fecha hay que leer movimientos para ofrecer candidatos. `null` si no hay nada que vincular. */
-export function candidatesSince(basis: PlanningBasis, until: CalendarDate): CalendarDate | null {
-  const pending = basis.recurrences.flatMap((recurrence) =>
-    occurrencesOf(recurrence, until).filter(({ resolution }) => resolution === null),
-  )
-  const earliest = pending.map(({ expectedOn }) => expectedOn).sort()[0]
-  return earliest ? addDays(earliest, -CANDIDATE_DAYS) : null
 }

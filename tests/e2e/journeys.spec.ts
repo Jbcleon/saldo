@@ -207,8 +207,8 @@ test('lo que viene reúne las cuotas por fecha de vencimiento', async ({ page })
   await expect(
     page.getByRole('navigation', { name: 'Horizonte' }).getByRole('link', { name: '6 meses' }),
   ).toHaveAttribute('aria-current', 'true')
-  const due = page.locator('section', { has: page.getByRole('heading', { name: /^Pagos hasta el/ }) })
-  await expect(due.getByRole('link', { name: 'Recorrido crédito' }).first()).toBeVisible()
+  const due = page.locator('section', { has: page.getByRole('heading', { name: /^Calendario hasta el/ }) })
+  await expect(due.getByRole('link', { name: 'Pago de Recorrido crédito' }).first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Por mes' })).toBeVisible()
   await page.goto(base)
   await expect(page.getByRole('link', { name: 'Ver la planificación' })).toBeVisible()
@@ -241,6 +241,60 @@ test('saldo inicial posterior y cierre piden confirmación', async ({ page }) =>
   await expect(page.getByText(/cerrada el/)).toBeVisible()
 })
 
+/** Abre un desplegable por su título y devuelve su contenido. */
+async function disclose(page: Page, title: string) {
+  const summary = page.locator('summary', { hasText: title }).first()
+  await summary.click()
+  return summary.locator('xpath=..')
+}
+
+test('planificar: recurrencia, omisión, meta con reserva y calendario de un crédito', async ({ page }) => {
+  await page.goto(`${base}/planificacion`)
+  const recurrence = await disclose(page, 'Agregar gasto o ingreso')
+  await recurrence.getByLabel('Descripción').fill('Arriendo recorrido')
+  await recurrence.getByLabel('Importe', { exact: true }).fill('7.000')
+  await recurrence.getByLabel('Cuenta', { exact: true }).selectOption({ label: 'Recorrido corriente' })
+  await recurrence.getByLabel('Primera fecha').fill(new Date().toLocaleDateString('en-CA'))
+  await recurrence.getByRole('button', { name: 'Crear' }).click()
+  const due = page.locator('li', { hasText: 'Arriendo recorrido' }).first()
+  await expect(due).toContainText('Esperado')
+  await due.locator('summary', { hasText: 'Marcar pagado u omitir' }).click()
+  await due.getByRole('button', { name: 'Omitir esta vez' }).click()
+  await expect(due).toContainText('Omitido')
+  await expectBalance(page, 'Recorrido corriente', '$10.666')
+
+  await page.goto(`${base}/metas`)
+  const goal = await disclose(page, 'Nueva meta')
+  await goal.getByLabel('Nombre').fill('Meta recorrido')
+  await goal.getByLabel('Objetivo (opcional)').fill('40.000')
+  await goal.getByRole('button', { name: 'Crear meta' }).click()
+  await expect(page.getByRole('heading', { name: 'Meta recorrido' })).toBeVisible()
+  const reserve = await disclose(page, 'Apartar o liberar')
+  await reserve.getByLabel('Cuenta', { exact: true }).selectOption({ label: 'Recorrido corriente (CLP)' })
+  await reserve.getByLabel('Total apartado en esa cuenta').fill('8.000')
+  await reserve.getByRole('button', { name: 'Guardar reserva' }).click()
+  await expect(reserve.getByText(/Reserva guardada/)).toBeVisible()
+  await page.reload()
+  await expect(page.locator('li', { hasText: 'Meta recorrido' }).first()).toContainText('$8.000')
+  await expectBalance(page, 'Recorrido corriente', '$10.666')
+
+  await createAccount(page, 'Recorrido préstamo', 'Crédito de consumo', '200.000')
+  await page.goto(`${base}/tarjetas`)
+  await page.getByRole('link', { name: 'Cuotas de Recorrido préstamo' }).click()
+  const schedule = await disclose(page, 'Cargar el calendario')
+  const today = new Date().toLocaleDateString('en-CA')
+  await schedule.getByLabel('Fecha del documento').fill(today)
+  await schedule.getByRole('textbox', { name: /^Cuotas/ }).fill(`1;${today};6.000;5.000;1.000;0;0`)
+  await schedule.getByRole('button', { name: 'Guardar calendario' }).click()
+  await expect(page.getByText('Cuota 1')).toBeVisible()
+  const pay = await disclose(page, 'Pagar o vincular')
+  await pay.getByLabel('Desde', { exact: true }).selectOption({ label: 'Recorrido corriente (CLP)' })
+  await pay.getByRole('button', { name: 'Registrar pago' }).click()
+  await expect(page.locator('summary', { hasText: 'Pagadas (1)' })).toBeVisible()
+  await expectBalance(page, 'Recorrido corriente', '$4.666')
+  await expectBalance(page, 'Recorrido préstamo', '$195.000')
+})
+
 test('las pantallas con datos guardados son accesibles y sin desborde', async ({ page }) => {
   for (const route of [
     '/',
@@ -249,6 +303,7 @@ test('las pantallas con datos guardados son accesibles y sin desborde', async ({
     '/registrar',
     '/tarjetas',
     '/planificacion',
+    '/metas',
     '/configuracion/categorias',
   ]) {
     await page.goto(`${base}${route}`)
