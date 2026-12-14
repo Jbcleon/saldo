@@ -138,7 +138,9 @@ as $$
       'answer', (
         select given.answer from public.closing_payment_answers given where given.entry_id = entry.id
         order by given.version desc limit 1)
-    ) order by entry.number) filter (where paid and entry.posted_on = since_closing.closing_on), '[]')
+    ) order by entry.number) filter (
+      -- Con diferencia de cambio, el asiento trae además un ajuste de costo sin cantidad.
+      where paid and entry.posted_on = since_closing.closing_on and posting.amount <> 0), '[]')
   )
   from public.accounts account
   left join public.postings posting on posting.account_id = account.id

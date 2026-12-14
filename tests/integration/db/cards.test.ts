@@ -189,6 +189,21 @@ describe('estados de cuenta', () => {
     expect(await answer('included')).toEqual(code('already_reversed'))
     expect((await seen()).answers).toEqual([])
   })
+
+  it('un pago del día del cierre en otra moneda aparece una vez, aunque tenga diferencia de cambio', async () => {
+    const visa = await openAccount(ledger, 'credit_card', 'USD')
+    unwrap(await post(ledger, single('expense', visa, usd(10_000n), [quote('USD', '900')])))
+    const settle = transfer('debt_payment', [bank, clp(38_000n)], [visa, usd(4_000n)], [quote('USD', '950')])
+    const { entryId } = unwrap(await post(ledger, on('2026-01-20', settle)))
+    unwrap(await ledger.cards.recordStatement(statement({ accountId: visa, total: usd(10_000n), minimum: null })))
+    expect((await basis(visa)).sinceClosing).toEqual({
+      ...{ quantityAtClosing: usd(-6_000n), payments: usd(0n) },
+      onClosing: [{ entryId, amount: usd(4_000n), answer: null }],
+    })
+    unwrap(await ledger.cards.answerClosingPayment({ idempotency: manual(), entryId, answer: 'excluded' }))
+    const all = unwrap(await readCards(null, ledger))
+    expect(all.find(({ accountId }) => accountId === visa)?.billed).toEqual({ state: 'known', value: usd(6_000n) })
+  })
 })
 
 it.each([
