@@ -29,6 +29,12 @@ export const ERROR_CODES = [
   'idempotency_conflict',
   /** Un saldo usado para calcular el asiento cambió antes de escribirlo: hay que leerlo y calcular de nuevo. */
   'stale_position',
+  /** Otra sincronización de la misma conexión sigue en curso. */
+  'sync_in_progress',
+  /** Ningún adaptador reconoce el documento. No se adivina su estructura. */
+  'format_unrecognized',
+  /** El archivo no se puede leer: está dañado, protegido, vacío o excede los límites. */
+  'document_unreadable',
   'already_reversed',
   'not_reversible',
   'unauthenticated',

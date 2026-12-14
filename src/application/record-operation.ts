@@ -104,7 +104,7 @@ type Classifying = {
 /** Clave de un paso que acompaña a un movimiento: repetir el registro completo tampoco duplica ese paso. */
 export const derivedKey = (
   { reference, ...key }: IdempotencyKey,
-  step: 'categorias' | 'cuotas' | 'credito',
+  step: 'categorias' | 'cuotas' | 'credito' | 'ocurrencia',
 ): IdempotencyKey => ({
   ...key,
   reference: `${reference.slice(0, 180)}:${step}`,

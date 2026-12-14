@@ -1,0 +1,1 @@
+export { proposeAll } from './propose'

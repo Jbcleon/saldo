@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type {
   CardStore,
   CategoryStore,
+  ImportStore,
   LedgerReader,
   LedgerWriter,
   OverviewSource,
@@ -24,6 +25,9 @@ import {
   ErrorCodeSchema,
   fail,
   GOAL_RPC,
+  IMPORT_RPC,
+  ImportBasisSchema,
+  ImportRecordDetailSchema,
   JournalEntrySchema,
   LEDGER_RPC,
   LOAN_RPC,
@@ -76,6 +80,8 @@ const READ_RPC = {
   get_review: { request: z.strictObject({ reviewId: z.uuid() }), response: ReviewItemSchema },
   card_basis: { request: CardBasisQuerySchema, response: z.array(CardBasisSchema) },
   list_categories: { request: z.strictObject({}), response: z.array(CategorySchema) },
+  import_basis: { request: z.strictObject({}), response: ImportBasisSchema },
+  get_import_record: { request: z.strictObject({ recordId: z.uuid() }), response: ImportRecordDetailSchema },
   planning_basis: { request: z.strictObject({}), response: PlanningBasisSchema },
 } as const
 
@@ -88,6 +94,7 @@ const RPC = {
   ...LOAN_RPC,
   ...GOAL_RPC,
   ...PLANNING_RPC,
+  ...IMPORT_RPC,
   ...READ_RPC,
 }
 
@@ -108,6 +115,7 @@ type Ledger = LedgerWriter &
     readonly categories: CategoryStore
     readonly cards: CardStore
     readonly planning: PlanningStore
+    readonly imports: ImportStore
   }
 
 /**
@@ -177,6 +185,16 @@ export function createLedger(client: RpcClient): Ledger {
       setLoanSchedule: (request) => call('set_loan_schedule', request),
       settleLoanInstallment: (request) => call('settle_loan_installment', request),
       setHorizon: (request) => call('set_planning_horizon', request),
+    },
+    imports: {
+      basis: () => call('import_basis', {}),
+      record: (recordId) => call('get_import_record', { recordId }),
+      receive: (request) => call('receive_import', request),
+      resolve: (request) => call('resolve_import_record', request),
+      linkAccount: (request) => call('link_source_account', request),
+      saveRule: (request) => call('save_category_rule', request),
+      startSync: (request) => call('start_sync', request),
+      finishSync: (request) => call('finish_sync', request),
     },
     categories: {
       list: () => call('list_categories', {}),

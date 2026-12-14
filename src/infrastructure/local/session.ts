@@ -68,6 +68,7 @@ export function openLocalSession(databaseUrl: string): SaldoSession {
     categories: ledger.categories,
     cards: ledger.cards,
     planning: ledger.planning,
+    imports: ledger.imports,
   }
 }
 

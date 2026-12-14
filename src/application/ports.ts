@@ -14,7 +14,13 @@ import type {
   CreateCategoryRequest,
   EndRecurrenceRequest,
   EntryDetail,
+  FinishedSync,
+  FinishSyncRequest,
+  ImportBasis,
+  ImportRecordDetail,
   JournalEntry,
+  LinkedSourceAccount,
+  LinkSourceAccountRequest,
   MovementPage,
   MovementQuery,
   OpenAccountRequest,
@@ -30,12 +36,16 @@ import type {
   QueuedReview,
   QuoteBasis,
   QuoteBasisQuery,
+  ReceivedImport,
+  ReceiveImportRequest,
   RecordedQuery,
   RecordedStatement,
   RecordOpeningRequest,
   RecordStatementRequest,
   RenameCategoryRequest,
+  ResolvedImportRecord,
   ResolvedReview,
+  ResolveImportRecordRequest,
   ResolveOccurrenceRequest,
   ResolveReviewRequest,
   Result,
@@ -44,7 +54,9 @@ import type {
   ReviewOperationRequest,
   ReviewPage,
   ReviewQuery,
+  SaveCategoryRuleRequest,
   SavedCardTerms,
+  SavedCategoryRule,
   SavedGoal,
   SavedInstallmentPlan,
   SavedLoanSchedule,
@@ -59,6 +71,8 @@ import type {
   SetPlanningHorizonRequest,
   SetReserveRequest,
   SettleLoanInstallmentRequest,
+  StartedSync,
+  StartSyncRequest,
   TrendBasis,
   TrendQuery,
 } from '@/contracts'
@@ -143,6 +157,19 @@ export interface PlanningStore {
   setReserve(request: SetReserveRequest): Promise<Result<SavedGoal>>
 }
 
+/** Lo recibido de fuentes externas. No escribe asientos: lo que se confirma va por `LedgerWriter`. */
+export interface ImportStore {
+  basis(): Promise<Result<ImportBasis>>
+  /** En cualquier situación; `not_found` si no existe o es de otro propietario. */
+  record(id: string): Promise<Result<ImportRecordDetail>>
+  receive(request: ReceiveImportRequest): Promise<Result<ReceivedImport>>
+  resolve(request: ResolveImportRecordRequest): Promise<Result<ResolvedImportRecord>>
+  linkAccount(request: LinkSourceAccountRequest): Promise<Result<LinkedSourceAccount>>
+  saveRule(request: SaveCategoryRuleRequest): Promise<Result<SavedCategoryRule>>
+  startSync(request: StartSyncRequest): Promise<Result<StartedSync>>
+  finishSync(request: FinishSyncRequest): Promise<Result<FinishedSync>>
+}
+
 /** Lecturas con las que la aplicación calcula `LedgerReader.overview` y `LedgerReader.trend`. */
 export interface OverviewSource {
   overviewBasis(): Promise<Result<OverviewBasis>>
@@ -157,4 +184,5 @@ export interface SaldoSession {
   readonly categories: CategoryStore
   readonly cards: CardStore
   readonly planning: PlanningStore
+  readonly imports: ImportStore
 }
