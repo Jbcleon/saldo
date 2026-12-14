@@ -45,3 +45,7 @@ No se tocan el dominio, los casos de uso, la base ni la interfaz. Si hace falta,
 - Un remitente parecido y uno sin autenticar, si lee correos.
 
 `tests/unit/ingestion/extension.test.ts` recorre el proceso completo con una institución ficticia y comprueba que ninguna otra parte del código nombre a una institución.
+
+## Probarlo en local
+
+`pnpm db:local --escenario` arma la base del escenario y deja documentos y correos ficticios en `data/importacion`, fuera de Git. Para simular que llega un correo, agrégalo al final de `correos.json`.
