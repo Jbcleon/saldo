@@ -1,6 +1,6 @@
 # Saldo: dinero en perspectiva
 
-**Referencia visual aprobada por el Product Owner: Light First.** Todos los módulos futuros deben conservar esta identidad. Integración y deployment siguen pendientes de autorización.
+**Referencia visual aprobada por el Product Owner: Light First.** Todos los módulos futuros deben conservar esta identidad. El deployment sigue pendiente de autorización.
 
 Antes de crear o cambiar una vista, reutilizar los tokens y componentes de abajo. La especificación de producto conserva la autoridad sobre contratos, contabilidad y capacidades; este documento fija su aplicación visual.
 

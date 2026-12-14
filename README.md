@@ -2,7 +2,7 @@
 
 **Tu dinero, en perspectiva.** Finanzas personales para Chile: cuánto hay, cuánto está comprometido y cuánto queda libre.
 
-> En desarrollo. Hoy el repositorio contiene los contratos compartidos y las herramientas de calidad. Todavía no hay producto utilizable, y todos los datos son sintéticos.
+> En desarrollo. La interfaz ya trabaja con el motor financiero y PostgreSQL en local; sin base configurada muestra una demostración de solo lectura. No está desplegado ni listo para datos reales: todos los datos son sintéticos.
 
 ## Diseño
 
@@ -21,6 +21,13 @@ Requiere Node.js 24.9 y pnpm 9.
 pnpm install --frozen-lockfile
 pnpm check
 pnpm dev
+```
+
+`pnpm dev` muestra la demostración. Para usar la aplicación con datos sintéticos guardados en PostgreSQL local (requiere Docker):
+
+```bash
+pnpm db:local
+pnpm dev:local
 ```
 
 ## Documentación
