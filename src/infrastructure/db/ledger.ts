@@ -5,6 +5,7 @@ import type {
   LedgerReader,
   LedgerWriter,
   OverviewSource,
+  PlanningStore,
   ReviewReader,
   ReviewWriter,
 } from '@/application/ports'
@@ -22,17 +23,22 @@ import {
   type ErrorCode,
   ErrorCodeSchema,
   fail,
+  GOAL_RPC,
   JournalEntrySchema,
   LEDGER_RPC,
+  LOAN_RPC,
   MovementPageSchema,
   MovementQuerySchema,
   OperationBasisQuerySchema,
   OperationBasisSchema,
   OverviewBasisSchema,
   ok,
+  PLANNING_RPC,
+  PlanningBasisSchema,
   PostedEntrySchema,
   QuoteBasisQuerySchema,
   QuoteBasisSchema,
+  RECURRENCE_RPC,
   REVIEW_RPC,
   RecordedQuerySchema,
   type Result,
@@ -70,9 +76,20 @@ const READ_RPC = {
   get_review: { request: z.strictObject({ reviewId: z.uuid() }), response: ReviewItemSchema },
   card_basis: { request: CardBasisQuerySchema, response: z.array(CardBasisSchema) },
   list_categories: { request: z.strictObject({}), response: z.array(CategorySchema) },
+  planning_basis: { request: z.strictObject({}), response: PlanningBasisSchema },
 } as const
 
-const RPC = { ...LEDGER_RPC, ...REVIEW_RPC, ...CATEGORY_RPC, ...CARD_RPC, ...READ_RPC }
+const RPC = {
+  ...LEDGER_RPC,
+  ...REVIEW_RPC,
+  ...CATEGORY_RPC,
+  ...CARD_RPC,
+  ...RECURRENCE_RPC,
+  ...LOAN_RPC,
+  ...GOAL_RPC,
+  ...PLANNING_RPC,
+  ...READ_RPC,
+}
 
 /** No reenvía el mensaje original: puede contener valores o nombres internos. */
 function errorCodeOf({ message, code = '' }: RpcError): ErrorCode {
@@ -90,6 +107,7 @@ type Ledger = LedgerWriter &
     readonly reviews: ReviewReader & ReviewWriter
     readonly categories: CategoryStore
     readonly cards: CardStore
+    readonly planning: PlanningStore
   }
 
 /**
@@ -146,6 +164,17 @@ export function createLedger(client: RpcClient): Ledger {
       setTerms: (request) => call('set_card_terms', request),
       recordStatement: (request) => call('record_statement', request),
       setInstallmentPlan: (request) => call('set_installment_plan', request),
+    },
+    planning: {
+      basis: () => call('planning_basis', {}),
+      saveRecurrence: (request) => call('save_recurrence', request),
+      endRecurrence: (request) => call('end_recurrence', request),
+      resolveOccurrence: (request) => call('resolve_occurrence', request),
+      saveGoal: (request) => call('save_goal', request),
+      setReserve: (request) => call('set_reserve', request),
+      setLoanSchedule: (request) => call('set_loan_schedule', request),
+      settleLoanInstallment: (request) => call('settle_loan_installment', request),
+      setHorizon: (request) => call('set_planning_horizon', request),
     },
     categories: {
       list: () => call('list_categories', {}),

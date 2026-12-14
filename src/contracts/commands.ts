@@ -32,11 +32,12 @@ const intent = { idempotency: IdempotencyKeySchema, occurredOn: CalendarDateSche
 const operation = { ...intent, description: LabelSchema }
 
 // Intenciones del usuario. Los importes son magnitudes positivas; el dominio decide débitos y créditos.
-// Pendientes, fuera de la primera ola: avances en efectivo, desembolsos de préstamos e intereses.
+// Pendientes: avances en efectivo, desembolsos de préstamos, intereses de tarjetas y cuotas sin capital.
 export const RecordOperationSchema = z.discriminatedUnion('type', [
   OperationDetailsSchema.options[0].extend(operation),
   OperationDetailsSchema.options[1].extend(operation),
   OperationDetailsSchema.options[2].extend(operation),
+  OperationDetailsSchema.options[3].extend(operation),
 ])
 export type RecordOperation = z.infer<typeof RecordOperationSchema>
 

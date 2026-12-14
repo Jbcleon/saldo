@@ -52,6 +52,7 @@ export function carryingValue(position: Position, quantity: bigint, valueAt: (op
 export type AccountState = {
   readonly unit: UnitCode
   readonly class: 'asset' | 'liability'
+  readonly isCard: boolean
   readonly status: 'open' | 'closed'
   readonly version: number
   /** `null` si el saldo de apertura es desconocido: el costo no se puede medir. */
@@ -63,6 +64,7 @@ export type AccountState = {
 export const accountStateOf = (account: AccountPosition): AccountState => ({
   unit: account.unit,
   class: PRODUCT_CLASS[account.productKind],
+  isCard: account.productKind === 'credit_card',
   status: account.status,
   version: account.version,
   position: account.openingKnown ? { quantity: minorOf(account.quantity), cost: minorOf(account.cost) } : null,

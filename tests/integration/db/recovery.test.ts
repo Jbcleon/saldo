@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { type AccountId, type EntryId, type Money, money, type PostEntryRequest } from '@/contracts'
+import { type AccountId, type EntryId, type Money, money, type PlanningBasis, type PostEntryRequest } from '@/contracts'
 import { buildOpening } from '@/domain/ledger'
 import { exportData, restoreData } from '@/infrastructure/db/backup'
 import {
@@ -50,10 +50,13 @@ const everyMovement = {
   cursor: null,
   limit: 100,
 } as const
+// La hora de la lectura es lo único que cambia entre una y otra.
+const planned = ({ overview: { generatedAt: _, ...overview }, ...basis }: PlanningBasis) => ({ ...basis, overview })
 const snapshot = async (db: TestDatabase, subject: string) => ({
   accounts: unwrap(await db.ledger(user(subject)).accounts()),
   cards: unwrap(await db.ledger(user(subject)).cards.basis({ accountId: null })),
   movements: unwrap(await db.ledger(user(subject)).movements(everyMovement)),
+  planning: planned(unwrap(await db.ledger(user(subject)).planning.basis())),
 })
 const relink = (owner: string, subject: string) =>
   recovered.admin.query('select private.relink_owner($1, $2, $3)', [owner, subject, 'Recuperación ensayada'])
@@ -113,6 +116,57 @@ async function history(db: TestDatabase, subject: string) {
   return { ledger, bank }
 }
 
+/** Una recurrencia con dos versiones y término, una meta que la cubre con su reserva, otra archivada y un crédito. */
+async function schedule(ledger: ReturnType<TestDatabase['ledger']>, bank: AccountId, visa: AccountId) {
+  const { planning } = ledger
+  const key = () => ({ idempotency: manual() })
+  const terms = {
+    ...{ kind: 'expense' as const, description: 'Arriendo', accountId: bank, categoryId: null, unit: 'CLP' as const },
+    ...{ expected: { kind: 'fixed' as const, amount: money('CLP', 5_000n) }, toleranceDays: 3 },
+    ...{ frequency: { period: 'month' as const, every: 1, day: 31 }, startsOn: '2026-01-01' },
+  }
+  const { recurrenceId } = unwrap(await planning.saveRecurrence({ ...key(), recurrenceId: null, ...terms }))
+  const weekly = { frequency: { period: 'week' as const, every: 2 }, startsOn: '2026-03-01', description: 'Aseo' }
+  unwrap(await planning.saveRecurrence({ ...key(), recurrenceId, ...terms, ...weekly }))
+  unwrap(await planning.endRecurrence({ ...key(), recurrenceId, endsOn: '2026-06-30' }))
+  const entryId = unwrap(await post(ledger, clpSingle('expense', bank, 5_000n))).entryId
+  for (const [expectedOn, resolution] of [
+    ['2026-01-31', { state: 'settled', entryId }],
+    ['2026-02-28', { state: 'skipped', note: 'Mes gratis' }],
+  ] as const)
+    unwrap(await planning.resolveOccurrence({ ...key(), recurrenceId, expectedOn, resolution }))
+  const goal = { target: money('CLP', 70_000n), targetOn: '2026-12-31', archived: false }
+  const { goalId } = unwrap(
+    await planning.saveGoal({
+      ...key(),
+      goalId: null,
+      name: 'Fondo',
+      covers: { kind: 'recurrence', recurrenceId },
+      ...goal,
+    }),
+  )
+  unwrap(await planning.setReserve({ ...key(), goalId, accountId: bank, amount: money('CLP', 4_000n) }))
+  const old = { name: 'Pasada', covers: { kind: 'debt' as const, accountId: visa }, ...goal, archived: true }
+  unwrap(await planning.saveGoal({ ...key(), goalId: null, ...old }))
+  const accountId = await openAccount(ledger, 'consumer_loan', 'CLP')
+  const breakdown = {
+    principal: money('CLP', 900n),
+    interest: money('CLP', 80n),
+    fees: money('CLP', 5n),
+    insurance: money('CLP', 15n),
+  }
+  const installments = [
+    { number: 4, dueOn: '2026-02-05', total: money('CLP', 1_000n), breakdown },
+    { number: 5, dueOn: '2026-03-05', total: money('CLP', 1_000n), breakdown: null },
+  ]
+  unwrap(await planning.setLoanSchedule({ ...key(), accountId, asOf: '2026-01-10', source: 'issuer', installments }))
+  const { principal, ...charges } = breakdown
+  const paid = { ...transfer('debt_payment', [bank, money('CLP', 1_000n)], [accountId, principal]), charges }
+  const entryIds = [unwrap(await post(ledger, paid)).entryId]
+  unwrap(await planning.settleLoanInstallment({ ...key(), accountId, number: 4, entryIds }))
+  unwrap(await planning.setHorizon({ ...key(), horizon: 6 }))
+}
+
 beforeAll(async () => {
   lost = await createDatabase()
   recovered = await createDatabase()
@@ -141,6 +195,7 @@ beforeAll(async () => {
   unwrap(await ledger.cards.recordStatement({ idempotency: manual(), accountId: visa, ...statement }))
   const plan = { count: 3, interest: 'none' as const, firstClosingOn: '2026-01-20' }
   unwrap(await ledger.cards.setInstallmentPlan({ idempotency: manual(), entryId: bought, ...plan }))
+  await schedule(ledger, bank, visa)
   const discarded = { operation: clpSingle('expense', bank, 3n), reason: 'fx_missing' }
   const { reviewId } = unwrap(await ledger.enqueue(discarded))
   unwrap(await ledger.resolve({ action: 'dismiss', reviewId, note: 'Duplicada' }))
@@ -244,6 +299,40 @@ describe('restauración', () => {
     ['un estado de cuenta', 'public.card_statements', (rows) => rows.replace('"total": 30000', '"total": 29999')],
     ['el número de cuotas', 'public.installment_plans', (rows) => rows.replace('"count": 3', '"count": 4')],
     ['un plan de cuotas omitido', 'public.installment_plans', () => '[]'],
+    [
+      'el importe de una recurrencia',
+      'public.recurrence_versions',
+      (rows) => rows.replace('"amount": 5000', '"amount": 5001'),
+    ],
+    ['el día de una recurrencia', 'public.recurrence_versions', (rows) => rows.replace('"day": 31', '"day": 30')],
+    ['el tipo de una recurrencia', 'public.recurrences', (rows) => rows.replace('"expense"', '"income"')],
+    ['el término de una recurrencia', 'public.recurrence_ends', (rows) => rows.replace('2026-06-30', '2026-07-30')],
+    ['un término omitido', 'public.recurrence_ends', () => '[]'],
+    [
+      'la ocurrencia que cumple un movimiento',
+      'public.occurrence_resolutions',
+      (rows) => rows.replace('2026-01-31', '2026-03-01'),
+    ],
+    ['una ocurrencia resuelta omitida', 'public.occurrence_resolutions', () => '[]'],
+    ['el objetivo de una meta', 'public.goal_versions', (rows) => rows.replace('"target": 70000', '"target": 70001')],
+    ['una meta archivada', 'public.goal_versions', (rows) => rows.replace('"archived": true', '"archived": false')],
+    ['una reserva', 'public.goal_reserves', (rows) => rows.replace('"amount": 4000', '"amount": 3999')],
+    ['una reserva omitida', 'public.goal_reserves', () => '[]'],
+    [
+      'el desglose de una cuota',
+      'public.loan_installments',
+      (rows) => rows.replace('"interest": 80', '"interest": 70').replace('"principal": 900', '"principal": 910'),
+    ],
+    ['el vencimiento de una cuota', 'public.loan_installments', (rows) => rows.replace('2026-03-05', '2026-03-06')],
+    [
+      'el interés de una cuota pagada',
+      'public.journal_entries',
+      (rows) => rows.replace('"interest": {"unit": "CLP", "minor": "80"', '"interest": {"unit": "CLP", "minor": "81"'),
+    ],
+    ['la cuota pagada', 'public.loan_settlements', (rows) => rows.replace('"number": 4', '"number": 5')],
+    ['los pagos de una cuota omitidos', 'public.loan_settlement_entries', () => '[]'],
+    ['el horizonte', 'public.planning_horizons', (rows) => rows.replace('"months": 6', '"months": 12')],
+    ['el calendario de un crédito sin cuotas', 'public.loan_installments', () => '[]'],
     ['una operación en revisión', 'public.reviews', (rows) => rows.replace('"minor": "1"', '"minor": "2"')],
   ])('rechaza un respaldo coherente con %s alterada', async (_, table, change) => {
     const [head = '', ...contents] = backup.split('\n')
