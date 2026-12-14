@@ -276,6 +276,15 @@ test('planificar: recurrencia, omisión, meta con reserva y calendario de un cr�
   await expect(reserve.getByText(/Reserva guardada/)).toBeVisible()
   await page.reload()
   await expect(page.locator('li', { hasText: 'Meta recorrido' }).first()).toContainText('$8.000')
+  // Completar libera lo apartado y se puede reactivar, sin recuperar la reserva.
+  const complete = await disclose(page, 'Completar')
+  await complete.getByLabel('Confirmo que la di por cumplida').check()
+  await complete.getByRole('button', { name: 'Completar' }).click()
+  await expect(page.locator('summary', { hasText: 'Completadas y canceladas (1)' })).toBeVisible()
+  const closed = await disclose(page, 'Completadas y canceladas')
+  await closed.getByRole('button', { name: 'Reactivar' }).click()
+  await expect(page.getByRole('heading', { name: 'Meta recorrido' })).toBeVisible()
+  await expect(page.locator('li', { hasText: 'Meta recorrido' }).first()).not.toContainText('$8.000')
   await expectBalance(page, 'Recorrido corriente', '$10.666')
 
   await createAccount(page, 'Recorrido préstamo', 'Crédito de consumo', '200.000')
