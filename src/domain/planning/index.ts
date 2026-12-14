@@ -1,3 +1,5 @@
 export { type AvailabilityInput, availabilityOf } from './availability'
+export { goalProgress } from './goals'
 export { isLiquidKind } from './liquid'
+export { loanSummary, pendingInstallments } from './loans'
 export { type Occurrence, occurrencesOf } from './occurrences'

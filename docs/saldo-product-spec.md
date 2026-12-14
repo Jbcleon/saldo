@@ -79,7 +79,7 @@ Las decisiones 1.1–4.1 fueron elegidas explícitamente; desde 4.2 el Product O
 Pipeline: recepción → validación de tamaño/formato → adaptador → normalización → evidencia/deduplicación → propuesta → revisión o confirmación → RPC atómica → auditoría. Fuentes independientes del dominio.
 
 - Gmail y cartolas primero. Banco de Chile y CMR son ejemplos de instituciones potencialmente compatibles. `gmail.readonly` solo con consentimiento propio de Saldo; modo Personal es candidato, confirmar alcance y duración de token. No reutilizar conectores de otras aplicaciones. No crear un proyecto Google ni autorizar correo real sin consentimiento. Solo lectura; filtrar remitentes/formatos conocidos, identificar procedencia y evitar guardar cuerpos completos por defecto. Texto de correos/documentos es dato no confiable, nunca instrucciones para agentes.
-- PDFs con texto, CSV, Excel, OFX y portapapeles: adaptadores versionados con muestras anonimizadas; validar total/moneda/fecha, distinguir cargo total vs cuota. Imágenes/OCR local en navegador si viable, con revisión obligatoria de datos ambiguos. No aceptar macros ni ejecutar contenido. Atajos Apple por endpoint autenticado con token limitado/revocable o importación interactiva. API bancaria oficial solo si elegibilidad y contrato verificados; sandbox no es producción. Indicadores con fuente confiable, fecha y fallback manual; nunca convertir sin tasa válida.
+- PDFs con texto, CSV, Excel, OFX y portapapeles: adaptadores versionados con muestras anonimizadas; validar total/moneda/fecha, distinguir cargo total vs cuota. Imágenes/OCR local en navegador si viable, con revisión obligatoria de datos ambiguos. No aceptar macros ni ejecutar contenido. Atajos Apple por endpoint autenticado con token limitado/revocable o importación interactiva. API bancaria oficial solo si elegibilidad y contrato verificados; sandbox no es producción. Toda fuente financiera externa cumple antes los requisitos de seguridad de la sección 6. Indicadores con fuente confiable, fecha y fallback manual; nunca convertir sin tasa válida.
 - Modelo `source_records` conserva identificador original, origen, huella, campos normalizados, nivel de confianza, estado y referencias. Identidad única por usuario + conexión/fuente + identificador externo; fingerprint de archivo/filas para reimportación, sin convertir coincidencias de monto/fecha en identidad universal. Una transacción puede vincular varias evidencias.
 - Conciliación automática solo coincidencias inequívocas por identificadores o múltiples señales; compras legítimas repetidas nunca se fusionan por mero monto/comercio. Faltantes, conflicto, OCR incierto, devoluciones sin referencia, cuota desconocida, discrepancias de saldo van a revisión. Separar eventos provisionales de contabilidad confirmada. Proponer reglas de aprendizaje, registrar aprobación y permitir desactivar por fuente, tipo o institución.
 - Importación idempotente y atómica, reintentos con backoff, bloqueo/lease por conexión, checkpoints avanzan solo tras persistencia confirmada. Gmail `historyId` vencido: resincronización acotada y deduplicada; sin omitir silenciosamente historial. Fallos visibles, reintento manual, revocar conexión, estado de última sincronización y cobertura real.
@@ -135,11 +135,12 @@ Responden a la auditoría independiente de la Fase 0. La ola 1 implementó las d
 
 #### Reglas contables aprobadas
 
-Las tres reglas fueron aprobadas por el Product Owner el 12 de diciembre de 2026. El orden de asignación de residuos y el costo por promedio ponderado son precisiones técnicas para aplicarlas. Los casos borde están en `tests/cases`.
+El Product Owner aprobó las tres primeras reglas el 12 de diciembre de 2026 y la cuarta, al día siguiente. El orden de asignación de residuos y el costo por promedio ponderado son precisiones técnicas para aplicarlas. Los casos borde están en `tests/cases`.
 
 1. **Redondeo.** A la unidad menor, con la mitad lejos de cero (−2,5 → −3). Solo se redondea al convertir o prorratear, nunca entre pasos. Al repartir un total, cada parte recibe su cociente truncado hacia cero y las unidades restantes se asignan de a una, primero a los mayores residuos y, si hay empate, a las primeras partes. La suma siempre es exactamente el total: 100 CLP en 3 cuotas son 34, 33 y 33.
 2. **Diferencias de cambio.** Quedan fuera de los ingresos y gastos ordinarios. Una diferencia **realizada** nace al usar, convertir o pagar un saldo en otra unidad, y se registra en `fx_gain` o `fx_loss` dentro del mismo asiento. Una diferencia **no realizada** es la valorización del saldo vigente a la tasa del día: se calcula al consultar, nunca genera asientos y sin tasa válida es desconocida, no cero. El costo del saldo se mide por promedio ponderado. La diferencia entre dos conversiones de un mismo asiento también es realizada.
 3. **Categorías.** Son independientes de las cuentas contables. Reclasificar o dividir un movimiento cambia su clasificación, con auditoría, y nunca sus asientos. Una división suma exactamente el importe clasificado.
+4. **Cuota de un crédito.** El capital disminuye la deuda y no es un gasto. El interés es un gasto, separado del capital. Las comisiones y los seguros asociados se identifican por separado cuando corresponde. Aprobada el 13 de diciembre de 2026.
 
 Precisiones del contrato contable v2. El Product Owner aprobó las de UF, cotizaciones y redondeo el 13 de diciembre de 2026:
 
@@ -152,11 +153,35 @@ Precisiones del contrato contable v2. El Product Owner aprobó las de UF, cotiza
 - Cada posición resultante conserva el rango simétrico de Money: entre `−(2^63−1)` y `2^63−1`, tanto en cantidad como en costo. La escritura debe comprobarlo atómicamente para todas las cuentas, incluyendo moneda base. Los agregados usan cadenas exactas con hasta 78 dígitos enteros y escala por unidad, con cobertura explícita; exceder ese contrato genera `out_of_range`.
 - La forma histórica del asiento puede leerse, pero nuevas operaciones usan intención y cobertura explícitas. La validación financiera reconstruye la forma canónica con cuentas, clases, posiciones, devoluciones previas y publicaciones oficiales confiables. La comprobación de forma por sí sola no autoriza una escritura.
 
+#### Dinero libre
+
+Criterios aprobados por el Product Owner el 13 de diciembre de 2026:
+
+- `libre = líquido − reservado − lo comprometido que ninguna reserva cubre`, hasta un horizonte de un mes por defecto, que la persona puede cambiar.
+- Los ingresos esperados se muestran por separado y no aumentan lo libre.
+- Un gasto recurrente con tarjeta se descuenta cuando vence el estado de cuenta que lo incluye, no el día del cargo.
+- Lo reservado para una obligación se descuenta una sola vez.
+- Si pasó la fecha de un pago y nadie indicó qué ocurrió, no se descuenta: queda visible como pendiente de revisión. Mientras exista esa incertidumbre, lo libre se identifica como estimado.
+- Las proyecciones nunca generan movimientos contables por sí solas.
+
 Respaldos: frecuencia diaria, cifrado, retención configurable y restauración verificable. Objetivos: RPO de 24 horas y RTO de 4 horas. **No alcanzados** hasta ensayarlos.
 
 Repositorio: público, con licencia MIT y GitHub Actions en runners estándar. Los workflows de validación no reciben secretos ni credenciales de AWS y no despliegan.
 
 ## 6. Privacidad, costo y gates de infraestructura
+
+### Requisitos de seguridad no negociables
+
+Establecidos por el Product Owner el 14 de diciembre de 2026. Prevalecen sobre el resto de este documento y son condición para habilitar cualquier integración real. No frenan el desarrollo con datos sintéticos.
+
+- **Saldo no mueve dinero.** Es exclusivamente una aplicación de gestión, consulta y planificación. Nunca tendrá capacidad de ejecutar transferencias, pagos, retiros, inversiones ni otras operaciones con dinero real. Registrar un pago en Saldo solo anota un hecho que ya ocurrió.
+- **Integraciones de solo lectura.** Toda integración financiera externa usa permisos de solo lectura, verificables en el proveedor. No basta con limitar las operaciones en la interfaz de Saldo.
+- **Sin credenciales bancarias.** Saldo nunca recibe ni almacena contraseñas bancarias, PIN ni códigos de autorización.
+- **Evaluación previa de proveedores.** Antes de aprobar uno, incluidos Araucaria y Okaname, se evalúan su modelo de autenticación, la custodia de credenciales, los permisos efectivos, la seguridad, la privacidad, la revocación y la eliminación de información. Si no permite garantizar permisos exclusivamente de lectura o presenta riesgos inaceptables, no se usa.
+- **Revisión independiente antes de datos reales.** Es obligatoria y abarca el sistema integrado: autenticación reforzada, aislamiento de usuarios, gestión de secretos, cifrado, respaldos, restauración, revocación de sesiones y conexiones, y privacidad.
+- Por ahora no se contratan proveedores ni se conectan cuentas personales.
+
+### Privacidad y operación
 
 Registro público deshabilitado; acceso privado, sesiones seguras, rate limiting según viabilidad, MFA si disponible y probado. Secretos fuera de repo, logs, frontend y caché; no guardar credenciales bancarias ni PAN completo; cifrado en tránsito y reposo, gestión/revocación de tokens, minimización de datos crudos y política de retención. IAM mínimo antes de preview y producción; no usar root/PowerUserAccess para builds. Verificar sesión y región sin imprimir secretos. No autorizar gasto ni cambio de plan automáticamente.
 
@@ -205,7 +230,7 @@ Desde la ola 2, la profundidad de cada revisión es proporcional al riesgo del c
 
 La interfaz ya lee y escribe en PostgreSQL local: cuentas y saldo inicial, movimientos, devoluciones y reversiones, cola de revisión, categorías, tarjetas con cuotas sin interés, pagos que vienen, valorizaciones y evolución mensual. Sin base local configurada muestra una demostración de solo lectura.
 
-Planificación, contratos propuestos: recurrencias, calendarios de créditos, metas con reservas y la lectura única para calcular lo comprometido y lo libre (`src/contracts/{recurrences,loans,goals,planning}.ts`). Nada de eso genera asientos. Las ocurrencias se calculan, no se guardan; un movimiento se vincula con una solo por decisión de la persona; una recurrencia pagada con tarjeta se cuenta en el estado de cuenta y no en su fecha; y lo que una reserva ya aparta para una obligación no se descuenta otra vez. Los ingresos esperados se informan y no aumentan lo libre. Una fecha pasada sin resolver tampoco se resta, porque puede estar pagada y sin vincular: se pregunta y el total queda estimado. El horizonte predeterminado es un mes. El cálculo existe en `src/domain/planning`, sin persistencia ni pantallas, así que el resumen sigue mostrando `committed` y `free` como desconocidos. Falta decidir cómo registrar el interés de la cuota de un crédito.
+Planificación, contratos propuestos: recurrencias, calendarios de créditos, metas con reservas y la lectura única para calcular lo comprometido y lo libre (`src/contracts/{recurrences,loans,goals,planning}.ts`). Nada de eso genera asientos. Las ocurrencias se calculan, no se guardan; un movimiento se vincula con una solo por decisión de la persona; una recurrencia pagada con tarjeta se cuenta en el estado de cuenta y no en su fecha; y lo que una reserva ya aparta para una obligación no se descuenta otra vez. Rigen los criterios de la sección 5. El cálculo existe en `src/domain/planning`, sin persistencia ni pantallas, así que el resumen sigue mostrando `committed` y `free` como desconocidos.
 
 Contratos de la ola 2, implementados: lectura y resolución de la cola de revisión, apertura posterior, cierre de cuentas, categorías y datos para calcular el resumen. Dos límites que rigen mientras no se decida otra cosa: solo se cierra una cuenta con saldo conocido y en cero, y una cuenta en otra unidad con saldo ya registrado no admite una apertura posterior, porque el costo de lo que salió no se puede reconstruir.
 
