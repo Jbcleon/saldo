@@ -20,7 +20,7 @@ export function Bar({ width, color = 'bg-brand' }: { width: number | null; color
   if (width === null) return null
   return (
     <div aria-hidden="true" className="h-1.5 rounded-sm bg-paper">
-      <div className={`h-full rounded-sm ${color}`} style={{ width: `$width%` }} />
+      <div className={`h-full rounded-sm ${color}`} style={{ width: `${width}%` }} />
     </div>
   )
 }

@@ -685,14 +685,6 @@ fieldset {
   min-width: 0;
   max-width: 100%;
 }
-.available-breakdown dl > div {
-  flex-wrap: wrap;
-}
-.available-breakdown dt,
-.available-breakdown dd {
-  flex: 1 1 8em;
-  min-width: 0;
-}
 .movement-row > .amount {
   margin-inline-start: auto;
   text-align: right;
@@ -868,4 +860,33 @@ fieldset {
   max-width: 20rem;
   display: inline-block;
   text-align: start;
+}
+
+/* Cifras desplegables: la fila es el control. */
+.figure {
+  font-size: 0.875rem;
+}
+
+.figure-summary {
+  display: flex;
+  min-height: 2.75rem;
+  cursor: pointer;
+  list-style: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.figure-summary::-webkit-details-marker {
+  display: none;
+}
+
+.figure[open] .figure-chevron {
+  transform: rotate(180deg);
+}
+
+.figure-body {
+  padding-bottom: 0.75rem;
+  color: var(--color-ink-soft);
 }
