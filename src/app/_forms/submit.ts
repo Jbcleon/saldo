@@ -12,12 +12,15 @@ import {
 } from '@/application/cards'
 import { classifyEntry as classifyEntryCase } from '@/application/classify-entry'
 import { entryOptions, reverseEntry as reverseEntryCase } from '@/application/entries'
+import { payLoanInstallment as payLoanInstallmentCase } from '@/application/loans'
 import {
   endRecurrence as endRecurrenceCase,
   resolveOccurrence as resolveOccurrenceCase,
   saveGoal as saveGoalCase,
   saveRecurrence as saveRecurrenceCase,
+  setLoanSchedule as setLoanScheduleCase,
   setReserve as setReserveCase,
+  settleLoanInstallment as settleLoanInstallmentCase,
 } from '@/application/planning'
 import type { SaldoSession } from '@/application/ports'
 import { withEffectiveRate } from '@/application/quotes'
@@ -54,7 +57,9 @@ import {
   SaveRecurrenceRequestSchema,
   SetCardTermsRequestSchema,
   SetInstallmentPlanRequestSchema,
+  SetLoanScheduleRequestSchema,
   SetReserveRequestSchema,
+  SettleLoanInstallmentRequestSchema,
   UNIT_CODES,
   type UnitCode,
 } from '@/contracts'
@@ -647,4 +652,114 @@ export const resolveOccurrence: Handler = async (app, form) => {
     status: 'done',
     message: messages[command.resolution.state],
   }))
+}
+
+/** Una cuota por línea: `número;fecha;total` y, si el documento lo trae, `capital;interés;comisión;seguro`. */
+function installmentsOfText(written: string, unit: UnitCode) {
+  const lines = written
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  return lines.map((line, index) => {
+    const bad = () => new Invalid(`Revisa la línea ${index + 1} del calendario.`)
+    const [number, dueOn, total, ...parts] = line.split(';').map((part) => part.trim())
+    if (!number || !dueOn || !total || (parts.length !== 0 && parts.length !== 4)) throw bad()
+    const read = (value: string) => {
+      const parsedAmount = parseAmount(value, unit)
+      if (!parsedAmount) throw bad()
+      return parsedAmount
+    }
+    const [principal, interest, fees, insurance] = parts.map(read)
+    return {
+      number: Number(number),
+      dueOn,
+      total: read(total),
+      breakdown: parts.length === 0 ? null : { principal, interest, fees, insurance },
+    }
+  })
+}
+
+export const setLoanSchedule: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const pick = await accountUnits(app)
+  if (!pick) return NO_READ
+  const account = pick(form, 'accountId')
+  const command = parsed(SetLoanScheduleRequestSchema, {
+    idempotency: keyOf(form),
+    accountId: account.id,
+    asOf: required(form, 'asOf', 'la fecha del documento'),
+    source: 'manual',
+    installments: installmentsOfText(required(form, 'installments', 'las cuotas'), account.unit),
+  })
+  return outcome(await setLoanScheduleCase(command, { planning }), () => ({
+    status: 'done',
+    message: 'Calendario guardado. No cambió tu deuda.',
+  }))
+}
+
+export const settleLoanInstallment: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const entryId = text(form, 'entryId')
+  if (!entryId && text(form, 'undo') !== 'true') throw new Invalid('Elige el pago.')
+  const command = parsed(SettleLoanInstallmentRequestSchema, {
+    idempotency: keyOf(form),
+    accountId: required(form, 'accountId', 'el crédito'),
+    number: Number(text(form, 'number')),
+    entryIds: entryId ? [entryId] : [],
+  })
+  return outcome(await settleLoanInstallmentCase(command, { planning }), () => ({
+    status: 'done',
+    message: entryId ? 'Cuota marcada como pagada.' : 'La cuota quedó pendiente.',
+  }))
+}
+
+export const payLoanInstallment: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const pick = await accountUnits(app)
+  if (!pick) return NO_READ
+  const loan = pick(form, 'accountId')
+  const from = pick(form, 'fromAccountId')
+  const date = required(form, 'occurredOn', 'la fecha')
+  const ports = {
+    reader: app.reader,
+    ledger: app.ledger,
+    review: app.reviews,
+    categories: app.categories,
+    planning,
+  }
+  const result = await payLoanInstallmentCase(
+    {
+      idempotency: keyOf(form),
+      accountId: loan.id,
+      number: Number(text(form, 'number')),
+      fromAccountId: from.id,
+      paid: amount(form, 'paid', from.unit, 'lo que salió'),
+      fee: text(form, 'fee') ? amount(form, 'fee', from.unit, 'la comisión') : null,
+      breakdown: null,
+      occurredOn: date,
+      postedOn: date,
+      description: `Cuota ${text(form, 'number')}`,
+    },
+    ports,
+  )
+  return outcome(result, (value) => {
+    if (value.state === 'needs_review') {
+      return {
+        status: 'done',
+        message: 'Quedó por revisar: la cuota sigue pendiente.',
+        href: '/revision',
+        linkLabel: 'Ver la revisión',
+      }
+    }
+    return {
+      status: 'done',
+      message:
+        value.settlement && !value.settlement.ok
+          ? 'El pago quedó registrado, pero no se vinculó con la cuota. Vincúlalo desde aquí.'
+          : 'Pago registrado y cuota marcada como pagada.',
+    }
+  })
 }

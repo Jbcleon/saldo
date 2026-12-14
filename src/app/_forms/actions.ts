@@ -33,3 +33,6 @@ export const setReserve: Action = async (_, form) => run(handlers.setReserve, fo
 export const saveRecurrence: Action = async (_, form) => run(handlers.saveRecurrence, form)
 export const endRecurrence: Action = async (_, form) => run(handlers.endRecurrence, form)
 export const resolveOccurrence: Action = async (_, form) => run(handlers.resolveOccurrence, form)
+export const setLoanSchedule: Action = async (_, form) => run(handlers.setLoanSchedule, form)
+export const settleLoanInstallment: Action = async (_, form) => run(handlers.settleLoanInstallment, form)
+export const payLoanInstallment: Action = async (_, form) => run(handlers.payLoanInstallment, form)

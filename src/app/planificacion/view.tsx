@@ -179,7 +179,10 @@ export function Agenda({ items }: { items: readonly AgendaItem[] }) {
                 {item.kind === 'recurrence' ? (
                   item.label
                 ) : (
-                  <Link href={`/tarjetas/${item.accountId}`} className="entry-link">
+                  <Link
+                    href={`/tarjetas/${item.kind === 'loan' ? 'credito/' : ''}${item.accountId}`}
+                    className="entry-link"
+                  >
                     {item.label}
                   </Link>
                 )}

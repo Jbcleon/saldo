@@ -8,6 +8,7 @@ import { buttonStyles } from '@/components/ui/button'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
 import { PRODUCT_CLASS } from '@/contracts'
+import { planningOf } from '../_data/planning'
 import { getReader, getSession, type SearchParams } from '../_data/reader'
 
 export const metadata: Metadata = { title: 'Tarjetas y financiamiento' }
@@ -57,6 +58,17 @@ async function LocalCards({ session }: { session: SaldoSession }) {
         {loans.length > 0 ? (
           <Section title="Otras deudas">
             <AccountList accounts={loans} detailed />
+            {planningOf(session) ? (
+              <ul className="mt-2">
+                {loans.map((loan) => (
+                  <li key={loan.id}>
+                    <Link href={`/tarjetas/credito/${loan.id}`} className={buttonStyles({ variant: 'quiet' })}>
+                      Cuotas de {loan.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </Section>
         ) : null}
       </div>
