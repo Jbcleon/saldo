@@ -13,11 +13,13 @@ describe('descripciones', () => {
     expect(maskNumbers('CTA 1234567890')).toBe('CTA ****7890')
     expect(maskNumbers('12345678901234567890123')).toBe('****0123')
     expect(maskNumbers('TARJETA 1234 5678 9012 de 3')).toBe('TARJETA ****9012 de 3')
+    expect(maskNumbers('CTA 10-01-2026-12345')).toBe('CTA ****2345')
     expect(maskNumbers('RUT 1.234.567-K')).toBe('RUT ****4567')
   })
 
   it('no toca fechas, importes ni números de operación cortos', () => {
-    for (const text of ['Pago 10-01-2026', 'Monto 12.345.678', 'Local 1234567']) expect(maskNumbers(text)).toBe(text)
+    for (const text of ['Pago 10-01-2026 1230', 'Monto 12.345.678', 'Local 1234567'])
+      expect(maskNumbers(text)).toBe(text)
   })
 
   it('al cortar nunca deja medio carácter, tampoco en la clave', () => {

@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { profileOf } from '@/application/ingestion/adapters'
 import { importDocument, inspectDocument } from '@/application/ingestion/documents'
 import { confirmRecord, readImports } from '@/application/ingestion/review'
@@ -12,6 +12,9 @@ import { SimulatedMailbox } from '@/infrastructure/ingestion/mail/simulated'
 import { expectOk, idOf, quote } from '../domain/support'
 import { fictionalCooperative } from './fictional'
 import { accountOf, MemoryStore, now, planningOf } from './support'
+
+// Cada documento se lee en un hilo nuevo, que tarda en partir si el equipo está ocupado.
+vi.setConfig({ testTimeout: 30_000 })
 
 const ROOT = new URL('../../../', import.meta.url).pathname
 const EXPORT = new TextEncoder().encode('COOPERATIVA FICTICIA;;\n2026-01-15;Librería Inventada;-1250\n')

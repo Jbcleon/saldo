@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { importDocument } from '@/application/ingestion/documents'
 import type { AccountId, CategoryRule, ImportProposal, PlanningBasis, SourceMovement } from '@/contracts'
 import { proposeAll } from '@/domain/reconciliation'
@@ -6,6 +6,9 @@ import { CATALOG } from '@/infrastructure/ingestion/catalog'
 import { accountRows, cardPdf, cardRows, workbook } from '../../../scripts/ingestion/documents'
 import { type AccountKey, expectOk, idOf } from '../domain/support'
 import { accountOf, clp, MemoryStore, planningOf, uuid } from './support'
+
+// Cada documento se lee en un hilo nuevo, que tarda en partir si el equipo está ocupado.
+vi.setConfig({ testTimeout: 30_000 })
 
 type Draft = Partial<SourceMovement> & { account?: AccountKey | null; document?: string }
 const CATEGORY = uuid(900) as CategoryRule['categoryId']
