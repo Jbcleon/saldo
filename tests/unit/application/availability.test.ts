@@ -481,6 +481,8 @@ describe('ocurrencias confirmadas', () => {
 
   it('entra o sale del horizonte según la fecha confirmada', () => {
     expect(view({ recurrences: [recurrence(1, confirmed('2026-04-05', '2026-04-26'))] }).committed).toEqual(known(0n))
+    const income = recurrence(1, { kind: 'income', ...confirmed('2026-04-05', '2026-04-26') })
+    expect(view({ recurrences: [income] })).toMatchObject({ incomes: [], expectedIncome: known(0n) })
     const early = [recurrence(1, confirmed('2026-05-05', '2026-04-24'))]
     expect(view({ recurrences: early }).committed).toEqual(known(180_000n))
   })
@@ -528,6 +530,11 @@ describe('movimientos sin vincular', () => {
     ]
     const result = view({ recurrences, movements: others.map(movement) })
     expect(result).toMatchObject({ possiblyPaid: [], committed: known(100_000n) })
+    // Coincidir con una estimación tampoco prueba nada.
+    const [item] = recurrences as [Recurrence]
+    const expected = { kind: 'variable' as const, estimate: clp(100_000n) }
+    const variable = { ...item, versions: item.versions.map((terms) => ({ ...terms, expected })) }
+    expect(view({ recurrences: [variable], movements: [movement()] }).possiblyPaid).toEqual([])
   })
 
   it('un ingreso que quizás ya llegó solo vuelve estimado lo esperado', () => {
