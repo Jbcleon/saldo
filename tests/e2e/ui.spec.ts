@@ -65,7 +65,7 @@ test('una cotización de referencia muestra su fecha y procedencia', async ({ pa
     const note = page.getByText(/Cotización de referencia del 11 de diciembre de 2026: 1 USD/)
     await expect(note).toBeHidden()
     // Plegado, pero a mano con el teclado.
-    await page.locator('summary', { hasText: 'Cotización de referencia' }).first().press('Enter')
+    await page.locator('summary', { hasText: /^\s*Cotización de referencia\s*$/ }).first().press('Enter')
     await expect(note.first()).toBeVisible()
   }
 })

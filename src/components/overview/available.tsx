@@ -1,8 +1,8 @@
-import type { MeasuredMoney, Overview } from '@/contracts'
-import { Detail } from '../ui/detail'
-import { GAP_LABEL } from '../ui/format'
-import { Amount, Measured } from '../ui/money'
+import type { Availability, MeasuredMoney, Overview, PlannedPayment } from '@/contracts'
+import { formatDay, formatFullDay } from '../ui/format'
+import { isKnownZero, Measured } from '../ui/money'
 import { QuoteNote } from '../ui/quote-note'
+import { Figure } from './figure'
 
 const PARTS = [
   { key: 'free', label: 'Libre para gastar', swatch: 'bg-brand' },
@@ -26,73 +26,104 @@ export function shares(overview: Pick<Overview, 'liquid' | 'free' | 'reserved' |
   return parts.map((value) => Number(((value as bigint) * 1000n) / total))
 }
 
-export function Available({ overview }: { overview: Overview }) {
-  const widths = shares(overview)
-  const coverage = new Map<string, string[]>()
-  for (const part of PARTS) {
-    const value = overview[part.key]
-    if (value.state !== 'estimated') continue
-    const reason = value.reasons.map((r) => GAP_LABEL[r]).join(' y ')
-    coverage.set(reason, [...(coverage.get(reason) ?? []), part.label])
-  }
-  const overdrawn = overview.free.state !== 'unknown' && overview.free.value.minor.startsWith('-')
+/** La planificación calculada y los nombres con que se muestra. Sin ella, el resumen dice lo que aún no sabe. */
+export type Planned = {
+  availability: Availability
+  accountNames: ReadonlyMap<string, string>
+}
+
+function Payments({ payments, names }: { payments: readonly PlannedPayment[]; names: Planned['accountNames'] }) {
+  return (
+    <ul className="mt-2 divide-y divide-rule">
+      {payments.map((payment) => (
+        <li
+          key={`${payment.kind}-${payment.accountId}-${payment.dueOn}-${payment.description}`}
+          className="flex items-baseline justify-between gap-4 py-2"
+        >
+          <span className="min-w-0 break-words">
+            {payment.description ?? names.get(payment.accountId) ?? 'Cuenta'}
+            <span className="block text-ink-soft">{formatDay(payment.dueOn)}</span>
+          </span>
+          <Measured value={payment.amount} className="shrink-0 text-right" />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function Available({ overview, planned }: { overview: Overview; planned?: Planned }) {
+  const figures = planned?.availability ?? overview
+  const widths = shares(figures)
+  const overdrawn = figures.free.state !== 'unknown' && figures.free.value.minor.startsWith('-')
+  const unconfirmed = planned?.availability.unconfirmed.length ?? 0
   return (
     <section aria-labelledby="disponible" className="availability">
       <div className="available-total">
         <h2 id="disponible" className="font-medium text-ink-soft">
           Puedes gastar
         </h2>
-        <Measured value={overview.free} className="available-amount" />
+        <Measured value={figures.free} className="available-amount" />
+        {planned ? (
+          <p className="mt-2 text-ink-soft text-sm">Hasta el {formatFullDay(planned.availability.until)}.</p>
+        ) : null}
         {overdrawn ? <p className="mt-3 text-negative">Lo comprometido y reservado supera tu dinero líquido.</p> : null}
+        {unconfirmed > 0 ? (
+          <a href="/planificacion" className="mt-3 inline-flex min-h-11 items-center text-negative text-sm underline">
+            {unconfirmed === 1 ? '1 fecha por confirmar' : `${unconfirmed} fechas por confirmar`}
+          </a>
+        ) : null}
       </div>
       <div className="available-breakdown">
-        <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
-          <p className="text-ink-soft text-sm">Tu dinero líquido</p>
-          <Measured value={overview.liquid} className="font-medium text-xl tracking-tight" />
-        </div>
+        <Figure label="Tu dinero líquido" value={figures.liquid}>
+          <p>Cuentas corrientes y vista, efectivo y ahorro. No incluye cupos, inversiones ni bienes.</p>
+        </Figure>
         {widths ? (
-          <div aria-hidden="true" className="mb-5 flex h-2.5 gap-1 overflow-hidden rounded-sm">
+          <div aria-hidden="true" className="my-3 flex h-2.5 gap-1 overflow-hidden rounded-sm">
             {PARTS.map((part, index) => (
               <div key={part.key} className={part.swatch} style={{ width: `${(widths[index] ?? 0) / 10}%` }} />
             ))}
           </div>
         ) : null}
-        <dl className="space-y-3">
-          {PARTS.map((part) => {
-            const value = overview[part.key]
-            return (
-              <div key={part.key} className="flex items-baseline justify-between gap-4 text-sm">
-                <dt className="flex items-center gap-2.5">
-                  <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${part.swatch}`} />
-                  {part.label}
-                </dt>
-                <dd className="text-right">
-                  {value.state === 'unknown' ? (
-                    <Measured value={value} />
-                  ) : (
-                    <span className="font-medium">
-                      <Amount value={value.value} />
-                      {value.state === 'estimated' ? (
-                        <>
-                          <span aria-hidden="true"> *</span>
-                          <span className="sr-only"> estimado</span>
-                        </>
-                      ) : null}
-                    </span>
-                  )}
-                </dd>
-              </div>
-            )
-          })}
-        </dl>
-        <Detail label="Ver detalle">
-          <p>Puedes gastar lo que queda después de reservas y compromisos.</p>
-          {[...coverage].map(([reason, labels]) => (
-            <p key={reason} className="mt-2">
-              * {labels.join(' y ')}: estimado, {reason}.
+        <Figure label="Libre para gastar" value={figures.free} swatch="bg-brand">
+          <p>Tu dinero líquido, menos lo reservado, menos lo comprometido que ninguna reserva cubre.</p>
+        </Figure>
+        <Figure label="Reservado" value={figures.reserved} swatch="bg-sage">
+          <p>Lo que apartaste para tus metas. Sigue en tus cuentas.</p>
+          {planned && planned.availability.overReserved.length > 0 ? (
+            <p className="mt-2 text-negative">
+              Reservas más que el saldo en{' '}
+              {planned.availability.overReserved.map((id) => planned.accountNames.get(id) ?? 'una cuenta').join(', ')}.
             </p>
-          ))}
-        </Detail>
+          ) : null}
+        </Figure>
+        <Figure label="Comprometido" value={figures.committed} swatch="bg-clay">
+          <p>Lo que debes de tus tarjetas y lo que vence en créditos y gastos recurrentes.</p>
+          {planned ? (
+            <>
+              <Payments payments={planned.availability.payments} names={planned.accountNames} />
+              {isKnownZero(planned.availability.covered) ? null : (
+                <div className="mt-2 flex items-baseline justify-between gap-4">
+                  <span>Ya cubierto por reservas</span>
+                  <Measured value={planned.availability.covered} />
+                </div>
+              )}
+              {planned.availability.unscheduled.length > 0 ? (
+                <p className="mt-2">
+                  Sin calendario de cuotas, no incluido:{' '}
+                  {planned.availability.unscheduled
+                    .map((id) => planned.accountNames.get(id) ?? 'un crédito')
+                    .join(', ')}
+                  .
+                </p>
+              ) : null}
+            </>
+          ) : null}
+        </Figure>
+        {planned ? (
+          <Figure label="Ingresos esperados" value={planned.availability.expectedIncome}>
+            <p>Se muestran aparte: no aumentan lo que puedes gastar hasta que lleguen.</p>
+          </Figure>
+        ) : null}
         {overview.quotes.map((applied) => (
           <QuoteNote key={applied.quote.base} applied={applied} />
         ))}
