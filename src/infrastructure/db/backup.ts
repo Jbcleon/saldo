@@ -26,6 +26,19 @@ const TABLES = [
   'public.card_statements',
   'public.installment_plans',
   'public.closing_payment_answers',
+  'public.recurrences',
+  'public.recurrence_versions',
+  'public.recurrence_ends',
+  'public.occurrence_resolutions',
+  'public.goals',
+  'public.goal_versions',
+  'public.goal_statuses',
+  'public.goal_reserves',
+  'public.loan_schedules',
+  'public.loan_installments',
+  'public.loan_settlements',
+  'public.loan_settlement_entries',
+  'public.planning_horizons',
 ] as const
 const REFERENCE_TABLES = ['public.units']
 

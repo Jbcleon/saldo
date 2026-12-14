@@ -156,4 +156,5 @@ export interface SaldoSession {
   readonly reviews: ReviewReader & ReviewWriter
   readonly categories: CategoryStore
   readonly cards: CardStore
+  readonly planning: PlanningStore
 }
