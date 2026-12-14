@@ -30,3 +30,6 @@ export const recordStatement: Action = async (_, form) => run(handlers.recordSta
 export const setInstallmentPlan: Action = async (_, form) => run(handlers.setInstallmentPlan, form)
 export const saveGoal: Action = async (_, form) => run(handlers.saveGoal, form)
 export const setReserve: Action = async (_, form) => run(handlers.setReserve, form)
+export const saveRecurrence: Action = async (_, form) => run(handlers.saveRecurrence, form)
+export const endRecurrence: Action = async (_, form) => run(handlers.endRecurrence, form)
+export const resolveOccurrence: Action = async (_, form) => run(handlers.resolveOccurrence, form)

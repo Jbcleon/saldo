@@ -6,8 +6,10 @@ import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
 import { Unavailable } from '@/components/ui/unavailable'
 import { HORIZONS } from '@/contracts'
-import { first, getCommitments, getReader, type SearchParams } from '../_data/reader'
+import { planningOf } from '../_data/planning'
+import { first, getCommitments, getReader, getSession, type SearchParams } from '../_data/reader'
 import { HorizonNav } from '../horizon-nav'
+import { PlanningView } from './planning-page'
 
 export const metadata: Metadata = { title: 'Planificación' }
 
@@ -19,7 +21,12 @@ const PLANNED = [
 
 export default async function PlanningPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams
-  const horizon = HORIZONS.find((value) => String(value) === first(params.meses)) ?? 3
+  const chosen = HORIZONS.find((value) => String(value) === first(params.meses)) ?? null
+  const session = getSession()
+  const planning = planningOf(session)
+  if (session && planning) return <PlanningView session={session} planning={planning} horizon={chosen} />
+
+  const horizon = chosen ?? 3
   const [commitments, trend] = await Promise.all([getCommitments(horizon), getReader(params).trend({ months: 6 })])
 
   if (commitments === null) return <Unavailable title="Planificación" planned={PLANNED} />

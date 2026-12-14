@@ -12,7 +12,13 @@ import {
 } from '@/application/cards'
 import { classifyEntry as classifyEntryCase } from '@/application/classify-entry'
 import { entryOptions, reverseEntry as reverseEntryCase } from '@/application/entries'
-import { saveGoal as saveGoalCase, setReserve as setReserveCase } from '@/application/planning'
+import {
+  endRecurrence as endRecurrenceCase,
+  resolveOccurrence as resolveOccurrenceCase,
+  saveGoal as saveGoalCase,
+  saveRecurrence as saveRecurrenceCase,
+  setReserve as setReserveCase,
+} from '@/application/planning'
 import type { SaldoSession } from '@/application/ports'
 import { withEffectiveRate } from '@/application/quotes'
 import {
@@ -29,6 +35,7 @@ import {
   ClassifyEntryRequestSchema,
   CloseAccountRequestSchema,
   CreateCategoryRequestSchema,
+  EndRecurrenceRequestSchema,
   type FxQuote,
   type IdempotencyKey,
   type Money,
@@ -38,11 +45,13 @@ import {
   RecordOperationSchema,
   RecordStatementRequestSchema,
   RenameCategoryRequestSchema,
+  ResolveOccurrenceRequestSchema,
   type Result,
   ReverseEntryRequestSchema,
   reviewReasonOf,
   type SaldoError,
   SaveGoalRequestSchema,
+  SaveRecurrenceRequestSchema,
   SetCardTermsRequestSchema,
   SetInstallmentPlanRequestSchema,
   SetReserveRequestSchema,
@@ -50,6 +59,7 @@ import {
   type UnitCode,
 } from '@/contracts'
 import { firstClosing } from '@/domain/credit'
+import { addDays } from '@/domain/credit/calendar'
 import { planningOf } from '../_data/planning'
 import { parseAmount, parseRate } from './parse'
 
@@ -559,5 +569,82 @@ export const setReserve: Handler = async (app, form) => {
   return outcome(await setReserveCase(command, { planning }), () => ({
     status: 'done',
     message: total.minor === '0' ? 'Dinero liberado.' : 'Reserva guardada. El dinero sigue en tu cuenta.',
+  }))
+}
+
+/** El día pactado se conserva cuando un mes corto lo adelanta: un 31 no pasa a ser 28 por editarlo en febrero. */
+function agreedDay(startsOn: string, previous: number) {
+  const day = Number(startsOn.slice(8))
+  const endOfMonth = addDays(startsOn, 1).endsWith('-01')
+  return endOfMonth && previous > day ? previous : day
+}
+
+function frequencyOf(form: FormData, startsOn: string) {
+  const [period, every] = required(form, 'frequency', 'la frecuencia').split(':')
+  if (period === 'week') return { period, every: Number(every) }
+  return { period, every: Number(every), day: agreedDay(startsOn, Number(text(form, 'day'))) }
+}
+
+export const saveRecurrence: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const startsOn = required(form, 'startsOn', 'la fecha')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startsOn)) throw new Invalid('Elige una fecha válida.')
+  const unit = UNIT_CODES.find((code) => code === text(form, 'unit')) ?? 'CLP'
+  const value = text(form, 'amount') ? amount(form, 'amount', unit, 'el importe') : null
+  const variable = text(form, 'variable') === 'on'
+  if (!variable && !value) throw new Invalid('Escribe el importe, o marca que varía.')
+  const command = parsed(SaveRecurrenceRequestSchema, {
+    idempotency: keyOf(form),
+    recurrenceId: text(form, 'recurrenceId') || null,
+    kind: text(form, 'kind'),
+    description: required(form, 'description', 'la descripción'),
+    accountId: required(form, 'accountId', 'la cuenta'),
+    categoryId: text(form, 'categoryId') || null,
+    unit,
+    expected: variable ? { kind: 'variable', estimate: value } : { kind: 'fixed', amount: value },
+    frequency: frequencyOf(form, startsOn),
+    toleranceDays: Number(text(form, 'toleranceDays') || '3'),
+    startsOn,
+  })
+  return outcome(await saveRecurrenceCase(command, { planning }), () => ({
+    status: 'done',
+    message: 'Guardado. No registra ningún movimiento.',
+  }))
+}
+
+export const endRecurrence: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const command = parsed(EndRecurrenceRequestSchema, {
+    idempotency: keyOf(form),
+    recurrenceId: text(form, 'recurrenceId'),
+    endsOn: text(form, 'resume') === 'true' ? null : required(form, 'endsOn', 'el último día'),
+  })
+  return outcome(await endRecurrenceCase(command, { planning }), () => ({
+    status: 'done',
+    message: command.endsOn ? 'Terminada. Lo anterior se conserva.' : 'Reactivada.',
+  }))
+}
+
+export const resolveOccurrence: Handler = async (app, form) => {
+  const planning = planningOf(app)
+  if (!planning) return NO_PLANNING
+  const state = text(form, 'state')
+  const command = parsed(ResolveOccurrenceRequestSchema, {
+    idempotency: keyOf(form),
+    recurrenceId: text(form, 'recurrenceId'),
+    expectedOn: text(form, 'expectedOn'),
+    resolution:
+      state === 'settled'
+        ? { state, entryId: required(form, 'entryId', 'el movimiento') }
+        : state === 'skipped'
+          ? { state, note: text(form, 'note') || null }
+          : { state },
+  })
+  const messages = { settled: 'Movimiento vinculado.', skipped: 'Omitida.', pending: 'Quedó pendiente.' }
+  return outcome(await resolveOccurrenceCase(command, { planning }), () => ({
+    status: 'done',
+    message: messages[command.resolution.state],
   }))
 }
