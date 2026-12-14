@@ -25,6 +25,7 @@ const TABLES = [
   'public.card_terms',
   'public.card_statements',
   'public.installment_plans',
+  'public.closing_payment_answers',
   'public.recurrences',
   'public.recurrence_versions',
   'public.recurrence_ends',

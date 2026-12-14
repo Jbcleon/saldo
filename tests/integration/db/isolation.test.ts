@@ -43,6 +43,9 @@ const cardPlan = () => ({
   ...{ idempotency: manual(), entryId: purchase, count: 3, interest: 'none' as const, firstClosingOn: '2026-02-20' },
 })
 
+let closingPayment: EntryId
+const closingAnswer = () => ({ idempotency: manual(), entryId: closingPayment, answer: 'excluded' as const })
+
 let recurrenceId: string
 let goalId: string
 let loan: AccountId
@@ -96,6 +99,9 @@ beforeAll(async () => {
   unwrap(await db.ledger(ANA).cards.setTerms(cardTerms()))
   unwrap(await db.ledger(ANA).cards.recordStatement(cardStatement()))
   unwrap(await db.ledger(ANA).cards.setInstallmentPlan(cardPlan()))
+  const settled = transfer('debt_payment', [bank, money('CLP', 1n)], [card, money('CLP', 1n)])
+  closingPayment = unwrap(await post(db.ledger(ANA), { ...settled, postedOn: '2026-01-20' })).entryId
+  unwrap(await db.ledger(ANA).cards.answerClosingPayment(closingAnswer()))
   const unopened = await openAccount(db.ledger(ANA), 'cash', 'CLP', false)
   unwrap(await db.ledger(ANA).recordOpening({ idempotency: manual(), accountId: unopened, opening: null }))
   const { planning } = db.ledger(ANA)
@@ -125,6 +131,7 @@ const OWNED = [
   'categories',
   'classification_splits',
   'classifications',
+  'closing_payment_answers',
   'connections',
   'goal_reserves',
   'goal_versions',
@@ -285,6 +292,7 @@ describe('comandos y consultas', () => {
     expect(await beto.cards.setTerms(cardTerms())).toEqual(notFound)
     expect(await beto.cards.recordStatement(cardStatement())).toEqual(notFound)
     expect(await beto.cards.setInstallmentPlan(cardPlan())).toEqual(notFound)
+    expect(await beto.cards.answerClosingPayment(closingAnswer())).toEqual(notFound)
     expect(unwrap(await beto.cards.basis({ accountId: null }))).toEqual([])
     expect(await beto.planning.saveRecurrence(recurrence(null))).toEqual(notFound)
     expect(await beto.planning.saveRecurrence(recurrence(recurrenceId, own))).toEqual(notFound)
@@ -365,6 +373,7 @@ describe('comandos y consultas', () => {
         () => ledger.cards.setTerms(cardTerms()),
         () => ledger.cards.recordStatement(cardStatement()),
         () => ledger.cards.setInstallmentPlan(cardPlan()),
+        () => ledger.cards.answerClosingPayment(closingAnswer()),
         () => ledger.planning.basis(),
         () => ledger.planning.saveRecurrence(recurrence(null)),
         () => ledger.planning.endRecurrence(ending()),

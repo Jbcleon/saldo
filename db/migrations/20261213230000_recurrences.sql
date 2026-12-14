@@ -1,20 +1,6 @@
 -- Planificación: lo que se espera cobrar o pagar. Nada de esto escribe asientos ni cambia saldos. Las tablas solo crecen:
 -- cada cambio es una versión nueva y las anteriores quedan como historial.
 
-/*
- * Lo guardado tiene que reproducir lo pedido, letra por letra: es lo que después permite recalcular la huella del comando.
- * También rechaza claves de más y otras escrituras del mismo valor.
- */
-create function private.require_same(requested jsonb, saved jsonb) returns void
-language plpgsql immutable set search_path = ''
-as $$
-begin
-  if requested::text is distinct from saved::text then
-    perform private.fail('invalid_input', 'noncanonical');
-  end if;
-end
-$$;
-
 -- Para que otras tablas se refieran a una cuenta sin repetir su unidad.
 alter table public.accounts add unique (id, owner_id);
 
@@ -102,45 +88,9 @@ create table public.occurrence_resolutions (
 create index occurrence_resolutions_recurrence on public.occurrence_resolutions (recurrence_id, expected_on, number desc);
 create index occurrence_resolutions_entry on public.occurrence_resolutions (entry_id, owner_id);
 
-/* Tabla de la que el propietario lee lo suyo y los comandos solo agregan. */
-create function private.protect_history(item regclass) returns void
-language plpgsql set search_path = ''
-as $$
-begin
-  execute format(
-    'create trigger append_only before update or delete or truncate on %s
-       for each statement execute function private.reject_change()', item);
-  execute format('alter table %s enable row level security', item);
-  execute format('revoke all on %s from public, anon, authenticated, service_role', item);
-  execute format(
-    'create policy owner_select on %s for select to authenticated, saldo_ledger
-       using (owner_id = (select private.current_owner()))', item);
-  execute format(
-    'create policy ledger_insert on %s for insert to saldo_ledger
-       with check (owner_id = (select private.current_owner()))', item);
-  execute format('grant select on %s to authenticated, saldo_ledger', item);
-  execute format('grant insert on %s to saldo_ledger', item);
-end
-$$;
 select private.protect_history(item) from unnest(array[
   'public.recurrences', 'public.recurrence_versions', 'public.recurrence_ends', 'public.occurrence_resolutions'
 ]::regclass[]) item;
-
-/* Publica un comando de `private` como RPC. Corre como `saldo_ledger`, que no puede crear funciones por su cuenta. */
-create function private.publish_command(command text) returns void
-language plpgsql set search_path = ''
-as $$
-begin
-  execute format('grant execute on function private.%I(jsonb) to authenticated', command);
-  execute 'grant create on schema private to saldo_ledger';
-  execute format('alter function private.%I(jsonb) owner to saldo_ledger', command);
-  execute 'revoke create on schema private from saldo_ledger';
-  execute format(
-    'create function public.%1$I(request jsonb) returns jsonb language sql set search_path = ''''
-       as $body$ select private.%1$I(request) $body$', command);
-  execute format('grant execute on function public.%I(jsonb) to authenticated', command);
-end
-$$;
 
 /* -------------------------------------------------- Condiciones y fechas */
 
@@ -506,7 +456,7 @@ grant execute on function
   private.resolution_json(public.occurrence_resolutions)
 to authenticated, saldo_ledger;
 grant execute on function
-  private.require_same(jsonb, jsonb), private.recurrence_content(public.recurrence_versions),
+  private.recurrence_content(public.recurrence_versions),
   private.recurrence_end_content(public.recurrence_ends), private.occurrence_content(public.occurrence_resolutions),
   private.owned_recurrence(uuid, uuid), private.owned_account(uuid, uuid), private.optional_money(text, bigint)
 to saldo_ledger;
