@@ -32,6 +32,7 @@ const TABLES = [
   'public.occurrence_resolutions',
   'public.goals',
   'public.goal_versions',
+  'public.goal_statuses',
   'public.goal_reserves',
   'public.loan_schedules',
   'public.loan_installments',

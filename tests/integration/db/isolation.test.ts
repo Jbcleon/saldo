@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { type AccountId, type CategoryId, type EntryId, type Goal, money, type PostEntryRequest } from '@/contracts'
+import {
+  type AccountId,
+  type CategoryId,
+  type EntryId,
+  type Goal,
+  type GoalStatus,
+  money,
+  type PostEntryRequest,
+} from '@/contracts'
 import {
   ANON,
   asSession,
@@ -60,8 +68,9 @@ const occurrence = () => ({
   resolution: { state: 'settled' as const, entryId },
 })
 const goal = (id: string | null, covers: Goal['covers'] = null) => ({
-  ...{ idempotency: manual(), goalId: id, name: 'Viaje', target: null, targetOn: null, covers, archived: false },
+  ...{ idempotency: manual(), goalId: id, name: 'Viaje', target: null, targetOn: null, covers },
 })
+const goalStatus = (status: GoalStatus) => ({ idempotency: manual(), goalId, status })
 const reserve = (id: string, accountId: AccountId, minor = 1n) => ({
   ...{ idempotency: manual(), goalId: id, accountId, amount: money('CLP', minor) },
 })
@@ -111,6 +120,7 @@ beforeAll(async () => {
   goalId = unwrap(await planning.saveGoal(goal(null))).goalId
   const saved = await openAccount(db.ledger(ANA), 'savings', 'CLP')
   unwrap(await post(db.ledger(ANA), clpSingle('income', saved, 10n)))
+  unwrap(await planning.setGoalStatus(goalStatus('active')))
   unwrap(await planning.setReserve(reserve(goalId, saved, 10n)))
   loan = await openAccount(db.ledger(ANA), 'consumer_loan', 'CLP')
   unwrap(await planning.setLoanSchedule(loanSchedule()))
@@ -134,6 +144,7 @@ const OWNED = [
   'closing_payment_answers',
   'connections',
   'goal_reserves',
+  'goal_statuses',
   'goal_versions',
   'goals',
   'installment_plans',
@@ -302,6 +313,7 @@ describe('comandos y consultas', () => {
     expect(await beto.planning.saveGoal(goal(goalId))).toEqual(notFound)
     expect(await beto.planning.saveGoal(goal(null, { kind: 'recurrence', recurrenceId }))).toEqual(notFound)
     expect(await beto.planning.saveGoal(goal(null, { kind: 'debt', accountId: card }))).toEqual(notFound)
+    expect(await beto.planning.setGoalStatus(goalStatus('cancelled'))).toEqual(notFound)
     expect(await beto.planning.setReserve(reserve(goalId, own))).toEqual(notFound)
     expect(await beto.planning.setLoanSchedule(loanSchedule())).toEqual(notFound)
     expect(await beto.planning.settleLoanInstallment(settlement([]))).toEqual(notFound)
@@ -379,6 +391,7 @@ describe('comandos y consultas', () => {
         () => ledger.planning.endRecurrence(ending()),
         () => ledger.planning.resolveOccurrence(occurrence()),
         () => ledger.planning.saveGoal(goal(null)),
+        () => ledger.planning.setGoalStatus(goalStatus('completed')),
         () => ledger.planning.setReserve(reserve(goalId, bank)),
         () => ledger.planning.setLoanSchedule(loanSchedule()),
         () => ledger.planning.settleLoanInstallment(settlement([])),

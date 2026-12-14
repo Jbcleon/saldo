@@ -172,6 +172,7 @@ export function createLedger(client: RpcClient): Ledger {
       endRecurrence: (request) => call('end_recurrence', request),
       resolveOccurrence: (request) => call('resolve_occurrence', request),
       saveGoal: (request) => call('save_goal', request),
+      setGoalStatus: (request) => call('set_goal_status', request),
       setReserve: (request) => call('set_reserve', request),
       setLoanSchedule: (request) => call('set_loan_schedule', request),
       settleLoanInstallment: (request) => call('settle_loan_installment', request),
