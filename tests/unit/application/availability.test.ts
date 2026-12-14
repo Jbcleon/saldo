@@ -127,7 +127,7 @@ const card = (owed: bigint, total: bigint, terms: CardBasis['terms'] | undefined
   institution: null,
   terms: terms === undefined ? { effectiveFrom: '2026-01-01', creditLimit: null, closingDay: 20, dueDay: 5 } : terms,
   statement: { id: uuid(99), closingOn: '2026-03-20', dueOn: '2026-04-05', total: clp(total), minimum: null },
-  sinceClosing: { quantityAtClosing: clp(-total), payments: clp(0n) },
+  sinceClosing: { quantityAtClosing: clp(-total), payments: clp(0n), onClosing: [] },
   plans: [],
 })
 const withCard = (owed: bigint, total = owed) => ({
@@ -455,6 +455,23 @@ describe('desglose de cada cifra', () => {
       },
     ])
   })
+})
+
+it('un pago del día del cierre sin aclarar deja estimado lo libre', () => {
+  const closing = card(50_000n, 50_000n)
+  const sinceClosing = { quantityAtClosing: clp(-50_000n), payments: clp(0n) }
+  const answered = (answer: 'excluded' | null) =>
+    view({
+      ...withCard(50_000n),
+      cards: [
+        {
+          ...closing,
+          sinceClosing: { ...sinceClosing, onClosing: [{ entryId: entryId(1), amount: clp(1n), answer }] },
+        },
+      ],
+    })
+  expect(answered(null).free).toMatchObject({ state: 'estimated', reasons: ['pending_review'] })
+  expect(answered('excluded').payments).toMatchObject([{ kind: 'card', amount: known(49_999n) }])
 })
 
 describe('ocurrencias confirmadas', () => {

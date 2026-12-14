@@ -25,6 +25,7 @@ const TABLES = [
   'public.card_terms',
   'public.card_statements',
   'public.installment_plans',
+  'public.closing_payment_answers',
 ] as const
 const REFERENCE_TABLES = ['public.units']
 
