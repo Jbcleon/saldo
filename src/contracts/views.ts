@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { SplitSchema } from './commands'
+import { EvidenceSchema, MOVEMENT_ORIGINS } from './institutions'
 import {
   AccountPositionSchema,
   ENTRY_KINDS,
@@ -100,6 +101,7 @@ export const MovementSchema = z.strictObject({
   entryId: EntryIdSchema.nullable(),
   kind: z.enum(ENTRY_KINDS),
   status: z.enum(MOVEMENT_STATUSES),
+  origin: z.enum(MOVEMENT_ORIGINS),
   occurredOn: CalendarDateSchema,
   postedOn: CalendarDateSchema.nullable(),
   description: LabelSchema,
@@ -142,6 +144,8 @@ export const EntryDetailSchema = z.strictObject({
   splits: z.array(SplitSchema).max(50),
   /** Devoluciones vigentes; `null` si el asiento no es un gasto. */
   refunded: RefundedSchema.nullable(),
+  /** Documentos y avisos que lo respaldan; vacía si solo lo registró la persona o si se revirtió. */
+  evidence: z.array(EvidenceSchema),
 })
 export type EntryDetail = z.infer<typeof EntryDetailSchema>
 

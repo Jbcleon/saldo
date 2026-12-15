@@ -26,6 +26,7 @@ const detailOf = (entry: JournalEntry, refunded = 0n, splits: Split[] = []): Ent
   entry,
   splits,
   refunded: entry.kind === 'expense' ? (refundOf(entry, refunded, refunded)?.refunded ?? null) : null,
+  evidence: [],
 })
 
 describe('revertir', () => {

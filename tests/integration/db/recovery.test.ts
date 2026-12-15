@@ -1,6 +1,16 @@
 import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { type AccountId, type EntryId, type Money, money, type PlanningBasis, type PostEntryRequest } from '@/contracts'
+import {
+  type AccountId,
+  type EntryId,
+  LinkSourceAccountRequestSchema,
+  type Money,
+  money,
+  type PlanningBasis,
+  type PostEntryRequest,
+  ReceiveImportRequestSchema,
+  recordReference,
+} from '@/contracts'
 import { buildOpening } from '@/domain/ledger'
 import { exportData, restoreData } from '@/infrastructure/db/backup'
 import {
@@ -36,6 +46,11 @@ let beto: string
 let purchase: EntryId
 let reported: Record<'december' | 'first' | 'corrected', string>
 let retry: PostEntryRequest
+let imported: Record<
+  'born' | 'existing' | 'linked' | 'pending' | 'confirmed' | 'retried' | 'reopened' | 'connection',
+  string
+>
+const LINK = { institutionId: 'banco-ejemplo', ref: '1111', unit: 'CLP' }
 
 const CARD = {
   ...{ name: 'Tarjeta', institution: null, productKind: 'credit_card' as const, unit: 'CLP' as const },
@@ -58,6 +73,7 @@ const snapshot = async (db: TestDatabase, subject: string) => ({
   cards: unwrap(await db.ledger(user(subject)).cards.basis({ accountId: null })),
   movements: unwrap(await db.ledger(user(subject)).movements(everyMovement)),
   planning: planned(unwrap(await db.ledger(user(subject)).planning.basis())),
+  imports: unwrap(await db.ledger(user(subject)).imports.basis()),
 })
 const relink = (owner: string, subject: string) =>
   recovered.admin.query('select private.relink_owner($1, $2, $3)', [owner, subject, 'Recuperación ensayada'])
@@ -176,6 +192,80 @@ async function schedule(ledger: ReturnType<TestDatabase['ledger']>, bank: Accoun
   unwrap(await planning.setHorizon({ ...key(), horizon: 6 }))
 }
 
+/** Un documento con cada situación, otro que respalda el mismo asiento, una regla con dos versiones y tres turnos. */
+async function importing(ledger: ReturnType<TestDatabase['ledger']>, bank: AccountId, visa: AccountId) {
+  const { imports } = ledger
+  const movement = (key: string, amount: bigint) => ({
+    key,
+    content: {
+      type: 'movement',
+      movement: {
+        ...{ externalId: null, occurredOn: '2026-01-15', postedOn: '2026-01-16', direction: 'out' },
+        ...{ amount: money('CLP', amount), original: null, description: `Comercio ${key}`, nature: 'purchase' },
+        ...{ installment: null, locator: 'fila' },
+      },
+    },
+  })
+  const bill = { closingOn: '2026-03-20', dueOn: '2026-04-05', total: money('CLP', 7_777n), minimum: null }
+  const receive = async (channel: 'file' | 'email', sections: object[]) =>
+    unwrap(
+      await imports.receive(
+        ReceiveImportRequestSchema.parse({
+          ...{ connection: { channel, provider: 'ejemplo' }, institutionId: 'banco-ejemplo', adapterVersion: 1 },
+          ...{ sourceId: `banco-ejemplo.${channel}`, document: { key: channel, name: channel, issuedOn: null } },
+          ...{ sections, notices: [] },
+        }),
+      ),
+    )
+  const account = (ref: string, kind: string) => ({ ref, unit: 'CLP', products: [kind] })
+  const rows = ['a', 'b', 'c', 'd', 'e', 'f'].map((key, index) => movement(key, 101n + BigInt(index)))
+  const { connectionId } = await receive('file', [
+    { account: account('1111', 'checking'), accountId: null, records: rows },
+    {
+      ...{ account: account('2222', 'credit_card'), accountId: visa },
+      records: [movement('g', 900n), { key: 'estado', content: { type: 'statement', statement: bill } }],
+    },
+  ])
+  const ids = unwrap(await imports.basis()).pending.map(({ id }) => id)
+  const id = (index: number) => ids[index] as string
+  unwrap(await imports.linkAccount(LinkSourceAccountRequestSchema.parse({ ...LINK, accountId: bank })))
+  const key = (index: number, attempt = 1) => ({
+    ...{ source: 'file' as const, connectionId, reference: recordReference(id(index), attempt) },
+  })
+  const confirm = async (index: number, attempt = 1) => {
+    const operation = { ...clpSingle('expense', bank, 101n + BigInt(index)), idempotency: key(index, attempt) }
+    return unwrap(await post(ledger, operation)).entryId
+  }
+  const born = await confirm(0)
+  const undone = await confirm(1)
+  unwrap(await ledger.reverse({ idempotency: manual(), entryId: undone, reversedOn: '2026-02-01', reason: 'Error' }))
+  await confirm(1, 2)
+  const existing = unwrap(await post(ledger, clpSingle('expense', bank, 103n))).entryId
+  unwrap(await imports.resolve({ action: 'link', recordId: id(2), entryId: existing }))
+  unwrap(await imports.resolve({ action: 'dismiss', recordId: id(3), note: 'Repetido' }))
+  unwrap(await imports.resolve({ action: 'dismiss', recordId: id(4), note: null }))
+  unwrap(await imports.resolve({ action: 'reopen', recordId: id(4) }))
+  unwrap(await ledger.cards.recordStatement({ idempotency: key(7), accountId: visa, ...bill }))
+  await receive('email', [{ account: account('1111', 'checking'), accountId: null, records: [movement('a', 101n)] }])
+  const notice = unwrap(await imports.basis()).pending.at(-1)?.id ?? ''
+  unwrap(await imports.resolve({ action: 'link', recordId: notice, entryId: born }))
+  const rule = { direction: null, institutionId: null, accountId: null, enabled: true }
+  const categoryId = await createCategory(ledger, 'Importada')
+  const first = { idempotency: manual(), ruleId: null, contains: 'Comercio', categoryId, ...rule }
+  const { ruleId } = unwrap(await imports.saveRule(first))
+  unwrap(await imports.saveRule({ ...first, idempotency: manual(), ruleId, contains: 'Comercio a' }))
+  const turn = async () =>
+    unwrap(await imports.startSync({ connection: { channel: 'email', provider: 'ejemplo' } })).syncId
+  const read = { cursor: 'punto-1', gap: { from: '2026-01-01', to: '2026-01-02' }, ignored: 2, unreadable: 0 }
+  unwrap(await imports.finishSync({ result: 'completed', syncId: await turn(), ...read }))
+  unwrap(await imports.finishSync({ result: 'failed', syncId: await turn(), reason: 'unavailable' }))
+  // A mano sí se puede registrar algo anterior a la apertura de la cuenta.
+  const early = { occurredOn: '2025-12-30', postedOn: '2025-12-30', idempotency: manual('antes-de-abrir') }
+  unwrap(await post(ledger, { ...clpSingle('expense', bank, 105n), ...early }))
+  const records = { linked: id(2), pending: id(6), confirmed: id(0), retried: id(1), reopened: id(4) }
+  imported = { born, existing, connection: connectionId, ...records }
+}
+
 beforeAll(async () => {
   lost = await createDatabase()
   recovered = await createDatabase()
@@ -217,6 +307,7 @@ beforeAll(async () => {
   reported = { december, first, corrected: await report({ total: money('CLP', 30_100n) }) }
   await answer('included')
   await schedule(ledger, bank, visa)
+  await importing(ledger, bank, visa)
   const discarded = { operation: clpSingle('expense', bank, 3n), reason: 'fx_missing' }
   const { reviewId } = unwrap(await ledger.enqueue(discarded))
   unwrap(await ledger.resolve({ action: 'dismiss', reviewId, note: 'Duplicada' }))
@@ -391,6 +482,50 @@ describe('restauración', () => {
     ['los pagos de una cuota omitidos', 'public.loan_settlement_entries', () => '[]'],
     ['el horizonte', 'public.planning_horizons', (rows) => rows.replace('"months": 6', '"months": 12')],
     ['el calendario de un crédito sin cuotas', 'public.loan_installments', () => '[]'],
+    ['un documento importado', 'public.import_batches', (rows) => rows.replace('"known": 0', '"known": 1')],
+    ['las decisiones omitidas', 'public.import_decisions', () => '[]'],
+    [
+      'el importe de un registro pendiente',
+      'public.import_records',
+      (rows) => rows.replace('"minor": "106"', '"minor": "107"'),
+    ],
+    [
+      'un registro omitido',
+      'public.import_records',
+      (rows) => JSON.stringify(JSON.parse(rows).filter(({ id }: { id: string }) => id !== imported.pending)),
+    ],
+    ['el asiento vinculado', 'public.import_decisions', (rows) => rows.replace(imported.existing, imported.born)],
+    ['una decisión', 'public.import_decisions', (rows) => rows.replace('"action": "reopen"', '"action": "dismiss"')],
+    [
+      'una decisión sobre un registro confirmado',
+      'public.import_decisions',
+      (rows) => {
+        const decisions = JSON.parse(rows).map((row: { record_id: string; version: number }) =>
+          row.record_id === imported.linked && row.version === 2 ? { ...row, record_id: imported.confirmed } : row,
+        )
+        return JSON.stringify(decisions)
+      },
+    ],
+    [
+      'el intento de un registro',
+      'private.commands',
+      (rows) => rows.replace(recordReference(imported.retried, 2), recordReference(imported.retried, 3)),
+    ],
+    [
+      'un asiento anterior a la apertura atribuido a un documento',
+      'private.commands',
+      (rows) =>
+        JSON.stringify(
+          JSON.parse(rows).map((row: { reference: string }) => {
+            if (row.reference !== 'antes-de-abrir') return row
+            const reference = recordReference(imported.reopened, 1)
+            return { ...row, source: 'file', connection_id: imported.connection, reference }
+          }),
+        ),
+    ],
+    ['el texto de una regla', 'public.category_rules', (rows) => rows.replace('"Comercio a"', '"Comercio b"')],
+    ['la versión de un vínculo', 'public.source_links', (rows) => rows.replace('"version": 1', '"version": 2')],
+    ['el orden de los turnos', 'public.sync_runs', (rows) => rows.replace('"number": 2', '"number": 3')],
     ['una operación en revisión', 'public.reviews', (rows) => rows.replace('"minor": "1"', '"minor": "2"')],
   ])('rechaza un respaldo coherente con %s alterada', async (_, table, change) => {
     const [head = '', ...contents] = backup.split('\n')

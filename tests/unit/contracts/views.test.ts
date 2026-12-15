@@ -82,6 +82,7 @@ describe('las vistas no pierden la fecha de una cotización de referencia', () =
       entryId: '00000000-0000-4000-9000-000000000001',
       kind: 'expense',
       status: 'confirmed',
+      origin: 'imported',
       occurredOn: '2026-01-18',
       postedOn: '2026-01-19',
       description: 'Caso sintético',
