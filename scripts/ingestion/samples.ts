@@ -109,7 +109,7 @@ async function cardStatement(session: SaldoSession): Promise<CardStatement> {
 
 const full = (date: CalendarDate) => date.split('-').reverse().join('/')
 
-function mailsAt(today: CalendarDate): SimulatedMail[] {
+export function mailsAt(today: CalendarDate): SimulatedMail[] {
   const from = ['avisos', 'bancochile.cl'].join('@')
   const items: [days: number, subject: string, text: (on: string) => string][] = [
     [

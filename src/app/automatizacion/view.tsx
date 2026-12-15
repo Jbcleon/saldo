@@ -59,7 +59,13 @@ function List({ records, names }: { records: ImportedRecord[]; names: Map<string
   )
 }
 
-export function Automation({ basis, institutions, accounts, categories }: Props) {
+export function Automation({
+  basis,
+  institutions,
+  accounts,
+  categories,
+  samples = false,
+}: Props & { samples?: boolean }) {
   const names = new Map(accounts.map(({ id, name }) => [id, name]))
   const email = basis.connections.find(({ channel }) => channel === 'email')
   return (
@@ -87,6 +93,16 @@ export function Automation({ basis, institutions, accounts, categories }: Props)
 
       <Section title="Cargar un documento">
         <Upload action={actions.uploadDocument} institutions={institutions.map(({ id, name }) => ({ id, name }))} />
+        {samples ? (
+          <p className="mt-4 text-ink-soft text-sm">
+            Para este entorno puedes{' '}
+            <a href="/muestras/cartola.csv" download className="text-brand underline underline-offset-4">
+              descargar una cartola ficticia
+            </a>
+            . Crea una cuenta de prueba con saldo inicial de $100.000, a una fecha anterior a los movimientos. Revisa
+            cada uno antes de confirmarlo.
+          </p>
+        ) : null}
       </Section>
 
       <Section title="Correo">
