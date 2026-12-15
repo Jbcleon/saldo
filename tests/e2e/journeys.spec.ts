@@ -347,7 +347,7 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   await page.goto(`${base}/automatizacion`)
   await page.getByRole('link', { name: /Devolución importada/ }).click()
   await page.getByRole('link', { name: 'Devolución', exact: true }).click()
-  const purchase = page.getByLabel('Compra devuelta')
+  const purchase = page.getByLabel('Compra devuelta', { exact: true })
   const purchaseId = await purchase.getByRole('option').filter({ hasText: 'Importado recorrido' }).getAttribute('value')
   if (!purchaseId) throw new Error('sin compra para devolver')
   await purchase.selectOption(purchaseId)
