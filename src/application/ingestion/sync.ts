@@ -1,5 +1,6 @@
 import {
   type CalendarDate,
+  CursorSchema,
   fail,
   type Instant,
   ok,
@@ -74,12 +75,16 @@ export async function syncFeed<T>(
     }
     const counts = { ...NOTHING }
     let next: string | null = null
-    let reached = ''
+    let reached: string | null = null
     for (let pages = 0; ; pages++) {
       const page: Result<FeedPage<T>> = pages === 0 ? first : await readPage(feed, from, next)
       if (!page.ok) return page
       if (page.value.state === 'expired' || pages >= MAX_PAGES) return fail('unavailable', 'feed')
-      if (pages === 0) reached = page.value.cursor
+      if (reached === null && page.value.cursor !== null) {
+        const parsed = CursorSchema.safeParse(page.value.cursor)
+        if (!parsed.success) return fail('unavailable', 'feed')
+        reached = parsed.data
+      }
       for (const item of page.value.items) {
         const received = await receiveItem(item, feed, adaptersOf, { imports, institutions })
         if (!received.ok) return received
@@ -89,7 +94,9 @@ export async function syncFeed<T>(
         counts.unreadable += received.value.unreadable
       }
       next = page.value.nextPage
-      if (next === null) return ok({ summary: { ...counts, gap }, cursor: reached })
+      if (next === null) {
+        return reached === null ? fail('unavailable', 'feed') : ok({ summary: { ...counts, gap }, cursor: reached })
+      }
     }
   }
 

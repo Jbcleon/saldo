@@ -100,8 +100,9 @@ export type FeedPage<T> =
       readonly items: readonly FeedItem<T>[]
       /** `null` en la última. */
       readonly nextPage: string | null
-      /** Desde dónde seguir la próxima vez sin perder lo que llegue mientras se lee. Vale el de la primera página. */
-      readonly cursor: string
+      /** Punto seguro para la próxima lectura. Puede llegar en cualquier página; null si aún no está disponible.
+       * Se conserva el primero recibido y solo se guarda tras persistir todas las páginas. */
+      readonly cursor: string | null
     }
   /** El proveedor ya no conserva lo que hubo desde ese punto. */
   | { readonly state: 'expired' }

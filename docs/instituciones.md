@@ -49,3 +49,16 @@ No se tocan el dominio, los casos de uso, la base ni la interfaz. Si hace falta,
 ## Probarlo en local
 
 `pnpm db:local --escenario` arma la base del escenario y deja documentos y correos ficticios en `data/importacion`, fuera de Git. Para simular que llega un correo, agrégalo al final de `correos.json`.
+
+## Agregar un proveedor de correo
+
+Un proveedor implementa IncrementalFeed<MailMessage>; no interpreta bancos ni registra movimientos. El adaptador bancario sigue traduciendo el aviso normalizado. syncFeed recibe ambas listas por inyección, sin condicionales por proveedor.
+
+- GmailFeed y OutlookFeed reciben puertos GmailApi y GraphApi independientes. **Solo se prueban con respuestas sintéticas**: no hay clientes HTTP, OAuth, tokens ni conexiones reales. La aplicación conserva su buzón ficticio.
+- La identidad de la conexión diferencia proveedores. El propietario sigue saliendo de la sesión.
+- Cada página puede entregar un cursor nulo. El proceso conserva el primer checkpoint disponible y solo lo confirma después de persistir todas las páginas. Sin checkpoint válido, falla y conserva el anterior. Gmail entrega el inicial; Outlook, el enlace opaco final completo.
+- Un checkpoint vencido solicita relectura acotada; los registros se deduplican por su identidad y las brechas quedan visibles. Un permiso retirado se distingue de una caída.
+- Una lectura de mensaje fallida detiene la vuelta y conserva el punto anterior; solo se omiten eliminados o carpetas excluidas. Los cuerpos son datos no confiables. Se normalizan en memoria; no se ejecuta HTML ni se persiste el cuerpo. La procedencia exige un resultado de autenticación del proveedor, nunca solo el nombre visible del remitente.
+- Un proveedor nuevo se prueba con el mismo proceso: varias páginas, checkpoint inicial o final, fallo intermedio, reintento, duplicados, expiración y revocación. tests/unit/ingestion/providers.test.ts incluye un tercer proveedor ficticio sin cambiar el proceso.
+
+Referencias de los contratos: [sincronización Gmail](https://developers.google.com/workspace/gmail/api/guides/sync) y [delta de Microsoft Graph](https://learn.microsoft.com/en-us/graph/delta-query-messages). Antes de autorizar conexiones reales deben verificarse consentimiento, permisos exclusivamente de lectura, autenticidad de los encabezados entregados por cada proveedor, minimización, revocación y límites vigentes. El filtro inicial por fecha de Graph devuelve hasta 5.000 mensajes: el transporte futuro debe asegurar cobertura mediante lectura completa o ventanas verificadas. Los permisos candidatos son gmail.readonly y Mail.Read delegado; no se han concedido.
