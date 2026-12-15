@@ -1,10 +1,10 @@
 // Base de desarrollo en Docker, solo en este equipo y con datos sintéticos. Se puede repetir: aplica lo que falte.
 // `--reset` borra su contenido y la crea de nuevo. Con `SALDO_DATABASE_URL` en otro puerto usa un contenedor aparte, para
 // que dos worktrees no compartan la base. Con `--escenario` prepara una base propia con seis meses de movimientos
-// inventados; nunca los mezcla con los de `saldo_local`.
+// inventados, y deja documentos y correos ficticios para importarlos; nunca los mezcla con los de `saldo_local`.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { setTimeout as wait } from 'node:timers/promises'
 import { Client } from 'pg'
 import { LOCAL_DATABASE_URL, LOCAL_SUBJECT, requireLoopback } from '../../src/infrastructure/runtime.ts'
@@ -155,7 +155,9 @@ async function prepareScenario(client) {
     const { closeLocalSessions, openLocalSession } = await import('../../src/infrastructure/local/session.ts')
     const { loadScenario } = await import('./scenario.ts')
     try {
-      await loadScenario(openLocalSession(target.href), today)
+      const session = openLocalSession(target.href)
+      await loadScenario(session, today)
+      await writeSamples(session, today)
     } finally {
       await closeLocalSessions()
     }
@@ -163,6 +165,18 @@ async function prepareScenario(client) {
   }
   console.log(`Escenario al ${today}. Para armarlo de nuevo con la fecha de hoy: pnpm db:local --escenario --reset`)
   console.log(`Inicia la aplicación con SALDO_DATABASE_URL=${target.href} pnpm dev:local`)
+}
+
+/** Documentos y correos inventados para probar la importación. Quedan fuera de Git. */
+async function writeSamples(session, today) {
+  const { samplesFor } = await import('../ingestion/samples.ts')
+  const { MAILBOX_FILE, SAMPLES_FOLDER } = await import('../../src/infrastructure/local/mailbox.ts')
+  const root = new URL('../../', import.meta.url)
+  const { files, mails } = await samplesFor(session, today)
+  mkdirSync(new URL(`${SAMPLES_FOLDER}/`, root), { recursive: true })
+  for (const { name, bytes } of files) writeFileSync(new URL(`${SAMPLES_FOLDER}/${name}`, root), bytes)
+  writeFileSync(new URL(MAILBOX_FILE, root), JSON.stringify(mails, null, 2))
+  console.log(`Documentos y correos ficticios en ${SAMPLES_FOLDER}`)
 }
 
 startContainer()

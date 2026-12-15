@@ -24,6 +24,7 @@
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm scan && pnpm build"
   },
   "dependencies": {
+    "@e965/xlsx": "0.20.3",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "geist": "1.10.0",
@@ -35,6 +36,7 @@
     "react-dom": "19.3.1",
     "recharts": "3.11.3",
     "tailwind-merge": "3.7.3",
+    "unpdf": "2.2.3",
     "zod": "4.6.7"
   },
   "devDependencies": {

@@ -1,10 +1,14 @@
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { readCards } from '@/application/cards'
+import { inspectDocument } from '@/application/ingestion/documents'
+import { readWith } from '@/application/ingestion/registry'
 import { readPlanning } from '@/application/planning'
 import { money } from '@/contracts'
+import { CATALOG } from '@/infrastructure/ingestion/catalog'
 import { LOCAL_SUBJECT } from '@/infrastructure/runtime'
 import { loadScenario } from '../../scripts/db/scenario'
 import { publishQuotes, seedOwner } from '../../scripts/db/seed.mjs'
+import { samplesFor } from '../../scripts/ingestion/samples'
 import { daysAgo, sessionFor, TODAY } from './application/support'
 import { createDatabase, type TestDatabase, unwrap } from './db/harness'
 
@@ -70,4 +74,18 @@ it.each(['2026-08-30', '2026-10-31'])('se arma igual al %s', { timeout: 120_000 
   const [loan] = unwrap(await session.planning.basis()).loans
   expect(loan?.settled).toHaveLength(6)
   expect(loan?.installments).toHaveLength(18)
+
+  // Los documentos ficticios corresponden a ese escenario: cada uno se reconoce y sus saldos cuadran.
+  const { files, mails } = await samplesFor(session, today)
+  const statement = unwrap(await session.cards.basis({ accountId: card?.accountId ?? null }))[0]?.statement
+  for (const { name, bytes } of files) {
+    const { parsed } = unwrap(await inspectDocument({ name, bytes, institutionId: null }, CATALOG))
+    expect(parsed.notices, name).toEqual(name.endsWith('.ofx') ? [{ code: 'totals_missing', locator: 'CLP' }] : [])
+    if (name.startsWith('tarjeta')) {
+      const { id: _, ...billed } = statement ?? { id: '' }
+      expect(parsed.sections[0]?.statement, name).toEqual(billed)
+    }
+  }
+  const readings = mails.map((mail) => readWith(mail, CATALOG.institutions, (item) => item.mails, null).ok)
+  expect(readings).toEqual([true, true, true, true, true, true, false, false, false])
 })
