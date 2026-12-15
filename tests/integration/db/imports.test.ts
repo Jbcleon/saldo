@@ -583,7 +583,7 @@ describe('sincronizar', () => {
         ignored: 0,
         unreadable: 0,
       }),
-    ).toContain('sync_results_cursor_check')
+    ).toBe('invalid_input')
     // El rechazo no consume el turno ni altera el último punto.
     unwrap(await completed(next.syncId, cursor))
     expect(unwrap(await start()).cursor).toBe(cursor)
