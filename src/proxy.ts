@@ -1,0 +1,45 @@
+import { type NextRequest, NextResponse } from 'next/server'
+import { runtimeOf } from '@/infrastructure/runtime'
+import { createPrivateClient, PRIVATE_CACHE_CONTROL } from '@/infrastructure/supabase/client'
+
+// Lista exacta: un sufijo de archivo nunca convierte una ruta financiera en pública.
+const PUBLIC_ASSETS = new Set(['/manifest.webmanifest', '/icon.svg', '/apple-icon', '/favicon.ico'])
+
+export async function proxy(request: NextRequest) {
+  const runtime = runtimeOf(process.env)
+  if (runtime.mode !== 'private') return NextResponse.next()
+  if (request.nextUrl.pathname.startsWith('/_next/static/') || request.nextUrl.pathname === '/_next/image')
+    return NextResponse.next()
+  const response = NextResponse.next()
+  const client = createPrivateClient(runtime, {
+    getAll: () => request.cookies.getAll(),
+    setAll(changes, headers) {
+      for (const { name, value, options } of changes) {
+        request.cookies.set(name, value)
+        response.cookies.set(name, value, options)
+      }
+      for (const [key, value] of Object.entries(headers)) response.headers.set(key, value)
+    },
+  })
+  const publicRoute = request.nextUrl.pathname === '/entrar' || PUBLIC_ASSETS.has(request.nextUrl.pathname)
+  if (!publicRoute) {
+    const { data, error } = await client.auth.getUser()
+    if (error || !data.user) {
+      const target = new URL('/entrar', runtime.appOrigin)
+      const denied = NextResponse.redirect(target, 303)
+      for (const cookie of response.cookies.getAll()) denied.cookies.set(cookie)
+      denied.headers.set('Cache-Control', PRIVATE_CACHE_CONTROL)
+      return denied
+    }
+  }
+  // Los cookies refrescados deben llegar al renderizado de esta misma solicitud.
+  const next = NextResponse.next({ request })
+  for (const cookie of response.cookies.getAll()) next.cookies.set(cookie)
+  for (const [key, value] of response.headers) next.headers.set(key, value)
+  next.headers.set('Cache-Control', PRIVATE_CACHE_CONTROL)
+  next.headers.set('Pragma', 'no-cache')
+  next.headers.set('Expires', '0')
+  return next
+}
+
+export const config = { matcher: '/:path*' }

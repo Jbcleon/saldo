@@ -35,7 +35,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
   const params = await searchParams
   const grouping: Grouping = first(params.agrupar) === 'producto' ? 'producto' : 'institucion'
   const reader = getReader(params)
-  const local = getMode() === 'local'
+  const local = getMode() !== 'demo'
   const [accounts, overview] = await Promise.all([reader.accounts(), reader.overview()])
 
   if (!accounts.ok || !overview.ok) {

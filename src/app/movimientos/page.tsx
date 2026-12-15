@@ -27,7 +27,7 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
   const params = await searchParams
   const reader = getReader(params)
   const query = parseQuery(params)
-  const local = getMode() === 'local'
+  const local = getMode() !== 'demo'
   const [page, accounts] = await Promise.all([reader.movements(query), reader.accounts()])
 
   if (!page.ok || !accounts.ok) {

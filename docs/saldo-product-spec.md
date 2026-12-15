@@ -1,6 +1,6 @@
 # Saldo — Especificación de producto e implementación
 
-**Versión:** 1.5 · 15 de diciembre de 2026
+**Versión:** 1.6 · 15 de diciembre de 2026
 **Estado:** Fase 0 completada y auditada; las tres primeras olas de la Fase 1 funcionan en local y con datos sintéticos. La cuarta ola de automatización está completada e integrada con datos sintéticos. El Product Owner autorizó la preparación de un preview privado en Amplify con datos sintéticos, sin gasto adicional y sujeto a los gates de seguridad y costo. Datos reales y producción no autorizados.
 **Propósito:** fuente de verdad para el coordinador de Claude Code, los agentes de implementación y Codex. El resumen público de la Fase 0 está en `docs/phase-0-summary.md`.
 
@@ -106,7 +106,7 @@ Onboarding: acceso privado → moneda/zona → productos y saldos de apertura �
 
 ## 5. Arquitectura y contratos
 
-Next.js App Router + TypeScript estricto, React, Tailwind, shadcn/ui adaptado, Recharts, Zod, React Hook Form cuando aporte, pnpm lockfile, Vitest y Playwright. Versiones fijadas tras pruebas, no actualizar por novedad. Monolito modular, sin Rust/microservicios/Redux por defecto. PostgreSQL + Data API + autenticación administrada Amplify. Fallback Vercel/Supabase u otro compatible si un gate posterior falla; no implementar dos proveedores simultáneamente. No acoplar dominio a SDK ni React.
+Next.js App Router + TypeScript estricto, React, Tailwind, shadcn/ui adaptado, Recharts, Zod, React Hook Form cuando aporte, pnpm lockfile, Vitest y Playwright. Versiones fijadas tras pruebas, no actualizar por novedad. Monolito modular, sin Rust/microservicios/Redux por defecto. PostgreSQL + Data API + autenticación administrada mediante adaptador. El Product Owner autorizó validar Supabase Free como backend y conservar Amplify como hosting privado de prueba. La identidad de Auth no se considera intercambiable: se comprueban roles, UUID, sesiones, RLS y restauración antes de habilitarlo. Solo un proveedor remoto activo; no implementar dos proveedores simultáneamente. No acoplar dominio a SDK ni React.
 
 Organización: `src/contracts` (esquemas y tipos compartidos), `src/domain/{money,ledger,credit,planning,portfolio}`, `src/application` (casos de uso y puertos), `src/infrastructure/{db,auth,ingestion}`, `src/app`, `src/components`, `db/migrations`, `tests/{cases,support,unit,integration,e2e}`. Las dependencias apuntan hacia `contracts` y las verifica el linter. La prueba de concepto de Fase 0 no se reutiliza ni se publica.
 

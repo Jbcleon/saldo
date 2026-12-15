@@ -20,6 +20,7 @@ import {
 } from '@/contracts'
 import { buildOperation, operationContext } from '@/domain/ledger'
 import { createLedger, type RpcClient } from '@/infrastructure/db/ledger'
+import { supabaseMigration } from '@/infrastructure/supabase/migrations'
 import { ACCOUNTS, type AccountKey } from '../../cases/operations'
 import { requireLocalTarget } from '../../support/targets'
 
@@ -86,7 +87,10 @@ const rpcOver = (client: Client, session: Session): RpcClient => ({
  * Base nueva y aislada, migrada por un rol sin superusuario, como en un servicio administrado. Con `until`, queda antes de
  * esa migración y `upgrade` aplica el resto: así se prueba actualizar una base con datos.
  */
-export async function createDatabase(until?: string) {
+export async function createDatabase(
+  until?: string,
+  provider: 'local' | 'supabase' = process.env.SALDO_TEST_PROVIDER === 'supabase' ? 'supabase' : 'local',
+) {
   const name = `saldo_test_${randomUUID().replaceAll('-', '').slice(0, 12)}`
   const root = await connect()
   await root.query(`create database ${name}`)
@@ -100,6 +104,16 @@ export async function createDatabase(until?: string) {
 
   const platform = await connect(name)
   await platform.query(readFileSync(new URL('../../../db/local/platform.sql', import.meta.url), 'utf8'))
+  if (provider === 'supabase') {
+    // Perfil local de Auth UUID: nunca modifica funciones de un proveedor remoto.
+    await platform.query(
+      'alter default privileges for role saldo_migrator in schema public grant execute on functions to anon, authenticated, service_role',
+    )
+    await platform.query('drop function auth.uid()')
+    await platform.query(
+      "create function auth.uid() returns uuid language sql stable set search_path = '' as $$ select (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid $$",
+    )
+  }
   await platform.end()
   const admin = await open('saldo_migrator')
   const first = until === undefined ? migrationFiles().length : migrationFiles().indexOf(until)
@@ -107,7 +121,8 @@ export async function createDatabase(until?: string) {
   const migrate = async (files: string[]) => {
     for (const file of files) {
       await admin.query('begin')
-      await admin.query(migrationSql(file))
+      const sql = migrationSql(file)
+      await admin.query(provider === 'supabase' ? supabaseMigration(file, sql) : sql)
       await admin.query('commit')
     }
   }

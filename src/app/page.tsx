@@ -39,7 +39,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   }
 
   const data = overview.value
-  const local = getMode() === 'local'
+  const local = getMode() !== 'demo'
   if (recent.value.items.length === 0 && data.liquid.state === 'unknown') {
     return (
       <>

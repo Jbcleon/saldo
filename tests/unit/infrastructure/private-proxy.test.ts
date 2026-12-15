@@ -1,0 +1,89 @@
+import { NextRequest } from 'next/server'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PRIVATE_CACHE_CONTROL } from '@/infrastructure/supabase/client'
+import { proxy } from '@/proxy'
+
+const auth = vi.hoisted(() => ({ getUser: vi.fn(), clients: [] as unknown[], refresh: false }))
+vi.mock('@/infrastructure/supabase/client', async (original) => {
+  const actual = await original<typeof import('@/infrastructure/supabase/client')>()
+  return {
+    ...actual,
+    createPrivateClient: (
+      _runtime: unknown,
+      cookies: { setAll: (changes: unknown[], headers: Record<string, string>) => void },
+    ) => {
+      const client = {
+        auth: {
+          getUser: async () => {
+            if (auth.refresh)
+              cookies.setAll(
+                [
+                  {
+                    name: '__Host-saldo-session',
+                    value: 'refreshed',
+                    options: { httpOnly: true, secure: true, sameSite: 'lax', path: '/' },
+                  },
+                ],
+                { 'Cache-Control': PRIVATE_CACHE_CONTROL },
+              )
+            return auth.getUser()
+          },
+        },
+      }
+      auth.clients.push(client)
+      return client
+    },
+  }
+})
+
+beforeEach(() => {
+  vi.stubEnv('SALDO_DATA_MODE', 'private')
+  vi.stubEnv('SALDO_SUPABASE_URL', 'https://syntheticproject.supabase.co')
+  vi.stubEnv('SALDO_SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_synthetic')
+  vi.stubEnv('SALDO_APP_ORIGIN', 'https://saldo.example.test')
+  auth.getUser.mockReset().mockResolvedValue({ data: { user: null }, error: null })
+  auth.clients.length = 0
+  auth.refresh = false
+})
+afterEach(() => vi.unstubAllEnvs())
+const request = (path: string) => new NextRequest(`https://saldo.example.test${path}`)
+
+describe('acceso privado y aislamiento de solicitudes', () => {
+  it.each(['/', '/cuentas', '/automatizacion', '/cuentas/falso.svg', '/_next/image-financiera'])(
+    'no entrega %s sin usuario validado',
+    async (path) => {
+      const response = await proxy(request(path))
+      expect(response.status).toBe(303)
+      expect(response.headers.get('location')).toBe('https://saldo.example.test/entrar')
+      expect(response.headers.get('cache-control')).toBe(PRIVATE_CACHE_CONTROL)
+      expect(auth.getUser).toHaveBeenCalledOnce()
+    },
+  )
+  it.each(['/entrar', '/manifest.webmanifest', '/icon.svg'])(
+    'permite recurso público %s sin llamar a Auth',
+    async (path) => {
+      expect((await proxy(request(path))).status).toBe(200)
+      expect(auth.getUser).not.toHaveBeenCalled()
+    },
+  )
+  it('no acepta un usuario cuando Auth informa error', async () => {
+    auth.getUser.mockResolvedValue({ data: { user: { id: 'synthetic' } }, error: { message: 'invalid' } })
+    expect((await proxy(request('/'))).status).toBe(303)
+  })
+  it('propaga el refresco al renderizado actual y a cookies seguras sin cachear', async () => {
+    auth.getUser.mockResolvedValue({ data: { user: { id: 'synthetic' } }, error: null })
+    auth.refresh = true
+    const previous = request('/cuentas')
+    previous.cookies.set('__Host-saldo-session', 'old')
+    const response = await proxy(previous)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('x-middleware-request-cookie')).toContain('__Host-saldo-session=refreshed')
+    expect(response.headers.get('x-middleware-request-cookie')).not.toContain('=old')
+    const cookie = response.cookies.get('__Host-saldo-session')
+    expect(cookie).toMatchObject({ value: 'refreshed', httpOnly: true, secure: true, sameSite: 'lax', path: '/' })
+    expect(response.headers.get('cache-control')).toBe(PRIVATE_CACHE_CONTROL)
+    await proxy(request('/'))
+    expect(auth.clients).toHaveLength(2)
+    expect(auth.clients[0]).not.toBe(auth.clients[1])
+  })
+})

@@ -7,6 +7,7 @@ import { buttonStyles } from '@/components/ui/button'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { Notice } from '@/components/ui/states'
 import { getMode } from '../_data/reader'
+import { signOut } from '../entrar/actions'
 
 export const metadata: Metadata = { title: 'Configuración' }
 
@@ -24,11 +25,20 @@ export default async function SettingsPage() {
             <ThemeSwitch initial={theme} />
           </div>
         </Section>
-        {getMode() === 'local' ? (
+        {getMode() !== 'demo' ? (
           <Section title="Categorías">
             <Link href="/configuracion/categorias" className={buttonStyles()}>
               Administrar categorías
             </Link>
+          </Section>
+        ) : null}
+        {getMode() === 'private' ? (
+          <Section title="Sesión">
+            <form action={signOut}>
+              <button type="submit" className={buttonStyles({ variant: 'secondary' })}>
+                Cerrar sesiones en todos los dispositivos
+              </button>
+            </form>
           </Section>
         ) : null}
         <Notice title="El resto de los ajustes aún no está disponible">
