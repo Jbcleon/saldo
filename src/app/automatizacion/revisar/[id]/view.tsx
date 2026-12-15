@@ -117,16 +117,25 @@ function Confirm({
         </Select>
       ) : null}
       {type === 'refund' ? (
-        <Select label="Compra devuelta" name="relatedEntryId" required>
-          <option value="">Elige el movimiento</option>
-          {basis.entries
-            .filter((entry) => entry.kind === 'expense' && entry.legs.some((leg) => leg.accountId === own.id))
-            .map((entry) => (
-              <option key={entry.entryId} value={entry.entryId}>
-                {entry.description}, {formatFullDay(entry.occurredOn)}
-              </option>
-            ))}
-        </Select>
+        <>
+          <Select label="Compra devuelta" name="relatedEntryId" required>
+            <option value="">Elige el movimiento</option>
+            {basis.entries
+              .filter((entry) => entry.kind === 'expense' && entry.legs.some((leg) => leg.accountId === own.id))
+              .map((entry) => (
+                <option key={entry.entryId} value={entry.entryId}>
+                  {entry.description}, {formatFullDay(entry.occurredOn)}
+                </option>
+              ))}
+          </Select>
+          <AmountField
+            label={`Parte de la compra devuelta (${own.unit === 'CLF' ? 'UF' : own.unit})`}
+            name="portionAmount"
+            hint="El importe de la compra original que respalda esta devolución."
+            required
+          />
+          <Field label="Respaldo de esa parte" name="portionReference" maxLength={120} required />
+        </>
       ) : null}
       <AmountField
         label={installment ? `Total de la compra (${own.unit})` : `Importe (${own.unit})`}

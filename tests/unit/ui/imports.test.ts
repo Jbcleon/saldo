@@ -135,6 +135,18 @@ describe('Automatización', () => {
     expect(html).not.toContain('>Categoría<')
   })
 
+  it('pide la porción original y su respaldo al confirmar una devolución', async () => {
+    const context = await loaded()
+    const props = await reviewProps(context, 'devolucion')
+    if (props.record.content.type !== 'movement') throw new Error('sin movimiento')
+    props.record.content.movement.direction = 'in'
+    const html = renderToStaticMarkup(createElement(Review, props))
+    expect(html).toContain('Parte de la compra devuelta (CLP)')
+    expect(html).toMatch(/<input(?=[^>]*name="portionAmount")(?=[^>]*required="")[^>]*>/)
+    expect(html).toContain('Respaldo de esa parte')
+    expect(html).toContain('name="portionReference"')
+  })
+
   it('avisa lo que no se agregó por estar ya recibido y lo anterior al saldo inicial', async () => {
     const context = await loaded()
     const repeated = new File([await file().arrayBuffer(), ' '], 'otra.xls')

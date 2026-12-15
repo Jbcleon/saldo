@@ -313,10 +313,11 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   await register(page, 'gasto', { Cuenta: 'Recorrido corriente', Importe: '1.234', Descripción: 'Anotado recorrido' })
   await expect(page.getByText('Movimiento registrado.')).toBeVisible()
 
-  const today = new Date().toLocaleDateString('en-CA')
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date())
   const movements = [
     { on: today, description: 'Anotado recorrido', amount: -1_234 },
     { on: today, description: 'Importado recorrido', amount: -2_000 },
+    { on: today, description: 'Devolución importada', amount: 500 },
   ]
   const statement = { issuedOn: today, account: '0012340099', opening: 500_000, movements }
   const cartola = Buffer.from(workbook({ cartola: accountRows(statement) }, 'xls'))
@@ -328,7 +329,7 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   await page.getByRole('button', { name: 'Ver contenido' }).click()
   await page.getByLabel(/Cuenta 0099 en CLP/).selectOption({ label: 'Recorrido corriente' })
   await page.getByRole('button', { name: 'Importar para revisar' }).click()
-  await expect(page.getByText(/2 por confirmar\./)).toBeVisible()
+  await expect(page.getByText(/3 por confirmar\./)).toBeVisible()
 
   await page.getByRole('link', { name: /Importado recorrido/ }).click()
   await page.getByRole('button', { name: 'Confirmar gasto' }).click()
@@ -342,6 +343,21 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   await expect(page.getByRole('button', { name: 'Volver a revisar' })).toBeVisible()
   await openMovement(page, 'Anotado recorrido')
   await expect(page.getByText('Se vinculó como respaldo.')).toBeVisible()
+
+  await page.goto(`${base}/automatizacion`)
+  await page.getByRole('link', { name: /Devolución importada/ }).click()
+  await page.getByRole('link', { name: 'Devolución', exact: true }).click()
+  const purchase = page.getByLabel('Compra devuelta')
+  const purchaseId = await purchase.getByRole('option').filter({ hasText: 'Importado recorrido' }).getAttribute('value')
+  if (!purchaseId) throw new Error('sin compra para devolver')
+  await purchase.selectOption(purchaseId)
+  await page.getByLabel('Parte de la compra devuelta').fill('500')
+  await page.getByLabel('Respaldo de esa parte').fill('Nota de crédito sintética')
+  await page.getByRole('button', { name: 'Confirmar devolución' }).click()
+  await expect(page.getByRole('link', { name: 'Ver el movimiento' })).toBeVisible()
+  await openMovement(page, 'Devolución importada')
+  await expect(page.getByText('Se importó desde aquí.')).toBeVisible()
+  await expectBalance(page, 'Recorrido corriente', '$1.932')
   await page.goto(`${base}/automatizacion`)
   await expect(page.getByText('Nada por revisar')).toBeVisible()
 })

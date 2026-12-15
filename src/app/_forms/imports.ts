@@ -238,7 +238,15 @@ export const confirmImport: Handler = async (app, form) => {
       amount: amount(form, 'amount', own.unit, 'el importe'),
       fxQuotes: quotes(form, 'rate', own.unit, occurredOn),
       ...(type === 'refund'
-        ? { relatedEntryId: required(form, 'relatedEntryId', 'la compra devuelta'), historicalPortion: null }
+        ? {
+            relatedEntryId: required(form, 'relatedEntryId', 'la compra devuelta'),
+            historicalPortion: text(form, 'portionAmount')
+              ? {
+                  amount: amount(form, 'portionAmount', own.unit, 'la porción devuelta'),
+                  reference: required(form, 'portionReference', 'el respaldo de la porción devuelta'),
+                }
+              : null,
+          }
         : {}),
     }
   }
