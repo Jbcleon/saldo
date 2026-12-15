@@ -5,6 +5,8 @@ const config: NextConfig = {
   poweredByHeader: false,
   agentRules: false,
   turbopack: { root: import.meta.dirname },
+  // Los documentos se suben por una acción de servidor: el límite de la ingesta (5 MB) más el resto del formulario.
+  experimental: { serverActions: { bodySizeLimit: '6mb' } },
   headers: async () => [
     {
       source: '/:path*',

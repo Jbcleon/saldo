@@ -19,6 +19,7 @@ import {
   type JournalEntry,
   type Money,
 } from '@/contracts'
+import { INSTITUTION_PROFILES } from '@/infrastructure/ingestion/catalog'
 import { getSession } from '../../_data/reader'
 import * as actions from '../../_forms/actions'
 
@@ -131,6 +132,35 @@ function Refund({ entry, accounts, amount }: Refunding) {
   )
 }
 
+/** De dónde salió: a mano, o los documentos y avisos que lo respaldan. */
+function Origin({ evidence }: { evidence: EntryDetail['evidence'] }) {
+  return (
+    <Section title="Origen">
+      {evidence.length === 0 ? (
+        <p className="text-ink-soft text-sm">Registrado a mano, sin documento que lo respalde.</p>
+      ) : (
+        <ul className="divide-y divide-rule">
+          {evidence.map((item) => (
+            <li key={item.recordId} className="py-2 text-sm">
+              <Link
+                href={`/automatizacion/revisar/${item.recordId}`}
+                className="break-words font-medium underline underline-offset-4"
+              >
+                {item.documentName}
+              </Link>
+              <p className="text-ink-soft">
+                {INSTITUTION_PROFILES.find(({ id }) => id === item.institutionId)?.name ?? item.institutionId},{' '}
+                {formatFullDay(item.receivedAt.slice(0, 10))}.{' '}
+                {item.state === 'confirmed' ? 'Se importó desde aquí.' : 'Se vinculó como respaldo.'}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  )
+}
+
 export default async function EntryPage({ params }: { params: Promise<{ id: string }> }) {
   const session = getSession()
   const id = EntryIdSchema.safeParse((await params).id)
@@ -193,6 +223,7 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
             </p>
           ) : null}
         </Section>
+        {entry.reversedBy === null && entry.reverses === null ? <Origin evidence={detail.value.evidence} /> : null}
         {classifiable && entry.reversedBy === null ? (
           <Section title="Categoría">
             <Classification detail={detail.value} categories={categories.value} amount={classifiable} />
