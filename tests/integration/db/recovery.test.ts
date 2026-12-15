@@ -13,6 +13,7 @@ import {
 } from '@/contracts'
 import { buildOpening } from '@/domain/ledger'
 import { exportData, restoreData } from '@/infrastructure/db/backup'
+import { decryptBackup, encryptBackup, newBackupKey } from '@/infrastructure/db/encrypted-backup'
 import {
   clpSingle,
   createCategory,
@@ -41,6 +42,7 @@ import {
 let lost: TestDatabase
 let recovered: TestDatabase
 let backup: string
+const backupKey = newBackupKey()
 let ana: string
 let beto: string
 let purchase: EntryId
@@ -313,7 +315,7 @@ beforeAll(async () => {
   unwrap(await ledger.resolve({ action: 'dismiss', reviewId, note: 'Duplicada' }))
   // Una publicación corregida después no invalida los asientos que ya la usaron.
   await lost.publish({ ...UF, rate: '40001', reference: 'Corrección sintética' })
-  backup = await exportData(lost.admin, schemaVersion())
+  backup = decryptBackup(encryptBackup(await exportData(lost.admin, schemaVersion()), backupKey), backupKey)
 })
 afterAll(async () => {
   await lost.drop()
@@ -344,17 +346,35 @@ describe('restauración', () => {
   type Row = Record<string, unknown>
   const where = (match: Row, change: Row) => (rows: string) => {
     const find = Object.entries(match).map(([key, value]) => `"${key}": ${JSON.stringify(value)}`)
-    let hits = 0
-    const result = rows.replace(/\{"id": (?:[^{}]|\{[^{}]*(?:\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}[^{}]*)*\})*\}/g, (row) => {
-      if (hits > 0 || !find.every((text) => row.includes(text))) return row
-      hits++
-      return Object.entries(change).reduce(
-        (text, [key, value]) => text.replace(new RegExp(`"${key}": (?:"[^"]*"|[^,}]+)`), `"${key}": ${value}`),
-        row,
-      )
-    })
-    if (hits !== 1 || result === rows) throw new Error('la alteración no encontró su fila')
-    return result
+    // Recorre objetos sin convertir sus importes a number ni usar patrones anidados.
+    let start = 0
+    let depth = 0
+    let quoted = false
+    let escaped = false
+    for (let at = 0; at < rows.length; at++) {
+      const char = rows[at]
+      if (quoted) {
+        if (escaped) escaped = false
+        else if (char === '\\') escaped = true
+        else if (char === '"') quoted = false
+        continue
+      }
+      if (char === '"') quoted = true
+      else if (char === '{') {
+        if (depth === 0) start = at
+        depth++
+      } else if (char === '}' && --depth === 0) {
+        const row = rows.slice(start, at + 1)
+        if (!find.every((text) => row.includes(text))) continue
+        const changed = Object.entries(change).reduce(
+          (text, [key, value]) => text.replace(new RegExp(`"${key}": (?:"[^"]*"|[^,}]+)`), `"${key}": ${value}`),
+          row,
+        )
+        if (changed === row) throw new Error('la alteración no cambió su fila')
+        return rows.slice(0, start) + changed + rows.slice(at + 1)
+      }
+    }
+    throw new Error('la alteración no encontró su fila')
   }
   const moved = (from: number, to: number) => (rows: string) =>
     rows.replace(`"status_version": ${from}`, `"status_version": ${to}`)

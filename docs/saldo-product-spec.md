@@ -1,7 +1,7 @@
 # Saldo — Especificación de producto e implementación
 
-**Versión:** 1.4 · 14 de diciembre de 2026
-**Estado:** Fase 0 completada y auditada; las tres primeras olas de la Fase 1 funcionan en local y con datos sintéticos. La cuarta ola de automatización está autorizada y en validación integrada. El Product Owner autorizó preparar después un preview privado en Amplify con datos sintéticos, sin gasto adicional y sujeto a los gates de seguridad y costo. Datos reales y producción no autorizados.
+**Versión:** 1.5 · 15 de diciembre de 2026
+**Estado:** Fase 0 completada y auditada; las tres primeras olas de la Fase 1 funcionan en local y con datos sintéticos. La cuarta ola de automatización está completada e integrada con datos sintéticos. El Product Owner autorizó la preparación de un preview privado en Amplify con datos sintéticos, sin gasto adicional y sujeto a los gates de seguridad y costo. Datos reales y producción no autorizados.
 **Propósito:** fuente de verdad para el coordinador de Claude Code, los agentes de implementación y Codex. El resumen público de la Fase 0 está en `docs/phase-0-summary.md`.
 
 ## 1. Visión y alcance
