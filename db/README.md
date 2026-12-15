@@ -129,14 +129,35 @@ Ensayada en `tests/integration/db/recovery.test.ts` con pérdida de la base y de
    El vínculo anterior se revoca en la misma transacción y queda en la auditoría.
 5. Comprobar con una sesión real que cada persona ve sus cuentas y nadie más.
 
-`exportData` entrega los datos **sin cifrar**. Las huellas detectan daños accidentales y el recálculo, cifras incoherentes; ninguno prueba quién hizo el archivo. Falta el cifrado autenticado, con la clave fuera del respaldo, la programación diaria y el almacenamiento, que son requisitos previos a usar datos reales.
+La herramienta local usa AES-256-GCM y una clave aleatoria de 32 bytes. Autentica el archivo antes de escribir y conserva la restauración transaccional aprobada. El texto plano solo existe en memoria.
+
+### Respaldo cifrado local
+
+Solo destinos en este equipo, con las mismas migraciones. No usa AWS ni acepta una URL remota.
+
+1. Genera una clave una vez: pnpm backup:local key .secrets/backup.key
+2. Crea la carpeta backups y exporta desde la base sintética.
+3. Prepara otro destino sin datos; el ejemplo conserva la base original.
+4. Restaura en ese destino.
+
+```bash
+pnpm backup:local key .secrets/backup.key
+mkdir -p backups
+SALDO_BACKUP_DATABASE_URL=postgresql://saldo_admin@127.0.0.1:55440/saldo_local pnpm backup:local export backups/local.backup
+SALDO_DATABASE_URL=postgresql://saldo_api@127.0.0.1:55442/saldo_local_recuperacion pnpm db:local --sin-datos
+SALDO_BACKUP_DATABASE_URL=postgresql://saldo_admin@127.0.0.1:55442/saldo_local_recuperacion pnpm backup:local restore backups/local.backup
+```
+
+La clave predeterminada es .secrets/backup.key; SALDO_BACKUP_KEY_FILE permite elegir otro archivo propio de 32 bytes con permisos 0600. Los comandos no reemplazan claves ni respaldos. Perder la clave impide recuperar el contenido: conserva una copia segura separada del respaldo. Revisa los vínculos de identidad antes de abrir una base recuperada.
+
+La suite completa de recuperación pasa por cifrado y descifrado antes de restaurar. Siguen pendientes el almacenamiento independiente, la programación diaria y el ensayo en nube; no se declaran cumplidos el RPO de 24 horas ni el RTO de 4 horas.
 
 ## Pendiente antes de usar datos reales
 
 | Qué falta | Estado |
 |---|---|
 | Sesión real de Auth | Aquí la identidad es sintética. Falta comprobar en un entorno autorizado que la Data API entrega el mismo rol y los mismos datos del JWT, con la matriz de permisos y el aislamiento |
-| Respaldo cifrado | `exportData` y `restoreData` existen y están probados sin cifrado. Falta lo descrito en «Recuperación» |
+| Respaldo cifrado | Herramienta local y recuperación cifrada ensayadas. Falta programación, custodia operacional y prueba en nube |
 | Restauración | Ensayada en local. Falta ensayarla en la nube y medir si cumple el RTO de 4 horas |
 
-Las tres requieren recursos remotos, así que dependen de la autorización del Product Owner.
+El preview con datos sintéticos está autorizado. Los gates remotos se validan antes de desplegar; datos reales requieren autorización posterior.

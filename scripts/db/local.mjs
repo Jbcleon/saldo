@@ -16,6 +16,8 @@ const ADMIN = 'saldo_admin'
 const MIGRATOR = 'saldo_migrator'
 
 const scenario = process.argv.includes('--escenario')
+const empty = process.argv.includes('--sin-datos')
+if (scenario && empty) throw new Error('--sin-datos no se combina con --escenario')
 const SUFFIX = '_escenario'
 const fallback = scenario ? `${LOCAL_DATABASE_URL}${SUFFIX}` : LOCAL_DATABASE_URL
 
@@ -184,13 +186,17 @@ await prepareDatabase()
 const client = await connect(database)
 try {
   const count = await migrate(client)
-  await provisionOwner(client)
-  await transaction(client, () => publishQuotes(client, MIGRATOR))
-  const seeded = await transaction(client, () => seedOwner(client, LOCAL_SUBJECT, { accounts: !scenario }))
-  console.log(`Base local lista en ${target.host}/${database}. Migraciones aplicadas ahora: ${count}`)
-  console.log(`Datos sintéticos creados ahora: ${seeded.categories} categorías y ${seeded.accounts} cuentas`)
-  if (scenario) await prepareScenario(client)
-  else console.log('Inicia la aplicación con pnpm dev:local')
+  if (empty) {
+    console.log('Esquema preparado sin agregar datos. Restaurar exige que la base siga vacía.')
+  } else {
+    await provisionOwner(client)
+    await transaction(client, () => publishQuotes(client, MIGRATOR))
+    const seeded = await transaction(client, () => seedOwner(client, LOCAL_SUBJECT, { accounts: !scenario }))
+    console.log(`Base local lista en ${target.host}/${database}. Migraciones aplicadas ahora: ${count}`)
+    console.log(`Datos sintéticos creados ahora: ${seeded.categories} categorías y ${seeded.accounts} cuentas`)
+    if (scenario) await prepareScenario(client)
+    else console.log('Inicia la aplicación con pnpm dev:local')
+  }
 } finally {
   await client.end()
 }

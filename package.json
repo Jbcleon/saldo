@@ -12,6 +12,7 @@
     "dev": "next dev",
     "dev:local": "SALDO_DATA_MODE=local next dev -H 127.0.0.1",
     "db:local": "node scripts/db/local.mjs",
+    "backup:local": "node scripts/db/backup.mjs",
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
