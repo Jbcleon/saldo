@@ -387,7 +387,7 @@ export type SavedCategoryRule = z.infer<typeof SavedCategoryRuleSchema>
 // Sincronización incremental de un buzón o un proveedor.
 
 /** Hasta dónde se leyó, en el lenguaje del proveedor. Opaco para Saldo. */
-const CursorSchema = z.string().min(1).max(500)
+export const CursorSchema = z.string().min(1).max(8192)
 /** Período que no se pudo leer. Queda visible: puede faltar información. */
 export const SyncGapSchema = z
   .strictObject({ from: CalendarDateSchema, to: CalendarDateSchema })

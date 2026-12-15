@@ -568,6 +568,27 @@ describe('sincronizar', () => {
     expect(unwrap(await start()).cursor).toBe('p-1')
   })
 
+  it('conserva un punto opaco largo y rechaza exceder el límite también por RPC directa', async () => {
+    const first = unwrap(await start())
+    const cursor = 'x'.repeat(8192)
+    unwrap(await completed(first.syncId, cursor))
+    const next = unwrap(await start())
+    expect(next.cursor).toBe(cursor)
+    expect(
+      await raw('finish_sync', {
+        result: 'completed',
+        syncId: next.syncId,
+        cursor: 'x'.repeat(8193),
+        gap: null,
+        ignored: 0,
+        unreadable: 0,
+      }),
+    ).toContain('sync_results_cursor_check')
+    // El rechazo no consume el turno ni altera el último punto.
+    unwrap(await completed(next.syncId, cursor))
+    expect(unwrap(await start()).cursor).toBe(cursor)
+  })
+
   it('uno vencido se informa, puede terminar, y si otro lo tomó ya no escribe', async () => {
     const first = unwrap(await start())
     await expire(first.syncId)
