@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import type { FormState } from '@/components/forms/state'
 import { getSession } from '../_data/reader'
+import * as imports from './imports'
 import * as handlers from './submit'
 
 async function run(handler: handlers.Handler, form: FormData): Promise<FormState> {
@@ -38,3 +39,29 @@ export const settleLoanInstallment: Action = async (_, form) => run(handlers.set
 export const payLoanInstallment: Action = async (_, form) => run(handlers.payLoanInstallment, form)
 export const setGoalStatus: Action = async (_, form) => run(handlers.setGoalStatus, form)
 export const answerClosingPayment: Action = async (_, form) => run(handlers.answerClosingPayment, form)
+export const confirmImport: Action = async (_, form) => run(imports.confirmImport, form)
+export const linkImport: Action = async (_, form) => run(imports.linkImport, form)
+export const assignImport: Action = async (_, form) => run(imports.assignImport, form)
+export const dismissImport: Action = async (_, form) => run(imports.dismissImport, form)
+export const reopenImport: Action = async (_, form) => run(imports.reopenImport, form)
+export const saveStatement: Action = async (_, form) => run(imports.saveStatement, form)
+export const syncMailbox: Action = async (_, form) => run(imports.syncMailbox, form)
+export const toggleRule: Action = async (_, form) => run(imports.toggleRule, form)
+
+export async function uploadDocument(_: imports.UploadState, form: FormData): Promise<imports.UploadState> {
+  const app = getSession()
+  const idle = (message: string, status: 'error' | 'unknown'): imports.UploadState => ({
+    form: { status, message },
+    preview: null,
+  })
+  if (!app) return idle('La demostración es de solo lectura.', 'error')
+  try {
+    const state = await imports.uploadDocument(app, form)
+    if (state.form.status !== 'idle') revalidatePath('/', 'layout')
+    return state
+  } catch (error) {
+    return error instanceof handlers.Invalid
+      ? idle(error.message, 'error')
+      : idle('No sabemos si se guardó. Puedes volver a cargar el mismo archivo sin duplicarlo.', 'unknown')
+  }
+}

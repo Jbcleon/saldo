@@ -73,27 +73,27 @@ import { planningOf } from '../_data/planning'
 import { parseAmount, parseRate } from './parse'
 
 /** Error de un campo, detectado antes de llamar a la sesión. */
-class Invalid extends Error {}
+export class Invalid extends Error {}
 
-const text = (form: FormData, name: string) => {
+export const text = (form: FormData, name: string) => {
   const value = form.get(name)
   return typeof value === 'string' ? value.trim() : ''
 }
 
-function required(form: FormData, name: string, label: string) {
+export function required(form: FormData, name: string, label: string) {
   const value = text(form, name)
   if (!value) throw new Invalid(`Completa ${label}.`)
   return value
 }
 
 /** La clave nace con el formulario. El propietario nunca viaja: sale de la sesión. */
-const keyOf = (form: FormData): IdempotencyKey => ({
+export const keyOf = (form: FormData): IdempotencyKey => ({
   source: 'manual',
   connectionId: null,
   reference: required(form, 'reference', 'el formulario; recárgalo'),
 })
 
-function amount(form: FormData, name: string, unit: UnitCode, label: string, signed = false): Money {
+export function amount(form: FormData, name: string, unit: UnitCode, label: string, signed = false): Money {
   const value = parseAmount(required(form, name, label), unit)
   if (!value || (!signed && !/^[1-9]/.test(value.minor))) {
     throw new Invalid(`Escribe ${label} como ${unit === 'CLP' ? '12.500' : '12,50'}.`)
@@ -102,7 +102,7 @@ function amount(form: FormData, name: string, unit: UnitCode, label: string, sig
 }
 
 /** Solo si la persona aporta una tasa; las cotizaciones oficiales las completa el servidor. */
-function quotes(form: FormData, field: string, unit: UnitCode, date: string): FxQuote[] {
+export function quotes(form: FormData, field: string, unit: UnitCode, date: string): FxQuote[] {
   const written = text(form, field)
   if (!written) return []
   if (unit === 'CLP') throw new Invalid('La tasa solo se usa en cuentas que no están en pesos.')
@@ -112,7 +112,7 @@ function quotes(form: FormData, field: string, unit: UnitCode, date: string): Fx
 }
 
 /** Valida con el contrato. Un mensaje de zod no es legible para la persona. */
-function parsed<T>(
+export function parsed<T>(
   schema: { safeParse(input: unknown): { success: true; data: T } | { success: false } },
   input: unknown,
 ) {
@@ -121,7 +121,7 @@ function parsed<T>(
   return result.data
 }
 
-function outcome<T>(result: Result<T>, done: (value: T) => FormState): FormState {
+export function outcome<T>(result: Result<T>, done: (value: T) => FormState): FormState {
   if (result.ok) return done(result.value)
   if (result.error.code === 'unavailable') return UNKNOWN
   return { status: 'error', message: messageOf(result.error) }
@@ -131,6 +131,8 @@ const DETAIL_MESSAGE: Record<string, string> = {
   future_date: 'Las fechas futuras no se registran: todavía no ocurrieron.',
   before_entry: 'La reversión no puede ser anterior al movimiento.',
   archived_category: 'Esa categoría está archivada.',
+  before_opening:
+    'Es anterior al saldo inicial de una de sus cuentas, que ya lo incluye: registrarlo lo contaría dos veces.',
 }
 
 function messageOf({ code, detail }: SaldoError) {
@@ -143,7 +145,7 @@ function messageOf({ code, detail }: SaldoError) {
   return (detail && DETAIL_MESSAGE[detail]) || ERROR_MESSAGE[code]
 }
 
-const UNKNOWN: FormState = {
+export const UNKNOWN: FormState = {
   status: 'unknown',
   message:
     'No sabemos si se guardó: el servicio de datos no respondió. Puedes reintentar con este mismo formulario sin duplicarlo.',
@@ -161,7 +163,7 @@ export async function submit(app: SaldoSession | null, form: FormData, handler: 
   }
 }
 
-async function accountUnits(app: SaldoSession) {
+export async function accountUnits(app: SaldoSession) {
   const accounts = await app.reader.accounts()
   if (!accounts.ok) return null
   return (form: FormData, field: string): { id: AccountId; unit: UnitCode } => {
@@ -171,7 +173,7 @@ async function accountUnits(app: SaldoSession) {
   }
 }
 
-const NO_READ: FormState = { status: 'error', message: `${ERROR_MESSAGE.unavailable} No se envió nada.` }
+export const NO_READ: FormState = { status: 'error', message: `${ERROR_MESSAGE.unavailable} No se envió nada.` }
 
 export const createOperation: Handler = async (app, form) => {
   const pick = await accountUnits(app)
@@ -443,7 +445,7 @@ export const confirmReview: Handler = async (app, form) => {
   }))
 }
 
-function installmentCount(form: FormData) {
+export function installmentCount(form: FormData) {
   const written = text(form, 'installments')
   if (!written) return 1
   if (!/^([1-9]|[1-5]\d|60)$/.test(written)) throw new Invalid('Las cuotas van de 1 a 60.')
@@ -451,7 +453,7 @@ function installmentCount(form: FormData) {
 }
 
 /** El primer cierre que escriba la persona o, si lo deja vacío, el que propone el motor según la tarjeta. */
-async function firstClosingFor(app: SaldoSession, form: FormData, accountId: string, postedOn: string) {
+export async function firstClosingFor(app: SaldoSession, form: FormData, accountId: string, postedOn: string) {
   const written = text(form, 'firstClosingOn')
   if (written) return written
   const cards = await readCards(null, { cards: app.cards })

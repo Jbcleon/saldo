@@ -5,7 +5,7 @@ import { formatFullDay } from '../ui/format'
 import { Amount } from '../ui/money'
 import { QuoteNote } from '../ui/quote-note'
 import { MovementIcon } from './movement-icon'
-import { StatusMark } from './status'
+import { OriginMark, StatusMark } from './status'
 
 /** Agrupa por día conservando el orden en que llegan los movimientos. */
 export function byDay(items: Movement[]): [string, Movement[]][] {
@@ -64,8 +64,9 @@ export function MovementList({
                   {compact ? (
                     <p className="movement-category text-ink-soft text-sm">{movement.category ?? 'Sin categoría'}</p>
                   ) : null}
-                  <p className="mt-1 empty:hidden">
+                  <p className="mt-1 flex flex-wrap gap-x-3 empty:hidden">
                     <StatusMark status={movement.status} />
+                    <OriginMark origin={movement.origin} status={movement.status} />
                   </p>
                 </div>
                 {compact ? (
