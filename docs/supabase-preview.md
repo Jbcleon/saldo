@@ -4,9 +4,11 @@ Decisión autorizada: Supabase Free para PostgreSQL/Data API/Auth y Amplify para
 
 ## Migraciones y permisos
 
-`node scripts/db/supabase-stack.mjs <directorio-nuevo>` materializa las migraciones sin modificar las fuentes. El manifiesto registra huellas de fuente y SQL aplicado. La única adaptación funcional es convertir el UUID de `auth.uid()` a texto en las dos comparaciones con el vínculo de identidad. No se redefine `auth.uid()` en el proveedor.
+`node scripts/db/supabase-stack.mjs <directorio-nuevo>` materializa las migraciones sin modificar las fuentes. El manifiesto registra huellas de fuente y SQL aplicado. La interfaz de identidad convierte el UUID oficial a texto mediante `private.platform_subject()`, sin redefinir `auth.uid()` ni interpretar claims por cuenta propia. Este helper sin argumentos sólo llama a `auth.uid()::text`; su propietario administrativo puede usar el esquema Auth administrado, pero el rol del ledger no recibe acceso adicional. Sólo `saldo_ledger` puede ejecutar el helper; los comandos y la resolución de propietario conservan ese rol restringido. El materializador controla los siete puntos de identidad y falla si cambia la fuente esperada.
 
 El stack neutraliza los permisos automáticos de ejecución del esquema público antes de crear funciones. Aplicar en orden las migraciones generadas y, al final, `platform-permissions.sql`; este último conserva los permisos explícitos de `authenticated`. Verificar el catálogo efectivo, RLS y el rol `saldo_ledger` sin LOGIN, superusuario ni BYPASSRLS. `anon` y `service_role` no tienen acceso a tablas ni funciones de Saldo. Las futuras migraciones deben mantener la misma matriz, con una prueba que detecte permisos nuevos.
+
+El perfil de prueba reproduce también que el rol migrador no puede delegar USAGE del esquema Auth. Para actualizar un destino del primer materializador, `SUPABASE_IDENTITY_UPGRADE` conserva propietarios y permisos, usa cada propietario durante el cambio y revoca antes del commit el CREATE privado temporal. Aplicar en una sola transacción y verificar permisos efectivos.
 
 Prueba local compatible con Auth UUID: `SALDO_TEST_PROVIDER=supabase SALDO_TEST_DATABASE_URL=<PostgreSQL17-local> pnpm exec vitest run --project integration tests/integration/db/engine.test.ts tests/integration/db/permissions.test.ts --maxWorkers=1`. El perfil local simula también los permisos automáticos del proveedor; no modifica ningún servicio remoto.
 

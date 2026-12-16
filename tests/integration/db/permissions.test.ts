@@ -288,7 +288,12 @@ describe('estructura de seguridad', () => {
        order by proname`,
     )
     expect(rows).toEqual(
-      [...COMMANDS, ...STATES].sort().map((name) => ({ name: `private.${name}`, owner: 'saldo_ledger' })),
+      [
+        ...[...COMMANDS, ...STATES].map((name) => ({ name: `private.${name}`, owner: 'saldo_ledger' })),
+        ...(process.env.SALDO_TEST_PROVIDER === 'supabase'
+          ? [{ name: 'private.platform_subject', owner: 'saldo_migrator' }]
+          : []),
+      ].sort((a, b) => a.name.localeCompare(b.name)),
     )
     const { rows: role } = await db.admin.query(
       `select rolcanlogin, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolinherit,

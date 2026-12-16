@@ -4,7 +4,9 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import './typescript.mjs'
 
-const { supabaseMigration, SUPABASE_PERMISSIONS } = await import('../../src/infrastructure/supabase/migrations.ts')
+const { supabaseMigration, SUPABASE_PERMISSIONS, SUPABASE_IDENTITY_UPGRADE } = await import(
+  '../../src/infrastructure/supabase/migrations.ts'
+)
 const output = process.argv[2]
 if (!output) throw new Error('Indica un directorio nuevo para el stack Supabase')
 await mkdir(resolve(output), { recursive: true })
@@ -18,6 +20,7 @@ for (const name of files) {
   await writeFile(resolve(output, name), sql, { flag: 'wx' })
   manifest.push({ name, sourceSha256: sha256(source), appliedSha256: sha256(sql) })
 }
+await writeFile(resolve(output, 'platform-identity-upgrade.sql'), SUPABASE_IDENTITY_UPGRADE, { flag: 'wx' })
 await writeFile(resolve(output, 'platform-permissions.sql'), SUPABASE_PERMISSIONS, { flag: 'wx' })
 manifest.push({
   name: 'platform-permissions.sql',

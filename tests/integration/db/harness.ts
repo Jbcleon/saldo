@@ -90,6 +90,7 @@ const rpcOver = (client: Client, session: Session): RpcClient => ({
 export async function createDatabase(
   until?: string,
   provider: 'local' | 'supabase' = process.env.SALDO_TEST_PROVIDER === 'supabase' ? 'supabase' : 'local',
+  adaptMigration?: (name: string, sql: string) => string,
 ) {
   const name = `saldo_test_${randomUUID().replaceAll('-', '').slice(0, 12)}`
   const root = await connect()
@@ -109,6 +110,8 @@ export async function createDatabase(
     await platform.query(
       'alter default privileges for role saldo_migrator in schema public grant execute on functions to anon, authenticated, service_role',
     )
+    await platform.query('revoke usage on schema auth from public')
+    await platform.query('grant usage on schema auth to saldo_migrator, authenticated, anon, service_role')
     await platform.query('drop function auth.uid()')
     await platform.query(
       "create function auth.uid() returns uuid language sql stable set search_path = '' as $$ select (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid $$",
@@ -122,7 +125,9 @@ export async function createDatabase(
     for (const file of files) {
       await admin.query('begin')
       const sql = migrationSql(file)
-      await admin.query(provider === 'supabase' ? supabaseMigration(file, sql) : sql)
+      await admin.query(
+        adaptMigration ? adaptMigration(file, sql) : provider === 'supabase' ? supabaseMigration(file, sql) : sql,
+      )
       await admin.query('commit')
     }
   }
