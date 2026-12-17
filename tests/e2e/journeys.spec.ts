@@ -243,8 +243,10 @@ test('saldo inicial posterior y cierre piden confirmación', async ({ page }) =>
 })
 
 async function closeConsultation(page: Page) {
-  const open = page.getByRole('dialog')
-  if (await open.count()) await open.getByRole('button', { name: 'Cerrar detalle' }).last().click()
+  // Una escritura puede desmontar el diálogo mientras termina la respuesta.
+  // Escape también funciona si ya se cerró; comprobamos siempre el resultado.
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
 /** Sigue la acción visible y devuelve el formulario activo, conservando las mismas comprobaciones financieras. */
