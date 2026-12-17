@@ -50,7 +50,7 @@ export default async function CategoriesPage() {
   const roots = categories.value.filter((c) => c.parentId === null)
   return (
     <>
-      <PageHeader title="Categorías" lead="Organizan tus movimientos sin cambiar tus saldos." />
+      <PageHeader title="Categorías" />
       <div className="stack">
         <Section title="Nueva categoría">
           <ActionForm action={actions.createCategory} submitLabel="Crear categoría">

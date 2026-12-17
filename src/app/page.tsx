@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronRight, RefreshCwOff } from 'lucide-react'
+import { ArrowUpRight, RefreshCwOff } from 'lucide-react'
 import Link from 'next/link'
 import { readPlanning } from '@/application/planning'
 import { MovementList } from '@/components/movements/movement-list'
@@ -7,7 +7,7 @@ import { MonthFlow } from '@/components/overview/month-flow'
 import { Upcoming } from '@/components/planning/upcoming'
 import { buttonStyles } from '@/components/ui/button'
 import { Detail } from '@/components/ui/detail'
-import { formatFullDay, formatMonth } from '@/components/ui/format'
+import { formatMonth } from '@/components/ui/format'
 import { isKnownZero, Measured } from '@/components/ui/money'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
@@ -20,11 +20,11 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   const params = await searchParams
   const reader = getReader(params)
   const planning = planningOf(getSession())
-  const horizon = HORIZONS.find((value) => String(value) === first(params.meses)) ?? null
+  const horizon = HORIZONS.find((value) => String(value) === first(params.meses)) ?? 1
   const [overview, recent, commitments, planned, accounts] = await Promise.all([
     reader.overview(),
     reader.movements({ accountId: null, status: null, from: null, to: null, search: null, cursor: null, limit: 5 }),
-    getCommitments(1),
+    getCommitments(horizon),
     planning ? readPlanning(horizon, { planning }) : null,
     planning ? reader.accounts() : null,
   ])
@@ -58,11 +58,23 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
 
   return (
     <>
-      <PageHeader title="Inicio" lead={`Tu situación al ${formatFullDay(data.today)}.`}>
-        {planned ? <HorizonNav path="/" horizon={horizon ?? planned.value.basis.horizon} /> : null}
+      <PageHeader title="Inicio">
+        {local ? (
+          <Link href="/registrar" className={buttonStyles({ variant: 'primary' })}>
+            Registrar
+          </Link>
+        ) : null}
       </PageHeader>
       <Available
         overview={data}
+        horizonControl={planned ? <HorizonNav path="/" horizon={horizon} /> : null}
+        reviewAction={
+          data.reviewCount > 0 ? (
+            <Link href={local ? '/revision' : '/movimientos?status=needs_review'}>
+              {data.reviewCount === 1 ? '1 movimiento por revisar' : `${data.reviewCount} movimientos por revisar`}
+            </Link>
+          ) : null
+        }
         {...(planned && accounts
           ? {
               planned: {
@@ -73,17 +85,6 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
             }
           : {})}
       />
-      {data.reviewCount > 0 ? (
-        <Link href={local ? '/revision' : '/movimientos?status=needs_review'} className="review-strip">
-          <span className="review-count">{data.reviewCount}</span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-medium">
-              {data.reviewCount === 1 ? '1 movimiento por revisar' : `${data.reviewCount} movimientos por revisar`}
-            </span>
-          </span>
-          <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
-        </Link>
-      ) : null}
       <div className="overview-columns">
         <div className="min-w-0">
           <Section
@@ -166,10 +167,9 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
           )}
         </Section>
         <Section title="Sincronización">
-          <Notice icon={RefreshCwOff} title="Ninguna fuente conectada">
-            No se importa nada automáticamente.{' '}
+          <Notice icon={RefreshCwOff} title="Ninguna fuente real conectada">
             <Link href="/automatizacion" className="text-brand underline underline-offset-4">
-              Ver fuentes previstas
+              Ver fuentes
             </Link>
           </Notice>
         </Section>

@@ -34,3 +34,10 @@ Generación `personal finance fintech light --design-system --density 7`: útil 
 Referencias oficiales consultadas: [Copilot](https://www.copilot.money/) (cifra y contexto financiero), [Monarch](https://www.monarch.com/) (organización de cuentas), [Linear](https://linear.app/) (navegación y densidad), [Wealthsimple](https://www.wealthsimple.com/en-ca) (economía de color y jerarquía). Se observaron páginas públicas y muestras de producto; sin acceso a cuentas privadas ni copia de activos o marcas.
 
 Afinado final: búsquedas `search filter labels` (etiquetas visibles), `category icon fallback` (semántica y familia coherente). La consulta `compact financial transactions` devolvió controles compactos, no densidad de filas; no se usó como respaldo de la densidad. El reintento `data density` tampoco entregó una regla pertinente para filas; la densidad se resolvió con criterio de producto y capturas reales, sin atribuir esa decisión a la búsqueda. La recomendación de otra familia de iconos se descartó para conservar Lucide según la especificación.
+
+## Refinamiento móvil aprobado
+
+- Una acción propia por pantalla, junto al título o a su sección; Configuración no ofrece un registro financiero global. Inicio usa un mes por defecto y mueve el horizonte a su desglose; Planificación conserva un selector nativo compacto con aplicación explícita.
+- Las consultas extensas y los formularios auxiliares usan `DetailDialog`: panel inferior en teléfono con áreas seguras y desplazamiento interno, centrado en escritorio. Las explicaciones breves de cobertura y cotización usan popover. `ActionChoices` muestra una acción y sus campos por vez sin alterar sus comandos.
+- Los filtros de Movimientos dejan visible la lista, conservan el estado en URL y muestran cómo quitar cada filtro. Abonos y cargos se distinguen por el efecto firmado en la cuenta, con independencia del tipo contable.
+- Las tarjetas usan forest para identidad y facturado pendiente, una barra sólo cuando cupo y deuda permiten calcularla y cifras secundarias agrupadas. El cupo nunca se suma al dinero propio ni reemplaza una ausencia de datos.

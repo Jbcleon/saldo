@@ -82,7 +82,7 @@ export function MovementList({
                   sign
                   className={cn(
                     'movement-amount font-semibold',
-                    movement.kind === 'income' || movement.kind === 'refund' ? 'text-brand' : 'text-ink',
+                    BigInt(movement.amount.minor) > 0n ? 'text-brand' : 'text-ink',
                   )}
                 />
               </li>

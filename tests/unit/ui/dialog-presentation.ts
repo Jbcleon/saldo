@@ -15,3 +15,17 @@ vi.mock('@/components/ui/detail-dialog', async () => {
       ),
   }
 })
+
+vi.mock('@/components/forms/action-choices', async () => {
+  const { createElement } = await import('react')
+  return {
+    ActionChoices: ({ choices }: { choices: readonly { label: string; content: ReactNode }[] }) =>
+      createElement(
+        'div',
+        null,
+        choices.map((choice) =>
+          createElement('section', { key: choice.label }, createElement('h3', null, choice.label), choice.content),
+        ),
+      ),
+  }
+})

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { flowOf, flowValue } from '@/components/movements/flow'
 import { MovementFilters } from '@/components/movements/movement-filters'
 import { MovementList } from '@/components/movements/movement-list'
 import { buttonStyles } from '@/components/ui/button'
@@ -7,6 +8,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
 import { type MovementQuery, MovementQuerySchema } from '@/contracts'
 import { first, getMode, getReader, type SearchParams } from '../_data/reader'
+import { readMovementPage } from './read-page'
 
 export const metadata: Metadata = { title: 'Movimientos' }
 
@@ -27,8 +29,9 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
   const params = await searchParams
   const reader = getReader(params)
   const query = parseQuery(params)
+  const flow = flowOf(first(params.flujo))
   const local = getMode() !== 'demo'
-  const [page, accounts] = await Promise.all([reader.movements(query), reader.accounts()])
+  const [page, accounts] = await Promise.all([readMovementPage(query, flow, reader), reader.accounts()])
 
   if (!page.ok || !accounts.ok) {
     return (
@@ -39,9 +42,10 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
     )
   }
 
-  const filtered = FILTERS.some((key) => key !== 'cursor' && query[key])
+  const filtered = flow !== 'all' || FILTERS.some((key) => key !== 'cursor' && query[key])
   const next = new URLSearchParams()
   for (const key of FILTERS) if (query[key]) next.set(key, query[key])
+  if (flow !== 'all') next.set('flujo', flowValue(flow))
   const latest = new URLSearchParams(next)
   latest.delete('cursor')
   const latestHref = latest.size ? `/movimientos?${latest}` : '/movimientos'
@@ -49,8 +53,14 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
 
   return (
     <>
-      <PageHeader title="Movimientos" lead="Explora tu actividad y encuentra lo que necesitas revisar." />
-      <MovementFilters key={next.toString()} query={query} accounts={accounts.value} filtered={filtered} />
+      <PageHeader title="Movimientos">
+        {local ? (
+          <Link href="/registrar" className={buttonStyles({ variant: 'primary' })}>
+            Agregar movimiento
+          </Link>
+        ) : null}
+      </PageHeader>
+      <MovementFilters key={next.toString()} query={query} flow={flow} accounts={accounts.value} filtered={filtered} />
 
       {query.status === 'needs_review' && page.value.items.length > 0 ? (
         <div className="pb-6">
@@ -67,14 +77,22 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
       ) : null}
 
       {page.value.items.length === 0 ? (
-        <Notice title={filtered ? 'Ningún movimiento coincide' : 'Todavía no hay movimientos'}>
+        <Notice
+          title={
+            page.value.nextCursor
+              ? 'Sin resultados en este tramo'
+              : filtered
+                ? 'Ningún movimiento coincide'
+                : 'Todavía no hay movimientos'
+          }
+        >
           {filtered
             ? 'Cambia o quita los filtros para ver otros resultados.'
             : 'Aparecerán aquí cuando registres o importes el primero.'}
         </Notice>
       ) : (
         <>
-          <p className="mb-4 text-ink-soft text-sm">
+          <p className="sr-only">
             {page.value.items.length === 1
               ? '1 movimiento en esta página'
               : `${page.value.items.length} movimientos en esta página`}

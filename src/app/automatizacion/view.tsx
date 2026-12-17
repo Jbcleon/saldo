@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { ActionForm } from '@/components/forms/action-form'
+import { buttonStyles } from '@/components/ui/button'
 import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatFullDay } from '@/components/ui/format'
 import { Amount } from '@/components/ui/money'
@@ -60,13 +61,7 @@ function List({ records, names }: { records: ImportedRecord[]; names: Map<string
   )
 }
 
-export function Automation({
-  basis,
-  institutions,
-  accounts,
-  categories,
-  samples = false,
-}: Props & { samples?: boolean }) {
+export function Automation({ basis, institutions, accounts, categories }: Props & { samples?: boolean }) {
   const names = new Map(accounts.map(({ id, name }) => [id, name]))
   const email = basis.connections.find(({ channel }) => channel === 'email')
   return (
@@ -91,20 +86,6 @@ export function Automation({
         {basis.pendingCount > basis.pending.length ? (
           <p className="field-hint">
             Se muestran los {basis.pending.length} más antiguos. El resto aparece al resolver estos.
-          </p>
-        ) : null}
-      </Section>
-
-      <Section title="Cargar un documento">
-        <Upload action={actions.uploadDocument} institutions={institutions.map(({ id, name }) => ({ id, name }))} />
-        {samples ? (
-          <p className="mt-4 text-ink-soft text-sm">
-            Para este entorno puedes{' '}
-            <a href="/muestras/cartola.csv" download className="text-brand underline underline-offset-4">
-              descargar una cartola ficticia
-            </a>
-            . Crea una cuenta de prueba con saldo inicial de $100.000, a una fecha anterior a los movimientos. Revisa
-            cada uno antes de confirmarlo.
           </p>
         ) : null}
       </Section>
@@ -213,5 +194,28 @@ export function Automation({
         ))}
       </DetailDialog>
     </>
+  )
+}
+
+export function DocumentImport({ institutions, samples = false }: Pick<Props, 'institutions'> & { samples?: boolean }) {
+  return (
+    <DetailDialog
+      title="Importar documento"
+      trigger="Importar documento"
+      className={buttonStyles({ variant: 'primary' })}
+    >
+      {' '}
+      <Upload action={actions.uploadDocument} institutions={institutions.map(({ id, name }) => ({ id, name }))} />
+      {samples ? (
+        <p className="mt-4 text-ink-soft text-sm">
+          Para este entorno puedes{' '}
+          <a href="/muestras/cartola.csv" download className="text-brand underline underline-offset-4">
+            descargar una cartola ficticia
+          </a>
+          . Crea una cuenta de prueba con saldo inicial de $100.000, a una fecha anterior a los movimientos. Revisa cada
+          uno antes de confirmarlo.
+        </p>
+      ) : null}
+    </DetailDialog>
   )
 }

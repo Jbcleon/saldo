@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import Link from 'next/link'
+import { ActionChoices } from '@/components/forms/action-choices'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field, Select } from '@/components/forms/fields'
+import { buttonStyles } from '@/components/ui/button'
+import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatDay } from '@/components/ui/format'
 import { Measured } from '@/components/ui/money'
 import { Section } from '@/components/ui/page-header'
@@ -122,10 +125,9 @@ function Resolve({ item }: { item: AgendaItem & { kind: 'recurrence' } }) {
       <input type="hidden" name="state" value={state} />
     </>
   )
-  if (item.status === 'paid' || item.status === 'skipped') {
+  if (item.status === 'paid' || item.status === 'skipped')
     return (
-      <details className="filter-disclosure">
-        <summary>Deshacer</summary>
+      <DetailDialog title={`Deshacer ${item.label}`} trigger="Deshacer" className="detail-summary">
         <ActionForm
           action={actions.resolveOccurrence}
           submitLabel="Dejar pendiente"
@@ -134,58 +136,78 @@ function Resolve({ item }: { item: AgendaItem & { kind: 'recurrence' } }) {
         >
           {hidden('pending')}
         </ActionForm>
-      </details>
+      </DetailDialog>
     )
-  }
   return (
-    <details className="filter-disclosure">
-      <summary>{item.income ? 'Confirmar u omitir' : 'Marcar pagado u omitir'}</summary>
-      {item.candidates.length > 0 ? (
-        <ActionForm action={actions.resolveOccurrence} submitLabel="Vincular movimiento" reference={randomUUID()}>
-          {hidden('settled')}
-          <Select label="Movimiento registrado" name="entryId" required>
-            {item.candidates.map((movement) => (
-              <option key={movement.entryId} value={movement.entryId}>
-                {formatDay(movement.occurredOn)} · {movement.description}
-              </option>
-            ))}
-          </Select>
-        </ActionForm>
-      ) : (
-        <p className="field-hint">
-          Primero{' '}
-          <Link href="/registrar" className="text-brand underline underline-offset-4">
-            registra el movimiento
-          </Link>{' '}
-          y después vincúlalo aquí.
-        </p>
-      )}
-      <ActionForm
-        action={actions.resolveOccurrence}
-        submitLabel="Confirmar sin pagar"
-        variant="secondary"
-        reference={randomUUID()}
-      >
-        {hidden('confirmed')}
-        <input type="hidden" name="unit" value={item.unit} />
-        <Field label="Fecha confirmada" name="date" type="date" required defaultValue={item.on} />
-        <AmountField
-          label="Importe confirmado"
-          name="amount"
-          required
-          defaultValue={item.amount.state === 'unknown' ? '' : written(item.amount.value)}
-        />
-      </ActionForm>
-      <ActionForm
-        action={actions.resolveOccurrence}
-        submitLabel="Omitir esta vez"
-        variant="secondary"
-        reference={randomUUID()}
-      >
-        {hidden('skipped')}
-        <Field label="Motivo (opcional)" name="note" />
-      </ActionForm>
-    </details>
+    <DetailDialog title={item.label} trigger="Gestionar" className="detail-summary">
+      <ActionChoices
+        choices={[
+          {
+            label: 'Vincular un movimiento',
+            content: item.candidates.length ? (
+              <ActionForm action={actions.resolveOccurrence} submitLabel="Vincular movimiento" reference={randomUUID()}>
+                {hidden('settled')}
+                <Select label="Movimiento registrado" name="entryId" required>
+                  {item.candidates.map((movement) => (
+                    <option key={movement.entryId} value={movement.entryId}>
+                      {formatDay(movement.occurredOn)} · {movement.description}
+                    </option>
+                  ))}
+                </Select>
+              </ActionForm>
+            ) : (
+              <p>Primero registra el movimiento. Después podrás vincularlo sin duplicarlo.</p>
+            ),
+          },
+          {
+            label: 'Confirmar fecha e importe',
+            content: (
+              <ActionForm action={actions.resolveOccurrence} submitLabel="Confirmar sin pagar" reference={randomUUID()}>
+                {hidden('confirmed')}
+                <input type="hidden" name="unit" value={item.unit} />
+                <Field label="Fecha confirmada" name="date" type="date" required defaultValue={item.on} />
+                <AmountField
+                  label="Importe confirmado"
+                  name="amount"
+                  required
+                  defaultValue={item.amount.state === 'unknown' ? '' : written(item.amount.value)}
+                />
+              </ActionForm>
+            ),
+          },
+          {
+            label: item.income ? 'Registrar cobro' : 'Registrar pago',
+            content: (
+              <>
+                <p className="mb-4 text-ink-soft">
+                  Registra el movimiento en su cuenta y luego vincúlalo aquí. Confirmar una fecha no registra un pago.
+                </p>
+                <Link
+                  href={item.income ? '/registrar?tipo=ingreso' : '/registrar?tipo=gasto'}
+                  className={buttonStyles({ variant: 'primary' })}
+                >
+                  {item.income ? 'Registrar ingreso' : 'Registrar gasto'}
+                </Link>
+              </>
+            ),
+          },
+          {
+            label: 'Omitir una ocurrencia',
+            content: (
+              <ActionForm
+                action={actions.resolveOccurrence}
+                submitLabel="Omitir esta vez"
+                variant="secondary"
+                reference={randomUUID()}
+              >
+                {hidden('skipped')}
+                <Field label="Motivo (opcional)" name="note" />
+              </ActionForm>
+            ),
+          },
+        ]}
+      />
+    </DetailDialog>
   )
 }
 
@@ -239,10 +261,13 @@ export function Agenda({ items }: { items: readonly AgendaItem[] }) {
     <>
       <Rows items={items.filter((item) => !isResolved(item))} />
       {resolved.length > 0 ? (
-        <details className="filter-disclosure">
-          <summary>Pagadas y omitidas ({resolved.length})</summary>
+        <DetailDialog
+          title="Pagadas y omitidas"
+          trigger={<>Pagadas y omitidas ({resolved.length})</>}
+          className="disclosure-trigger"
+        >
           <Rows items={resolved} />
-        </details>
+        </DetailDialog>
       ) : null}
     </>
   )
@@ -261,31 +286,40 @@ export function Recurrences({ recurrences, accounts, categories }: { recurrences
               {recurrence.endsOn ? (
                 <p className="text-ink-soft text-sm">Termina el {formatDay(recurrence.endsOn)}</p>
               ) : null}
-              <details className="filter-disclosure">
-                <summary>Modificar o terminar</summary>
-                <RecurrenceForm id={recurrence.id} terms={terms} accounts={accounts} categories={categories} />
-                <ActionForm
-                  action={actions.endRecurrence}
-                  submitLabel={recurrence.endsOn ? 'Quitar término' : 'Terminar'}
-                  variant="secondary"
-                  reference={randomUUID()}
-                >
-                  <input type="hidden" name="recurrenceId" value={recurrence.id} />
-                  {recurrence.endsOn ? (
-                    <input type="hidden" name="resume" value="true" />
-                  ) : (
-                    <Field label="Último día" name="endsOn" type="date" required />
-                  )}
-                </ActionForm>
-              </details>
+              <DetailDialog title={terms.description} trigger="Modificar o terminar" className="detail-summary">
+                <ActionChoices
+                  choices={[
+                    {
+                      label: 'Modificar recurrencia',
+                      content: (
+                        <RecurrenceForm id={recurrence.id} terms={terms} accounts={accounts} categories={categories} />
+                      ),
+                    },
+                    {
+                      label: recurrence.endsOn ? 'Quitar término' : 'Terminar recurrencia',
+                      content: (
+                        <ActionForm
+                          action={actions.endRecurrence}
+                          submitLabel={recurrence.endsOn ? 'Quitar término' : 'Terminar'}
+                          variant="secondary"
+                          reference={randomUUID()}
+                        >
+                          <input type="hidden" name="recurrenceId" value={recurrence.id} />
+                          {recurrence.endsOn ? (
+                            <input type="hidden" name="resume" value="true" />
+                          ) : (
+                            <Field label="Último día" name="endsOn" type="date" required />
+                          )}
+                        </ActionForm>
+                      ),
+                    },
+                  ]}
+                />
+              </DetailDialog>
             </li>
           )
         })}
       </ul>
-      <details className="filter-disclosure">
-        <summary>Agregar gasto o ingreso que se repite</summary>
-        <RecurrenceForm accounts={accounts} categories={categories} />
-      </details>
     </Section>
   )
 }

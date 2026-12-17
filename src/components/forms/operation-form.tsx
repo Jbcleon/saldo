@@ -38,7 +38,9 @@ export function OperationForm({
   categories,
   today,
   action,
+  debtId,
 }: {
+  debtId?: string | undefined
   kind: OperationKind
   accounts: AccountSummary[]
   categories: Category[]
@@ -57,7 +59,12 @@ export function OperationForm({
           <Select label="Desde" name="fromAccountId" required>
             <AccountOptions accounts={assets} />
           </Select>
-          <Select label={type === 'debt_payment' ? 'Deuda que pagas' : 'Hacia'} name="toAccountId" required>
+          <Select
+            label={type === 'debt_payment' ? 'Deuda que pagas' : 'Hacia'}
+            name="toAccountId"
+            required
+            defaultValue={type === 'debt_payment' ? debtId : undefined}
+          >
             <AccountOptions accounts={type === 'debt_payment' ? accounts.filter(isDebt) : assets} />
           </Select>
           <AmountField label="Importe que sale" name="amountOut" required />
