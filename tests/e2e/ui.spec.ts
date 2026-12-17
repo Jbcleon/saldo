@@ -96,7 +96,7 @@ test('filtrar y paginar movimientos sin salir de la URL', async ({ page }) => {
   await expect(page).toHaveURL(/\/movimientos$/)
   await expect(page.getByRole('link', { name: 'Volver a los más recientes' })).toHaveCount(0)
   await page.getByRole('searchbox', { name: 'Buscar' }).fill('arriendo')
-  await page.getByRole('button', { name: 'Filtrar' }).click()
+  await page.getByRole('button', { name: 'Buscar', exact: true }).click()
   await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(2)
   await page.getByRole('link', { name: 'Quitar filtros' }).click()
   await expect(page.getByRole('searchbox', { name: 'Buscar' })).toHaveValue('')

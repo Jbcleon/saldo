@@ -13,7 +13,7 @@ export function QuoteNote({ applied }: { applied: AppliedQuote | null }) {
   const { quote } = applied
   const origin = [quote.provider ? PROVIDER[quote.provider] : SOURCE[quote.source], quote.reference]
   return (
-    <Detail label="Cotización de referencia">
+    <Detail label="Cotización de referencia" compact>
       Cotización de referencia del {formatFullDay(quote.date)}: 1 {quote.base} ={' '}
       {rate.format(quote.rate as Intl.StringNumericLiteral)} {quote.quote}. Fuente: {origin.filter(Boolean).join(', ')}.
     </Detail>

@@ -16,7 +16,7 @@ export default function NewAccountPage() {
   if (!getSession()) notFound()
   return (
     <>
-      <PageHeader title="Agregar cuenta" lead="Parte desde su saldo inicial, o déjalo como desconocido." />
+      <PageHeader title="Agregar cuenta" />
       <ActionForm action={actions.openAccount} reference={randomUUID()} submitLabel="Crear cuenta">
         <Field label="Nombre" name="name" maxLength={120} required />
         <Field label="Institución" name="institution" maxLength={120} hint="Opcional." />

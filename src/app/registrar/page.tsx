@@ -23,7 +23,8 @@ export default async function RegisterPage({ searchParams }: { searchParams: Sea
       />
     )
   }
-  const requested = first((await searchParams).tipo)
+  const params = await searchParams
+  const requested = first(params.tipo)
   const kind: OperationKind = requested && requested in OPERATION_TYPES ? (requested as OperationKind) : 'gasto'
   const [accounts, categories] = await Promise.all([session.reader.accounts(), session.categories.list()])
   if (!accounts.ok || !categories.ok) {
@@ -37,7 +38,7 @@ export default async function RegisterPage({ searchParams }: { searchParams: Sea
   const open = accounts.value.filter((account) => account.status === 'open')
   return (
     <>
-      <PageHeader title="Registrar" lead="Un movimiento a la vez. El motor calcula los saldos." />
+      <PageHeader title="Registrar" />
       {open.length === 0 ? (
         <Notice title="Primero necesitas una cuenta">
           <Link href="/cuentas/nueva" className={cn(buttonStyles({ variant: 'primary' }), 'mt-2')}>
@@ -60,6 +61,7 @@ export default async function RegisterPage({ searchParams }: { searchParams: Sea
           </nav>
           <OperationForm
             kind={kind}
+            debtId={open.find((account) => account.id === first(params.deuda))?.id}
             accounts={open}
             categories={categories.value}
             today={civilDate(new Date())}

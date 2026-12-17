@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
+import { ActionChoices } from '@/components/forms/action-choices'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field, Select } from '@/components/forms/fields'
 import { BarRow, barsOf } from '@/components/planning/bars'
 import { Detail } from '@/components/ui/detail'
+import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatDay, formatFullDay } from '@/components/ui/format'
 import { Amount, Measured } from '@/components/ui/money'
 import { Section } from '@/components/ui/page-header'
@@ -96,47 +98,67 @@ function Pay({
     </>
   )
   const ordered = byUnit(sources, item.total.unit)
+  const choices = [
+    ...(item.breakdown && sources.length
+      ? [
+          {
+            label: 'Registrar pago',
+            content: (
+              <ActionForm action={actions.payLoanInstallment} submitLabel="Registrar pago" reference={randomUUID()}>
+                {hidden}
+                <Select label="Desde" name="fromAccountId" required>
+                  {ordered.map((source) => (
+                    <option key={source.id} value={source.id}>
+                      {source.name} ({source.unit})
+                    </option>
+                  ))}
+                </Select>
+                <AmountField
+                  label="Lo que salió"
+                  name="paid"
+                  required
+                  defaultValue={ordered[0]?.unit === item.total.unit ? written(item.total) : ''}
+                />
+                <AmountField label="Comisión de la transferencia (opcional)" name="fee" />
+                <Field label="Fecha" name="occurredOn" type="date" required defaultValue={today} max={today} />
+              </ActionForm>
+            ),
+          },
+        ]
+      : []),
+    ...(payments.length
+      ? [
+          {
+            label: 'Vincular un pago',
+            content: (
+              <ActionForm
+                action={actions.settleLoanInstallment}
+                submitLabel="Vincular pago ya registrado"
+                variant="secondary"
+                reference={randomUUID()}
+              >
+                {hidden}
+                <Select label="Pago registrado" name="entryId" required>
+                  {payments.map((payment) => (
+                    <option key={payment.id} value={payment.entryId ?? ''}>
+                      {formatDay(payment.occurredOn)} · {payment.description}
+                    </option>
+                  ))}
+                </Select>
+              </ActionForm>
+            ),
+          },
+        ]
+      : []),
+  ]
   return (
-    <details className="filter-disclosure">
-      <summary>Pagar o vincular</summary>
-      {item.breakdown && sources.length > 0 ? (
-        <ActionForm action={actions.payLoanInstallment} submitLabel="Registrar pago" reference={randomUUID()}>
-          {hidden}
-          <Select label="Desde" name="fromAccountId" required>
-            {ordered.map((source) => (
-              <option key={source.id} value={source.id}>
-                {source.name} ({source.unit})
-              </option>
-            ))}
-          </Select>
-          <AmountField
-            label="Lo que salió"
-            name="paid"
-            required
-            defaultValue={ordered[0]?.unit === item.total.unit ? written(item.total) : ''}
-          />
-          <AmountField label="Comisión de la transferencia (opcional)" name="fee" />
-          <Field label="Fecha" name="occurredOn" type="date" required defaultValue={today} max={today} />
-        </ActionForm>
-      ) : null}
-      {payments.length > 0 ? (
-        <ActionForm
-          action={actions.settleLoanInstallment}
-          submitLabel="Vincular pago ya registrado"
-          variant="secondary"
-          reference={randomUUID()}
-        >
-          {hidden}
-          <Select label="Pago registrado" name="entryId" required>
-            {payments.map((payment) => (
-              <option key={payment.id} value={payment.entryId ?? ''}>
-                {formatDay(payment.occurredOn)} · {payment.description}
-              </option>
-            ))}
-          </Select>
-        </ActionForm>
-      ) : null}
-    </details>
+    <DetailDialog title={`Cuota ${item.number}`} trigger="Pagar o vincular" className="detail-summary">
+      {choices.length ? (
+        <ActionChoices choices={choices} />
+      ) : (
+        <p>Falta el desglose de la cuota, una cuenta de origen o un pago ya registrado para vincular.</p>
+      )}
+    </DetailDialog>
   )
 }
 
@@ -252,14 +274,20 @@ export function Loan(props: LoanProps) {
           list(pending.slice(0, VISIBLE))
         )}
         {pending.length > VISIBLE ? (
-          <details className="filter-disclosure">
-            <summary>Ver las otras {pending.length - VISIBLE}</summary>
+          <DetailDialog
+            className="disclosure-trigger"
+            title={<>Ver las otras {pending.length - VISIBLE}</>}
+            trigger={<>Ver las otras {pending.length - VISIBLE}</>}
+          >
             {list(pending.slice(VISIBLE))}
-          </details>
+          </DetailDialog>
         ) : null}
         {schedule && schedule.settled.length > 0 ? (
-          <details className="filter-disclosure">
-            <summary>Pagadas ({schedule.settled.length})</summary>
+          <DetailDialog
+            className="disclosure-trigger"
+            title={<>Pagadas ({schedule.settled.length})</>}
+            trigger={<>Pagadas ({schedule.settled.length})</>}
+          >
             <ul className="divide-y divide-rule">
               {schedule.settled.map(({ number }) => (
                 <li key={number} className="flex flex-wrap items-center justify-between gap-4 py-3">
@@ -277,12 +305,15 @@ export function Loan(props: LoanProps) {
                 </li>
               ))}
             </ul>
-          </details>
+          </DetailDialog>
         ) : null}
-        <details className="filter-disclosure">
-          <summary>{schedule ? 'Reemplazar el calendario' : 'Cargar el calendario'}</summary>
+        <DetailDialog
+          className="disclosure-trigger"
+          title={schedule ? 'Reemplazar el calendario' : 'Cargar el calendario'}
+          trigger={schedule ? 'Reemplazar el calendario' : 'Cargar el calendario'}
+        >
           <ScheduleForm account={account} schedule={schedule} today={today} />
-        </details>
+        </DetailDialog>
       </Section>
     </>
   )

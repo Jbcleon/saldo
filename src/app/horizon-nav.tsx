@@ -1,23 +1,22 @@
-import Link from 'next/link'
-import { cn } from '@/components/ui/cn'
+import { buttonStyles } from '@/components/ui/button'
+import { fieldStyles } from '@/components/ui/form-field'
 import { HORIZONS, type Horizon } from '@/contracts'
 
+/** GET explícito: conserva navegación y cálculos incluso sin eventos de selección del navegador. */
 export function HorizonNav({ path, horizon }: { path: string; horizon: Horizon }) {
   return (
-    <nav aria-label="Horizonte" className="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-paper p-1">
-      {HORIZONS.map((value) => (
-        <Link
-          key={value}
-          href={`${path}?meses=${value}`}
-          aria-current={value === horizon ? 'true' : undefined}
-          className={cn(
-            'flex min-h-11 items-center rounded-md px-4 text-sm',
-            value === horizon ? 'bg-surface font-medium text-brand' : 'hover:bg-tint',
-          )}
-        >
-          {value === 1 ? '1 mes' : `${value} meses`}
-        </Link>
-      ))}
-    </nav>
+    <form action={path} className="horizon-control">
+      <label htmlFor="horizon-months">Horizonte</label>
+      <select id="horizon-months" name="meses" defaultValue={horizon} className={fieldStyles}>
+        {HORIZONS.map((value) => (
+          <option key={value} value={value}>
+            {value === 1 ? '1 mes' : `${value} meses`}
+          </option>
+        ))}
+      </select>
+      <button type="submit" className={buttonStyles({ variant: 'secondary' })}>
+        Aplicar
+      </button>
+    </form>
   )
 }

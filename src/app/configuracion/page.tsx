@@ -15,7 +15,7 @@ export default async function SettingsPage() {
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value)
   return (
     <>
-      <PageHeader title="Configuración" lead="Ajusta Saldo a tu forma de usarlo." />
+      <PageHeader title="Configuración" />
       <div className="space-y-8">
         <Section title="Apariencia">
           <div className="settings-row">

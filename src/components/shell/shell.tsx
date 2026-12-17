@@ -1,22 +1,11 @@
-import { Plus } from 'lucide-react'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
-import { buttonStyles } from '../ui/button'
-import { cn } from '../ui/cn'
 import { SidebarNav, TabBar } from './navigation'
 
 function Wordmark() {
   return (
     <Link href="/" translate="no" className="wordmark">
       saldo<span>.</span>
-    </Link>
-  )
-}
-function RegisterAction({ className }: { className?: string }) {
-  return (
-    <Link href="/registrar" className={cn(buttonStyles({ variant: 'secondary' }), 'register-action', className)}>
-      <Plus aria-hidden="true" className="size-4 shrink-0" />
-      <span>Registrar</span>
     </Link>
   )
 }
@@ -31,7 +20,6 @@ export function Shell({ children, banner, space }: { children: ReactNode; banner
       </a>
       <header className="mobile-header">
         <Wordmark />
-        <RegisterAction />
       </header>
       <header className="sidebar">
         <div className="sidebar-brand">
@@ -39,7 +27,6 @@ export function Shell({ children, banner, space }: { children: ReactNode; banner
           <p>Tu dinero, en perspectiva.</p>
         </div>
         <SidebarNav />
-        <RegisterAction />
         <div className="sidebar-footer">
           <span aria-hidden="true" className="size-1.5 rounded-full bg-brand" />
           <span>{space}</span>

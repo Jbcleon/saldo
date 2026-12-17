@@ -690,6 +690,10 @@ fieldset {
   margin-inline-start: auto;
   text-align: right;
 }
+.credit-identity > div,
+.card-figures > div {
+  min-width: 0;
+}
 .overview-aside dl > div {
   flex-wrap: wrap;
 }
@@ -840,6 +844,10 @@ fieldset {
 }
 
 .detail-summary {
+  font-size: var(--text-meta);
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 1.5;
   display: inline-flex;
   min-height: 2.75rem;
   cursor: pointer;
@@ -939,4 +947,316 @@ fieldset {
 }
 .figure-summary:hover {
   color: var(--brand);
+}
+
+/* Uso diario compacto; los detalles conservan su espacio dentro de la consulta. */
+.demo-banner {
+  margin-bottom: 16px;
+}
+.page-heading {
+  gap: 12px;
+  padding-bottom: 20px;
+}
+.page-heading > :last-child {
+  max-width: 100%;
+}
+.available-breakdown {
+  margin-top: 16px;
+  padding-top: 12px;
+}
+.available-alerts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin-top: 8px;
+}
+.available-alerts:empty {
+  display: none;
+}
+.available-alerts a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  color: var(--negative);
+  font-size: var(--text-meta);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.horizon-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-meta);
+}
+.horizon-control label {
+  width: 100%;
+}
+.horizon-control select {
+  width: auto;
+  min-width: 8rem;
+  max-width: 100%;
+  margin: 0;
+}
+.action-choices {
+  display: grid;
+  gap: 8px;
+}
+.action-choice-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  text-align: start;
+}
+.action-choice-button:hover {
+  background: var(--paper);
+}
+.action-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-height);
+  margin-bottom: 12px;
+  color: var(--brand);
+  font-size: var(--text-meta);
+}
+:where(input[type="date"], input[type="month"], input[type="time"]) {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+}
+input::-webkit-date-and-time-value {
+  text-align: start;
+  min-height: 1.4em;
+}
+input::-webkit-datetime-edit {
+  min-width: 0;
+  padding: 0;
+}
+.filter-fields > * {
+  min-width: 0;
+}
+.detail-dialog-body :where(input, select, textarea, button) {
+  scroll-margin-block: 12px;
+}
+@media (min-width: 768px) {
+  .available-breakdown {
+    margin: 0;
+    padding: 0 0 0 28px;
+  }
+  .horizon-control label {
+    width: auto;
+  }
+}
+@media (max-width: 767px) {
+  .mobile-header {
+    padding-block: calc(env(safe-area-inset-top) + 16px) 12px;
+  }
+  .workspace-content {
+    padding-top: 0;
+  }
+  .page-heading h1 {
+    font-size: 26px;
+  }
+  .detail-dialog {
+    top: auto;
+    bottom: 0;
+    left: env(safe-area-inset-left);
+    transform: none;
+    width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right));
+    max-height: calc(100dvh - max(16px, env(safe-area-inset-top)));
+    border-bottom: 0;
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .detail-dialog-header {
+    padding: 12px 16px;
+  }
+  .detail-dialog-body {
+    padding: 16px;
+  }
+  .filter-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .overview-columns {
+    gap: 24px;
+  }
+  .overview-footnotes {
+    margin-top: 24px;
+  }
+}
+.movement-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.movement-toolbar .search-toolbar {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.movement-toolbar .search-label {
+  flex: 1;
+  min-width: 0;
+}
+.movement-toolbar .disclosure-trigger {
+  margin: 0;
+  gap: 8px;
+}
+.flow-segments {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 12px;
+  width: fit-content;
+  max-width: 100%;
+  background: var(--paper);
+  padding: 4px;
+  border-radius: var(--radius-control);
+}
+.flow-segments a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-height);
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  font-size: var(--text-meta);
+}
+.flow-segments a[aria-current] {
+  background: var(--surface);
+  color: var(--brand);
+  font-weight: 550;
+}
+.active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 8px;
+}
+.active-filters a,
+.clear-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-height);
+  font-size: var(--text-meta);
+  color: var(--brand);
+  overflow-wrap: anywhere;
+}
+.active-filters a {
+  max-width: 100%;
+}
+.clear-filters {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.credit-panel {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  overflow: clip;
+}
+.credit-identity,
+.credit-bill {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.credit-identity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 20px 0;
+}
+.credit-identity h2 {
+  font-size: 18px;
+  font-weight: 550;
+}
+.credit-identity p {
+  margin-top: 4px;
+  font-size: var(--text-meta);
+}
+.credit-bill {
+  padding: 20px;
+}
+.credit-bill dt {
+  font-size: var(--text-meta);
+}
+.credit-bill > p {
+  margin-top: 8px;
+  font-size: var(--text-meta);
+}
+.credit-billed-amount {
+  font-size: clamp(28px, 7vw, 40px);
+  font-weight: 550;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+.credit-billed-amount .detail-summary {
+  font-size: var(--text-meta);
+  letter-spacing: normal;
+}
+.credit-capacity,
+.credit-next,
+.credit-actions {
+  padding: 20px;
+}
+.credit-capacity .card-figures {
+  margin-bottom: 12px;
+}
+.credit-next {
+  border-top: 1px solid var(--rule);
+}
+.credit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid var(--rule);
+}
+.credit-actions .detail-summary {
+  padding-inline: 8px;
+  font-size: var(--text-meta);
+}
+.planning-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.detail-popover {
+  z-index: 90;
+  width: min(22rem, calc(100vw - 32px));
+  max-height: min(75dvh, var(--radix-popover-content-available-height));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  color: var(--ink);
+}
+.detail-popover .detail-dialog-header {
+  padding: 8px 12px;
+}
+.detail-popover .detail-dialog-body {
+  padding: 12px;
+  font-size: var(--text-meta);
+}
+.cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: 24px;
+}
+.credit-capacity .card-figures,
+.credit-next {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }

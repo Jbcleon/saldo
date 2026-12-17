@@ -149,11 +149,12 @@ test('tarjeta: cupo, compra en cuotas, estado de cuenta y pago', async ({ page }
   await createAccount(page, 'Recorrido crédito', 'Tarjeta de crédito', '0')
   await page.goto(`${base}/tarjetas`)
   await page
-    .locator('section', { has: page.getByRole('heading', { name: 'Recorrido crédito' }) })
-    .getByRole('link', { name: 'Ver y administrar' })
+    .locator('article', { has: page.getByRole('heading', { name: 'Recorrido crédito' }) })
+    .getByRole('link', { name: 'Administrar', exact: true })
     .click()
   await expect(page.getByRole('heading', { level: 1, name: 'Recorrido crédito' })).toBeVisible()
   const card = page.url()
+  await page.getByRole('button', { name: 'Cupo y fechas', exact: true }).click()
   await page.getByLabel('Cupo total').fill('500.000')
   await page.getByLabel('Día de cierre').fill('20')
   await page.getByLabel('Día de vencimiento').fill('5')
@@ -180,6 +181,7 @@ test('tarjeta: cupo, compra en cuotas, estado de cuenta y pago', async ({ page }
   const later = new Date(Date.parse(`${today}T00:00:00Z`) + 15 * 86_400_000).toISOString().slice(0, 10)
   // Solo cuentan los pagos posteriores al cierre, así que el cierre informado es de ayer.
   const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+  await page.getByRole('button', { name: 'Registrar estado de cuenta', exact: true }).click()
   await page.getByLabel('Fecha de cierre').fill(yesterday)
   await page.getByLabel('Fecha de vencimiento').fill(later)
   await page.getByLabel('Total facturado').fill('33.334')
@@ -205,9 +207,7 @@ test('tarjeta: cupo, compra en cuotas, estado de cuenta y pago', async ({ page }
 
 test('lo que viene reúne las cuotas por fecha de vencimiento', async ({ page }) => {
   await page.goto(`${base}/planificacion?meses=6`)
-  await expect(
-    page.getByRole('navigation', { name: 'Horizonte' }).getByRole('link', { name: '6 meses' }),
-  ).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByLabel('Horizonte', { exact: true })).toHaveValue('6')
   const due = page.locator('section', { has: page.getByRole('heading', { name: /^Calendario hasta el/ }) })
   await expect(due.getByRole('link', { name: 'Pago de Recorrido crédito' }).first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Por mes' })).toBeVisible()
@@ -242,11 +242,29 @@ test('saldo inicial posterior y cierre piden confirmación', async ({ page }) =>
   await expect(page.getByText(/cerrada el/)).toBeVisible()
 })
 
-/** Abre un desplegable por su título y devuelve su contenido. */
+async function closeConsultation(page: Page) {
+  const open = page.getByRole('dialog')
+  if (await open.count()) await open.getByRole('button', { name: 'Cerrar detalle' }).last().click()
+}
+
+/** Sigue la acción visible y devuelve el formulario activo, conservando las mismas comprobaciones financieras. */
 async function disclose(page: Page, title: string) {
-  const summary = page.locator('summary', { hasText: title }).first()
-  await summary.click()
-  return summary.locator('xpath=..')
+  await closeConsultation(page)
+  if (title === 'Apartar o liberar' || title === 'Completar') {
+    await page.getByRole('button', { name: 'Administrar meta', exact: true }).first().click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: title, exact: true }).click()
+    return dialog
+  }
+  const trigger =
+    title === 'Nueva meta' ? 'Crear meta' : title === 'Agregar gasto o ingreso' ? 'Agregar compromiso' : title
+  await page
+    .getByRole('button', { name: new RegExp(`^${trigger}`) })
+    .first()
+    .click()
+  const dialog = page.getByRole('dialog')
+  if (title === 'Pagar o vincular') await dialog.getByRole('button', { name: 'Registrar pago', exact: true }).click()
+  return dialog
 }
 
 test('planificar: recurrencia, omisión, meta con reserva y calendario de un crédito', async ({ page }) => {
@@ -260,10 +278,12 @@ test('planificar: recurrencia, omisión, meta con reserva y calendario de un cr�
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date())
   await recurrence.getByLabel('Primera fecha').fill(today)
   await recurrence.getByRole('button', { name: 'Crear' }).click()
+  await closeConsultation(page)
   const due = page.locator('li', { hasText: 'Arriendo recorrido' }).first()
   await expect(due).toContainText('Esperado')
-  await due.locator('summary', { hasText: 'Marcar pagado u omitir' }).click()
-  await due.getByRole('button', { name: 'Omitir esta vez' }).click()
+  await due.getByRole('button', { name: 'Gestionar', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Omitir una ocurrencia', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Omitir esta vez' }).click()
   const resolved = await disclose(page, 'Pagadas y omitidas')
   await expect(resolved.locator('li', { hasText: 'Arriendo recorrido' })).toContainText('Omitido')
   await expectBalance(page, 'Recorrido corriente', '$10.666')
@@ -273,6 +293,7 @@ test('planificar: recurrencia, omisión, meta con reserva y calendario de un cr�
   await goal.getByLabel('Nombre').fill('Meta recorrido')
   await goal.getByLabel('Objetivo (opcional)').fill('40.000')
   await goal.getByRole('button', { name: 'Crear meta' }).click()
+  await closeConsultation(page)
   await expect(page.getByRole('heading', { name: 'Meta recorrido' })).toBeVisible()
   const reserve = await disclose(page, 'Apartar o liberar')
   await reserve.getByLabel('Cuenta', { exact: true }).selectOption({ label: 'Recorrido corriente (CLP)' })
@@ -285,9 +306,11 @@ test('planificar: recurrencia, omisión, meta con reserva y calendario de un cr�
   const complete = await disclose(page, 'Completar')
   await complete.getByLabel('Confirmo que la di por cumplida').check()
   await complete.getByRole('button', { name: 'Completar' }).click()
-  await expect(page.locator('summary', { hasText: 'Completadas y canceladas (1)' })).toBeVisible()
+  await closeConsultation(page)
+  await expect(page.getByRole('button', { name: 'Completadas y canceladas (1)', exact: true })).toBeVisible()
   const closed = await disclose(page, 'Completadas y canceladas')
   await closed.getByRole('button', { name: 'Reactivar' }).click()
+  await closeConsultation(page)
   await expect(page.getByRole('heading', { name: 'Meta recorrido' })).toBeVisible()
   await expect(page.locator('li', { hasText: 'Meta recorrido' }).first()).not.toContainText('$8.000')
   await expectBalance(page, 'Recorrido corriente', '$10.666')
@@ -299,11 +322,13 @@ test('planificar: recurrencia, omisión, meta con reserva y calendario de un cr�
   await schedule.getByLabel('Fecha del documento').fill(today)
   await schedule.getByRole('textbox', { name: /^Cuotas/ }).fill(`1;${today};6.000;5.000;1.000;0;0`)
   await schedule.getByRole('button', { name: 'Guardar calendario' }).click()
+  await closeConsultation(page)
   await expect(page.getByText('Cuota 1')).toBeVisible()
   const pay = await disclose(page, 'Pagar o vincular')
   await pay.getByLabel('Desde', { exact: true }).selectOption({ label: 'Recorrido corriente (CLP)' })
   await pay.getByRole('button', { name: 'Registrar pago' }).click()
-  await expect(page.locator('summary', { hasText: 'Pagadas (1)' })).toBeVisible()
+  await closeConsultation(page)
+  await expect(page.getByRole('button', { name: 'Pagadas (1)', exact: true })).toBeVisible()
   await expectBalance(page, 'Recorrido corriente', '$4.666')
   await expectBalance(page, 'Recorrido préstamo', '$195.000')
 })
@@ -323,6 +348,7 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   const cartola = Buffer.from(workbook({ cartola: accountRows(statement) }, 'xls'))
 
   await page.goto(`${base}/automatizacion`)
+  await page.getByRole('button', { name: 'Importar documento', exact: true }).click()
   await page
     .locator('#file')
     .setInputFiles({ name: 'cartola.xls', mimeType: 'application/vnd.ms-excel', buffer: cartola })
@@ -331,6 +357,7 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   await page.getByRole('button', { name: 'Importar para revisar' }).click()
   await expect(page.getByText(/3 por confirmar\./)).toBeVisible()
 
+  await closeConsultation(page)
   await page.getByRole('link', { name: /Importado recorrido/ }).click()
   await page.getByRole('button', { name: 'Confirmar gasto' }).click()
   await expect(page.getByRole('link', { name: 'Ver el movimiento' })).toBeVisible()

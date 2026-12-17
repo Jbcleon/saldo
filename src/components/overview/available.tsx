@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Availability, MeasuredMoney, Overview } from '@/contracts'
 import { formatDay, formatFullDay } from '../ui/format'
 import { isKnownZero, Measured } from '../ui/money'
@@ -83,7 +84,17 @@ function linesOf({ availability, accountNames, goalNames }: Planned) {
   }
 }
 
-export function Available({ overview, planned }: { overview: Overview; planned?: Planned }) {
+export function Available({
+  overview,
+  planned,
+  horizonControl,
+  reviewAction,
+}: {
+  overview: Overview
+  planned?: Planned
+  horizonControl?: ReactNode
+  reviewAction?: ReactNode
+}) {
   const figures = planned?.availability ?? overview
   const widths = shares(figures)
   const overdrawn = figures.free.state !== 'unknown' && figures.free.value.minor.startsWith('-')
@@ -101,16 +112,19 @@ export function Available({ overview, planned }: { overview: Overview; planned?:
           <p className="mt-2 text-ink-soft text-sm">Hasta el {formatFullDay(planned.availability.until)}.</p>
         ) : null}
         {overdrawn ? <p className="mt-3 text-negative">Lo comprometido y reservado supera tu dinero líquido.</p> : null}
-        {unconfirmed > 0 ? (
-          <a href="/planificacion" className="mt-3 inline-flex min-h-11 items-center text-negative text-sm underline">
-            {unconfirmed === 1 ? '1 fecha por confirmar' : `${unconfirmed} fechas por confirmar`}
-          </a>
-        ) : null}
-        {possiblyPaid > 0 ? (
-          <a href="/planificacion" className="mt-1 flex min-h-11 items-center text-negative text-sm underline">
-            {possiblyPaid === 1 ? '1 pago por vincular' : `${possiblyPaid} pagos por vincular`}
-          </a>
-        ) : null}
+        <div className="available-alerts">
+          {reviewAction}
+          {unconfirmed > 0 ? (
+            <a href="/planificacion">
+              {unconfirmed === 1 ? '1 fecha por confirmar' : `${unconfirmed} fechas por confirmar`}
+            </a>
+          ) : null}
+          {possiblyPaid > 0 ? (
+            <a href="/planificacion">
+              {possiblyPaid === 1 ? '1 pago por vincular' : `${possiblyPaid} pagos por vincular`}
+            </a>
+          ) : null}
+        </div>
       </div>
       <div className="available-breakdown">
         <Figure label="Tu dinero líquido" value={figures.liquid}>
@@ -125,6 +139,7 @@ export function Available({ overview, planned }: { overview: Overview; planned?:
           </div>
         ) : null}
         <Figure label="Libre para gastar" value={figures.free} swatch="bg-brand">
+          {horizonControl}
           <p>Tu dinero líquido, menos lo reservado, menos lo comprometido que ninguna reserva cubre.</p>
         </Figure>
         <Figure label="Reservado" value={figures.reserved} swatch="bg-sage">

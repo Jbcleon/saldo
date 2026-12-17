@@ -8,6 +8,7 @@ import { CardFigures, StatementFacts } from '@/components/cards/card-figures'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field } from '@/components/forms/fields'
 import { buttonStyles } from '@/components/ui/button'
+import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatFullDay } from '@/components/ui/format'
 import { Amount } from '@/components/ui/money'
 import { PageHeader, Section } from '@/components/ui/page-header'
@@ -72,6 +73,11 @@ export default async function CardPage({ params }: { params: Promise<{ id: strin
   return (
     <>
       <PageHeader title={card.name} {...(card.institution ? { lead: card.institution } : {})}>
+        {open ? (
+          <Link href={`/registrar?tipo=pago&deuda=${card.accountId}`} className={buttonStyles({ variant: 'primary' })}>
+            Registrar pago
+          </Link>
+        ) : null}
         <Link href={`/cuentas/${card.accountId}`} className={buttonStyles()}>
           Ver la cuenta
         </Link>
@@ -95,7 +101,11 @@ export default async function CardPage({ params }: { params: Promise<{ id: strin
         </Section>
         {open ? (
           <>
-            <Section title="Registrar estado de cuenta">
+            <DetailDialog
+              title="Registrar estado de cuenta"
+              trigger="Registrar estado de cuenta"
+              className="disclosure-trigger"
+            >
               <ActionForm
                 action={actions.recordStatement}
                 reference={randomUUID()}
@@ -107,8 +117,8 @@ export default async function CardPage({ params }: { params: Promise<{ id: strin
                 <AmountField label="Total facturado" name="total" required />
                 <AmountField label="Pago mínimo" name="minimum" hint="Opcional." />
               </ActionForm>
-            </Section>
-            <Section title="Cupo y fechas">
+            </DetailDialog>
+            <DetailDialog title="Cupo y fechas" trigger="Cupo y fechas" className="disclosure-trigger">
               <p className="mb-4 max-w-prose text-ink-soft text-sm">
                 Lo que dejes vacío queda como desconocido. Los cambios anteriores se conservan.
               </p>
@@ -137,7 +147,7 @@ export default async function CardPage({ params }: { params: Promise<{ id: strin
                   Cupo vigente: <Amount value={card.terms.creditLimit} />. Escríbelo de nuevo para conservarlo.
                 </p>
               ) : null}
-            </Section>
+            </DetailDialog>
           </>
         ) : null}
       </div>

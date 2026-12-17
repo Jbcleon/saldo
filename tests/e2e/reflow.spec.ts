@@ -146,6 +146,7 @@ test('volver a recientes solo retira el cursor y conserva cada filtro', async ({
   await page.getByRole('link', { name: 'Volver a los más recientes' }).click()
   await expect(page).toHaveURL(new RegExp(`\\?${filters.toString()}$`))
   await expect(page.getByRole('searchbox', { name: 'Buscar' })).toHaveValue('arriendo')
+  await page.getByRole('button', { name: /^Filtros/ }).click()
   await expect(page.locator('#filter-account')).toHaveValue(filters.get('accountId') as string)
   await expect(page.locator('#filter-status')).toHaveValue('confirmed')
   await expect(page.locator('#filter-from')).toHaveValue('2026-11-01')

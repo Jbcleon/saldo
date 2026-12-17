@@ -1,4 +1,5 @@
 import type { CardSummary } from '@/contracts'
+import { Bar } from '../planning/bars'
 import { formatFullDay } from '../ui/format'
 import { Amount, Measured } from '../ui/money'
 
@@ -13,32 +14,81 @@ const date = (value: string | null) => (value ? formatFullDay(value) : 'Sin dato
 
 /** Cifras de una tarjeta, tal como las calcula el motor. El cupo nunca se suma al dinero propio. */
 export function CardFigures({ card }: { card: CardSummary }) {
-  const figures = [
-    ['Deuda', card.debt],
-    ['Cupo disponible', card.available],
-    ['Facturado por pagar', card.billed],
-    ['Próximo estado de cuenta', card.next],
-    ['Cuotas posteriores', card.future],
-  ] as const
+  const limit = card.terms?.creditLimit
+  const used = card.debt.state === 'unknown' ? null : BigInt(card.debt.value.minor)
+  const total =
+    limit &&
+    card.debt.state !== 'unknown' &&
+    limit.unit === card.debt.value.unit &&
+    limit.scale === card.debt.value.scale
+      ? BigInt(limit.minor)
+      : null
+  const ratio = used !== null && used >= 0n && total !== null && total > 0n ? Number((used * 1000n) / total) / 10 : null
   return (
-    <dl className="card-figures">
-      {figures.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
+    <div className="card-summary">
+      <div className="credit-bill">
+        <dl>
+          <dt>Facturado por pagar</dt>
           <dd>
-            <Measured value={value} className="font-medium text-lg" />
+            <Measured value={card.billed} className="credit-billed-amount" />
+          </dd>
+        </dl>
+        <p>
+          {card.statement ? `Vence el ${date(card.statement.dueOn)}` : `Próximo vencimiento: ${date(card.nextDueOn)}`}
+        </p>
+      </div>
+      <div className="credit-capacity">
+        <dl className="card-figures">
+          <div>
+            <dt>Deuda</dt>
+            <dd>
+              <Measured value={card.debt} className="font-medium text-lg" />
+            </dd>
+          </div>
+          <div>
+            <dt>Cupo disponible</dt>
+            <dd>
+              <Measured value={card.available} className="font-medium text-lg" />
+            </dd>
+          </div>
+        </dl>
+        <Bar width={ratio === null ? null : Math.min(100, ratio)} />
+        {used !== null && total !== null && used > total ? (
+          <p className="mt-2 text-negative text-sm">La deuda registrada supera el cupo.</p>
+        ) : null}
+        <p className="mt-2 text-ink-soft text-sm">
+          {limit ? (
+            <>
+              Cupo total <Amount value={limit} />. No es dinero propio.
+            </>
+          ) : (
+            'Cupo total sin dato. No es dinero propio.'
+          )}
+        </p>
+      </div>
+      <dl className="card-figures credit-next">
+        <div>
+          <dt>Próximo estado de cuenta</dt>
+          <dd>
+            <Measured value={card.next} className="font-medium" />
           </dd>
         </div>
-      ))}
-      <div>
-        <dt>Próximo cierre</dt>
-        <dd>{date(card.nextClosingOn)}</dd>
-      </div>
-      <div>
-        <dt>Próximo vencimiento</dt>
-        <dd>{date(card.nextDueOn)}</dd>
-      </div>
-    </dl>
+        <div>
+          <dt>Cuotas posteriores</dt>
+          <dd>
+            <Measured value={card.future} className="font-medium" />
+          </dd>
+        </div>
+        <div>
+          <dt>Próximo cierre</dt>
+          <dd>{date(card.nextClosingOn)}</dd>
+        </div>
+        <div>
+          <dt>Próximo vencimiento</dt>
+          <dd>{date(card.nextDueOn)}</dd>
+        </div>
+      </dl>
+    </div>
   )
 }
 

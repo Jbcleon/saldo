@@ -1,13 +1,15 @@
 import type { ReactNode } from 'react'
 import { readPlanning } from '@/application/planning'
 import type { PlanningStore, SaldoSession } from '@/application/ports'
+import { buttonStyles } from '@/components/ui/button'
+import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatFullDay } from '@/components/ui/format'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError } from '@/components/ui/states'
 import type { Horizon } from '@/contracts'
 import { HorizonNav } from '../horizon-nav'
 import { agendaOf } from './agenda'
-import { Agenda, Recurrences } from './view'
+import { Agenda, RecurrenceForm, Recurrences } from './view'
 
 /** La planificación con base persistida: cronología, confirmaciones y lo que se repite. */
 export async function PlanningView({
@@ -40,7 +42,16 @@ export async function PlanningView({
   return (
     <>
       <PageHeader title="Planificación">
-        <HorizonNav path="/planificacion" horizon={horizon ?? basis.horizon} />
+        <div className="planning-controls">
+          <HorizonNav path="/planificacion" horizon={horizon ?? basis.horizon} />
+          <DetailDialog
+            title="Nueva recurrencia"
+            trigger="Agregar compromiso"
+            className={buttonStyles({ variant: 'primary' })}
+          >
+            <RecurrenceForm accounts={accounts.value} categories={categories.value} />
+          </DetailDialog>
+        </div>
       </PageHeader>
       <Section title={`Calendario hasta el ${formatFullDay(availability.until)}`}>
         <Agenda items={items} />

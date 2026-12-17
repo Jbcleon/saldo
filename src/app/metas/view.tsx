@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto'
+import { ActionChoices } from '@/components/forms/action-choices'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field, Select } from '@/components/forms/fields'
 import { Bar, barsOf } from '@/components/planning/bars'
+import { buttonStyles } from '@/components/ui/button'
 import { Detail } from '@/components/ui/detail'
+import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatFullDay } from '@/components/ui/format'
 import { Amount, Measured } from '@/components/ui/money'
 import { Section } from '@/components/ui/page-header'
@@ -74,23 +77,20 @@ function GoalForm({ goal, obligations }: { goal?: Goal; obligations: readonly Co
 function CloseForm({ goal, status }: { goal: Goal; status: 'completed' | 'cancelled' }) {
   const verb = status === 'completed' ? 'Completar' : 'Cancelar la meta'
   return (
-    <details className="filter-disclosure">
-      <summary>{verb}</summary>
-      <ActionForm action={actions.setGoalStatus} submitLabel={verb} variant="secondary" reference={randomUUID()}>
-        <input type="hidden" name="goalId" value={goal.id} />
-        <input type="hidden" name="status" value={status} />
-        <p className="field-wide text-ink-soft">
-          {goal.reserves.length > 0
-            ? 'Lo apartado vuelve a estar libre. No se registra ningún gasto.'
-            : 'No tiene dinero apartado.'}
-          {goal.covers ? ' El pago que cubría se vuelve a descontar completo.' : ''}
-        </p>
-        <label className="check-row field-wide">
-          <input type="checkbox" name="confirm" required />
-          {status === 'completed' ? 'Confirmo que la di por cumplida' : 'Confirmo que dejo de juntar para esto'}
-        </label>
-      </ActionForm>
-    </details>
+    <ActionForm action={actions.setGoalStatus} submitLabel={verb} variant="secondary" reference={randomUUID()}>
+      <input type="hidden" name="goalId" value={goal.id} />
+      <input type="hidden" name="status" value={status} />
+      <p className="field-wide text-ink-soft">
+        {goal.reserves.length > 0
+          ? 'Lo apartado vuelve a estar libre. No se registra ningún gasto.'
+          : 'No tiene dinero apartado.'}
+        {goal.covers ? ' El pago que cubría se vuelve a descontar completo.' : ''}
+      </p>
+      <label className="check-row field-wide">
+        <input type="checkbox" name="confirm" required />
+        {status === 'completed' ? 'Confirmo que la di por cumplida' : 'Confirmo que dejo de juntar para esto'}
+      </label>
+    </ActionForm>
   )
 }
 
@@ -159,41 +159,51 @@ function GoalCard({
           ))}
         </dl>
       </Detail>
-      {reservable.length > 0 ? (
-        <details className="filter-disclosure">
-          <summary>Apartar o liberar</summary>
-          <ActionForm action={actions.setReserve} submitLabel="Guardar reserva" reference={randomUUID()}>
-            <input type="hidden" name="goalId" value={goal.id} />
-            <Select label="Cuenta" name="accountId" required>
-              {reservable.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name} ({account.unit})
-                </option>
-              ))}
-            </Select>
-            <AmountField
-              label="Total apartado en esa cuenta"
-              name="amount"
-              required
-              hint="Es el total, no un aporte. Con 0 lo liberas. No mueve tu dinero."
-            />
-          </ActionForm>
-        </details>
-      ) : null}
-      <details className="filter-disclosure">
-        <summary>Editar</summary>
-        <GoalForm goal={goal} obligations={obligations} />
-      </details>
-      <CloseForm goal={goal} status="completed" />
-      <CloseForm goal={goal} status="cancelled" />
+      <DetailDialog title={goal.name} trigger="Administrar meta" className="detail-summary">
+        <ActionChoices
+          choices={[
+            ...(reservable.length
+              ? [
+                  {
+                    label: 'Apartar o liberar',
+                    content: (
+                      <ActionForm action={actions.setReserve} submitLabel="Guardar reserva" reference={randomUUID()}>
+                        <input type="hidden" name="goalId" value={goal.id} />
+                        <Select label="Cuenta" name="accountId" required>
+                          {reservable.map((account) => (
+                            <option key={account.id} value={account.id}>
+                              {account.name} ({account.unit})
+                            </option>
+                          ))}
+                        </Select>
+                        <AmountField
+                          label="Total apartado en esa cuenta"
+                          name="amount"
+                          required
+                          hint="Es el total, no un aporte. Con 0 lo liberas. No mueve tu dinero."
+                        />
+                      </ActionForm>
+                    ),
+                  },
+                ]
+              : []),
+            { label: 'Editar meta', content: <GoalForm goal={goal} obligations={obligations} /> },
+            { label: 'Completar', content: <CloseForm goal={goal} status="completed" /> },
+            { label: 'Cancelar la meta', content: <CloseForm goal={goal} status="cancelled" /> },
+          ]}
+        />
+      </DetailDialog>
     </li>
   )
 }
 
 function Closed({ goals }: { goals: readonly Goal[] }) {
   return (
-    <details className="filter-disclosure">
-      <summary>Completadas y canceladas ({goals.length})</summary>
+    <DetailDialog
+      title="Metas cerradas"
+      trigger={<>Completadas y canceladas ({goals.length})</>}
+      className="disclosure-trigger"
+    >
       <ul className="divide-y divide-rule">
         {goals.map((goal) => (
           <li key={goal.id} className="flex flex-wrap items-center justify-between gap-4 py-3">
@@ -216,7 +226,7 @@ function Closed({ goals }: { goals: readonly Goal[] }) {
           </li>
         ))}
       </ul>
-    </details>
+    </DetailDialog>
   )
 }
 
@@ -225,7 +235,14 @@ export function Goals({ goals, progress, accounts, obligations }: GoalsProps) {
   const closed = goals.filter((goal) => goal.status !== 'active')
   return (
     <>
-      <Section title="Tus metas">
+      <Section
+        title="En curso"
+        action={
+          <DetailDialog title="Nueva meta" trigger="Crear meta" className={buttonStyles({ variant: 'primary' })}>
+            <GoalForm obligations={obligations} />
+          </DetailDialog>
+        }
+      >
         {active.length === 0 ? (
           <p className="text-ink-soft text-sm">
             Crea una meta para apartar dinero. Lo apartado sigue en tus cuentas y deja de contar como libre.
@@ -243,10 +260,6 @@ export function Goals({ goals, progress, accounts, obligations }: GoalsProps) {
             ))}
           </ul>
         )}
-        <details className="filter-disclosure">
-          <summary>Nueva meta</summary>
-          <GoalForm obligations={obligations} />
-        </details>
       </Section>
       {closed.length > 0 ? <Closed goals={closed} /> : null}
     </>
