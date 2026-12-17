@@ -315,6 +315,7 @@ beforeAll(async () => {
   unwrap(await ledger.resolve({ action: 'dismiss', reviewId, note: 'Duplicada' }))
   // Una publicación corregida después no invalida los asientos que ya la usaron.
   await lost.publish({ ...UF, rate: '40001', reference: 'Corrección sintética' })
+  await lost.admin.query('insert into public.space_preferences(owner_id) values($1),($2)', [ana, beto])
   backup = decryptBackup(encryptBackup(await exportData(lost.admin, schemaVersion()), backupKey), backupKey)
 })
 afterAll(async () => {

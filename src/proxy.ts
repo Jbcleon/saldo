@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { runtimeOf } from '@/infrastructure/runtime'
+import { needsSecondFactor } from '@/infrastructure/supabase/access'
 import { createPrivateClient, PRIVATE_CACHE_CONTROL } from '@/infrastructure/supabase/client'
 
 // Lista exacta: un sufijo de archivo nunca convierte una ruta financiera en pública.
@@ -31,6 +32,16 @@ export async function proxy(request: NextRequest) {
       denied.headers.set('Cache-Control', PRIVATE_CACHE_CONTROL)
       return denied
     }
+  }
+  if (
+    !publicRoute &&
+    !['/seguridad', '/verificar', '/comenzar'].includes(request.nextUrl.pathname) &&
+    (await needsSecondFactor(client))
+  ) {
+    const denied = NextResponse.redirect(new URL('/verificar', runtime.appOrigin), 303)
+    for (const cookie of response.cookies.getAll()) denied.cookies.set(cookie)
+    denied.headers.set('Cache-Control', PRIVATE_CACHE_CONTROL)
+    return denied
   }
   // Los cookies refrescados deben llegar al renderizado de esta misma solicitud.
   const next = NextResponse.next({ request })

@@ -10,6 +10,7 @@ const TABLES = [
   'public.official_quotes',
   'public.owners',
   'private.identity_links',
+  'public.space_preferences',
   'public.connections',
   'private.commands',
   'public.reviews',

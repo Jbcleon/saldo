@@ -1,7 +1,7 @@
 # Saldo — Especificación de producto e implementación
 
-**Versión:** 1.6 · 15 de diciembre de 2026
-**Estado:** Fase 0 completada y auditada; las tres primeras olas de la Fase 1 funcionan en local y con datos sintéticos. La cuarta ola de automatización está completada e integrada con datos sintéticos. El Product Owner autorizó la preparación de un preview privado en Amplify con datos sintéticos, sin gasto adicional y sujeto a los gates de seguridad y costo. Datos reales y producción no autorizados.
+**Versión:** 1.7 · 17 de diciembre de 2026
+**Estado:** primeras cuatro olas completadas e integradas con datos sintéticos. Preview privado operativo: Supabase Free (PostgreSQL y Auth), Amplify Gen 3 Basic (solo hosting), PWA y restauración cifrada ensayada. Refinamiento de interfaz integrado. Quinta ola autorizada para preparar una versión candidata de uso personal: seguridad operacional, onboarding vacío, respaldos diarios independientes y preparación de integraciones. Producción, datos financieros reales y conexión de fuentes personales continúan sin autorización.
 **Propósito:** fuente de verdad para el coordinador de Claude Code, los agentes de implementación y Codex. El resumen público de la Fase 0 está en `docs/phase-0-summary.md`.
 
 ## 1. Visión y alcance
@@ -89,7 +89,7 @@ Pipeline: recepción → validación de tamaño/formato → adaptador → normal
 
 Identidad: **saldo. / Tu dinero, en perspectiva.** Fintech editorial; forest #15392B, mint #B9E7C5, ivory #F6F7F3, white #FFFFFF, carbon #141B17, terracotta #BE5656. Geist Sans, cifras tabulares, Lucide, espaciado múltiplos de 4, bordes suaves, sombras mínimas, estados semánticos con texto/icono además de color. Validar contraste WCAG 2.2 AA; no usar mint claro como texto sobre blanco. Temas claro/oscuro/sistema y `prefers-reduced-motion`. Moneda y fechas localizadas es-CL; CLP sin decimales; otras según precisión. No mostrar valores sensibles en notificaciones por defecto.
 
-Escritorio: sidebar Inicio, Movimientos, Cuentas/Patrimonio, Tarjetas/Financiamiento, Planificación, Metas, Automatización, Configuración. Móvil: Inicio, Actividad, Tarjetas, Planificar y acceso Más (cuentas, metas, automatización, configuración); acción global para registrar/importar; navegación por teclado y táctil. No ocultar funciones aprobadas por falta de espacio. iPad adaptativo.
+Escritorio: sidebar Inicio, Movimientos, Cuentas/Patrimonio, Tarjetas/Financiamiento, Planificación, Metas, Automatización, Configuración. Móvil: Inicio, Actividad, Tarjetas, Planificar y acceso Más (cuentas, metas, automatización, configuración); acciones contextuales para registrar o importar; navegación por teclado y táctil. No ocultar funciones aprobadas por falta de espacio. iPad adaptativo.
 
 | Pantalla | Contenido y acciones |
 |---|---|
@@ -106,7 +106,7 @@ Onboarding: acceso privado → moneda/zona → productos y saldos de apertura �
 
 ## 5. Arquitectura y contratos
 
-Next.js App Router + TypeScript estricto, React, Tailwind, shadcn/ui adaptado, Recharts, Zod, React Hook Form cuando aporte, pnpm lockfile, Vitest y Playwright. Versiones fijadas tras pruebas, no actualizar por novedad. Monolito modular, sin Rust/microservicios/Redux por defecto. PostgreSQL + Data API + autenticación administrada mediante adaptador. El Product Owner autorizó validar Supabase Free como backend y conservar Amplify como hosting privado de prueba. La identidad de Auth no se considera intercambiable: se comprueban roles, UUID, sesiones, RLS y restauración antes de habilitarlo. El adaptador puede encapsular exclusivamente `auth.uid()` en un helper privado sin argumentos ni acceso a datos, cuando el proveedor no permite delegar USAGE de Auth. Sólo el rol restringido del ledger lo ejecuta; la identidad y los comandos contables conservan RLS y sus propietarios aprobados. Solo un proveedor remoto activo; no implementar dos proveedores simultáneamente. No acoplar dominio a SDK ni React.
+Next.js App Router + TypeScript estricto, React, Tailwind, shadcn/ui adaptado, Recharts, Zod, React Hook Form cuando aporte, pnpm lockfile, Vitest y Playwright. Versiones fijadas tras pruebas, no actualizar por novedad. Monolito modular, sin Rust/microservicios/Redux por defecto. PostgreSQL + Data API + autenticación administrada mediante adaptador. El Product Owner autorizó validar Supabase Free como backend y conservar Amplify como hosting privado de prueba. La identidad de Auth no se considera intercambiable: se comprueban roles, UUID, sesiones, RLS y restauración antes de habilitarlo. La adaptación inicial encapsula `auth.uid()` en un helper privado sin argumentos cuando el proveedor no permite delegar USAGE de Auth. En la quinta ola se extiende su comprobación de acceso a sesión vigente y segundo factor: consulta solamente la sesión del sujeto, sus factores verificados y la exigencia persistente del espacio. No entrega filas de Auth ni concede su lectura al ledger. La extensión requiere pruebas negativas de RPC directa y revisión independiente antes de activarse. Sólo el rol restringido del ledger lo ejecuta; la identidad y los comandos contables conservan RLS y sus propietarios aprobados. Solo un proveedor remoto activo; no implementar dos proveedores simultáneamente. No acoplar dominio a SDK ni React.
 
 Organización: `src/contracts` (esquemas y tipos compartidos), `src/domain/{money,ledger,credit,planning,portfolio}`, `src/application` (casos de uso y puertos), `src/infrastructure/{db,auth,ingestion}`, `src/app`, `src/components`, `db/migrations`, `tests/{cases,support,unit,integration,e2e}`. Las dependencias apuntan hacia `contracts` y las verifica el linter. La prueba de concepto de Fase 0 no se reutiliza ni se publica.
 
@@ -118,7 +118,7 @@ Todas las tablas privadas incluyen ownership, FK compuestas donde proceda, RLS d
 
 ### Decisiones técnicas de la Fase 1
 
-Responden a la auditoría independiente de la Fase 0. La ola 1 implementó las de ledger, identidad, idempotencia, pruebas y dinero, comprobadas solo en local. Las de IAM, Gmail, consumo y service worker siguen **decididas**, no implementadas.
+Responden a la auditoría independiente de la Fase 0. La ola 1 implementó las de ledger, identidad, idempotencia, pruebas y dinero, comprobadas solo en local. IAM mínimo por entorno y hosting privado están implementados; los adaptadores de correo se prueban con respuestas sintéticas. La programación y OAuth reales siguen pendientes de autorización y validación; no hay caché financiera offline.
 
 | Tema | Decisión |
 |---|---|
@@ -222,7 +222,7 @@ Al cierre de la ola 1 la interfaz todavía no leía la persistencia.
 
 Requisitos previos a usar datos reales, además de los gates de la sección 6:
 
-- Aplicar las migraciones en Amplify y comprobar allí el rol propietario, la sesión y el aislamiento. Resolver la ubicación de la carpeta: el repositorio usa `db/migrations`.
+- Mantener la compatibilidad de `db/migrations` mediante el adaptador Supabase. La paridad, roles, identidad y aislamiento de dos usuarios ya se comprobaron; las ampliaciones de seguridad requieren revisión incremental.
 - Respaldos con cifrado autenticado, programados, en un almacenamiento independiente y con una restauración ensayada en la nube.
 
 Pendientes no bloqueantes:
@@ -231,7 +231,6 @@ Pendientes no bloqueantes:
 - Recalcular la historia tarda cerca de 12 segundos con 4.000 asientos. Conviene mejorarlo antes de acumular un historial grande.
 - Probar la interfaz en dispositivos físicos, Safari nativo, Dynamic Type y VoiceOver.
 - Comprobar también el contenido de `theme-color` en las pruebas e2e, no solo su presencia.
-- Simplificar el README.
 
 Desde la ola 2, la profundidad de cada revisión es proporcional al riesgo del cambio.
 
@@ -285,4 +284,21 @@ Claude coordina; agentes implementan por ownership; Codex audita de forma indepe
 - Gmail Personal: https://support.google.com/cloud/answer/15549945 ; sync: https://developers.google.com/workspace/gmail/api/guides/sync ; scopes: https://developers.google.com/workspace/gmail/api/auth/scopes
 - Banco de Chile: https://sitiospublicos.bancochile.cl/api-store/saldos-y-movimientos ; acceso de producción para personas no confirmado; priorizar correo y cartolas.
 
-**Siguiente acción:** acordar el alcance de la ola 4 con el Product Owner: ingesta de cartolas y correos, conciliación y reglas, primero con datos sintéticos. No comienza sin su autorización. Los detalles de APIs bancarias, formatos reales, identidad de restauración, costos, OAuth, OCR/Atajos, MFA e indicadores permanecen sujetos a pruebas. Ninguna decisión delegada sustituye autorizaciones de gasto, acceso a correo/banco o despliegue de producción.
+### Ola 4 y preview privado
+
+Integradas las PR 27, 29, 28 y 30: contratos e importadores de Banco de Chile; persistencia de lotes, evidencias, reglas, deduplicación y conciliación; interfaz de Automatización; adaptadores independientes Gmail/Outlook con checkpoints. Las respuestas de correo son sintéticas, y no existe una conexión personal autorizada. La guía de extensión está en `docs/instituciones.md`.
+
+Las PR 31 y 32 incorporaron respaldo local cifrado y el adaptador Supabase para acceso privado en Amplify. La restauración cloud a PostgreSQL independiente verificó tablas, integridad contable, identidades y rechazo de un destino ocupado. Es un ensayo de recuperación, no evidencia de operación diaria continua. Las PR 33–36 consolidaron diálogos, recorridos móviles y espaciado Light First; no modificaron las reglas contables.
+
+### Quinta ola: preparación personal
+
+El Product Owner autorizó el 17 de diciembre: consolidación, autenticación reforzada y revocación, onboarding con nueva identidad de prueba, exportación y eliminación segura, respaldo diario independiente con retención configurable, y revisión independiente focalizada. Se reutiliza la evidencia aprobada de dominio, aislamiento, sesiones y cifrado. Las PR nuevas se presentan agrupadas para autorización de integración cuando corresponda.
+
+- Los nuevos espacios se crean vacíos y de manera atómica desde la identidad de sesión, sin aceptar un propietario o sujeto del formulario. Reintentar no crea un segundo espacio ni repite las categorías iniciales. La moneda principal se fija al crearlo; no cambia retroactivamente la contabilidad. Instituciones se declaran al crear cuentas; saldo cero conocido y saldo desconocido conservan tratamientos distintos.
+- El candidato requiere segundo factor TOTP para crear un espacio nuevo y para exportar. La exigencia del espacio persiste aunque deje de tener un factor inscrito. Se distinguen cierre local, revocación de otras sesiones y cierre global; la prueba incluye el JWT emitido antes del cierre.
+- La exportación por propietario no equivale al respaldo administrativo completo: excluye Auth y vínculos privados, y conserva cifras exactas. Restaurar requiere un destino vacío, un esquema compatible y un vínculo de identidad autorizado por separado.
+- Las copias automáticas se conservan cifradas fuera del proveedor de base de datos. OneDrive personal con `Files.ReadWrite.AppFolder` se evalúa como destino, con autorización distinta de Outlook y retención inicial de 30 copias diarias. El proceso no dependerá del Mac; la clave de recuperación no acompaña a las copias ni se guarda en el repositorio público. Fallos y antigüedad de la última copia deben ser visibles. RPO24h/RTO4h permanecen sin acreditar hasta el ensayo operacional completo.
+- Banco de Chile es la única institución implementada. CSV, Excel, PDF con texto y OFX se han probado con muestras sintéticas; no se declara compatibilidad con una cartola o estado de cuenta real sin verificar su variante. Outlook mediante Graph de solo lectura y Gmail para historial FAN son preparativos, sin OAuth ni fuentes personales conectadas. Araucaria y Okaname quedan fuera del alcance.
+- Un entorno personal debe permanecer separado del preview sintético. No se habilita información personal, una conexión real ni un servicio pagado por el solo hecho de completar una implementación. La revisión focalizada y la autorización explícita del Product Owner son condiciones de activación.
+
+**Siguiente acción:** completar y validar el candidato de quinta ola con identidades y documentos sintéticos; presentar sus PR y requisitos operacionales concretos. No ampliar el alcance financiero ni comenzar conexiones reales sin autorización.

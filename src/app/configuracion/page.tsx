@@ -1,13 +1,14 @@
 import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import Link from 'next/link'
+import { ActionForm } from '@/components/forms/action-form'
 import { parseTheme, THEME_COOKIE } from '@/components/shell/theme'
 import { ThemeSwitch } from '@/components/shell/theme-switch'
 import { buttonStyles } from '@/components/ui/button'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { Notice } from '@/components/ui/states'
 import { getMode } from '../_data/reader'
-import { signOut } from '../entrar/actions'
+import { signOut, signOutCurrent, signOutOthers } from '../entrar/actions'
 
 export const metadata: Metadata = { title: 'Configuración' }
 
@@ -34,6 +35,20 @@ export default async function SettingsPage() {
         ) : null}
         {getMode() === 'private' ? (
           <Section title="Sesión">
+            <div className="mb-6 flex flex-wrap gap-4">
+              <Link href="/seguridad" className={buttonStyles({ variant: 'secondary' })}>
+                Seguridad y autenticadores
+              </Link>
+              <Link href="/comenzar" className={buttonStyles({ variant: 'secondary' })}>
+                Mi espacio financiero
+              </Link>
+            </div>
+            <form action={signOutCurrent} className="mb-4">
+              <button type="submit" className={buttonStyles({ variant: 'secondary' })}>
+                Cerrar esta sesión
+              </button>
+            </form>
+            <ActionForm action={signOutOthers} submitLabel="Revocar otras sesiones" variant="secondary" />
             <form action={signOut}>
               <button type="submit" className={buttonStyles({ variant: 'secondary' })}>
                 Cerrar sesiones en todos los dispositivos
@@ -41,8 +56,22 @@ export default async function SettingsPage() {
             </form>
           </Section>
         ) : null}
+        {getMode() === 'private' ? (
+          <Section title="Exportar mis datos">
+            <p className="mb-4 max-w-xl">
+              Descarga tus datos en JSON, sin contraseñas ni identidades de acceso. El archivo contiene información
+              financiera y no está cifrado: guárdalo en un lugar privado. La descarga requiere tu segundo factor.
+            </p>
+            <form action="/configuracion/exportar" method="post">
+              <button type="submit" className={buttonStyles({ variant: 'secondary' })}>
+                Descargar mis datos
+              </button>
+            </form>
+          </Section>
+        ) : null}
         <Notice title="El resto de los ajustes aún no está disponible">
-          Moneda, categorías, privacidad, seguridad, respaldo y exportación llegarán en próximas versiones.
+          La eliminación de datos, la recuperación administrada y el respaldo diario externo siguen en preparación. Este
+          entorno admite únicamente datos sintéticos.
         </Notice>
       </div>
     </>

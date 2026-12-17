@@ -26,6 +26,7 @@ $$;`
 const IDENTITY = '20261212231000_identity.sql'
 export const AUTH_UID_OCCURRENCES: Readonly<Record<string, number>> = {
   [IDENTITY]: 2,
+  '20261217220000_spaces.sql': 4,
   '20261212231300_commands.sql': 2,
   '20261213190100_reviews_and_categories.sql': 2,
   '20261214100000_imports.sql': 1,
@@ -78,3 +79,22 @@ begin
   revoke create on schema private from saldo_ledger;
 end
 $saldo_bridge_upgrade$;`
+
+/** Se aplica después del esquema: Auth valida firma/expiración antes de fijar claims para SQL. */
+export const SUPABASE_ACCESS_GUARD = `create or replace function private.platform_subject() returns text
+language sql stable security definer set search_path = ''
+as $$
+  select auth.uid()::text
+  where exists (
+    select from auth.sessions s where s.id::text = auth.jwt()->>'session_id' and s.user_id = auth.uid()
+      and (s.not_after is null or s.not_after > now())
+  ) and (
+    auth.jwt()->>'aal' = 'aal2' or not (
+      exists(select from auth.mfa_factors f where f.user_id=auth.uid() and f.status='verified') or
+      exists(select from public.space_preferences p join private.identity_links l on l.owner_id=p.owner_id
+        where l.subject=auth.uid()::text and l.revoked_at is null and p.mfa_required)
+    )
+  )
+$$;
+revoke all on function private.platform_subject() from public, anon, authenticated, service_role;
+grant execute on function private.platform_subject() to saldo_ledger;`

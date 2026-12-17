@@ -2,7 +2,7 @@
 
 **Tu dinero, en perspectiva.** Finanzas personales para Chile: cuánto hay, cuánto está comprometido y cuánto queda libre.
 
-> En desarrollo. La interfaz ya trabaja con el motor financiero y PostgreSQL en local; sin base configurada muestra una demostración de solo lectura. No está desplegado ni listo para datos reales: todos los datos son sintéticos.
+> Existe un preview privado de prueba, con PostgreSQL y Auth en Supabase Free y hosting en AWS Amplify Gen 3 Basic. Todos sus datos son sintéticos. La quinta ola prepara una versión candidata para uso personal; habilitar datos reales requiere validación y autorización explícita.
 
 ## Diseño
 
@@ -39,9 +39,20 @@ SALDO_DATABASE_URL=postgresql://saldo_api@127.0.0.1:55440/saldo_local_escenario 
 
 ## Estado
 
-Funciona en local: cuentas y movimientos con categorías y revisión, tarjetas con cuotas y estados de cuenta, créditos en CLP y UF, dinero libre por horizonte, recurrencias, metas y reservas.
+| Capacidad | Estado |
+|---|---|
+| Cuentas, movimientos, apertura conocida o desconocida, categorías y revisión | Implementado; PostgreSQL local y preview privado. |
+| Tarjetas, compras en cuotas sin interés, estados de cuenta y pagos; créditos CLP/UF | Implementado con los límites de la especificación. Registrar no ejecuta pagos bancarios. |
+| Patrimonio, dinero libre, recurrencias, calendario, metas y reservas | Implementado. Las ausencias y estimaciones se mantienen explícitas. |
+| Importación Banco de Chile, normalización, reglas, deduplicación y conciliación | Implementado y recorrido con documentos sintéticos. Los formatos bancarios reales requieren verificación privada. |
+| Gmail y Outlook | Adaptadores independientes, checkpoints y reintentos probados con respuestas sintéticas. Sin autorización OAuth ni conexión real. |
+| Acceso privado y PWA | Supabase Auth, aislamiento por propietario y HTTPS en Amplify; instalable en dispositivos Apple. No ofrece datos financieros sin conexión. |
+| Respaldos | Formato cifrado AES-256-GCM independiente del proveedor y restauración ensayada en PostgreSQL separado. La operación diaria externa se valida en la quinta ola. |
+| Preparación personal | Onboarding vacío, MFA, exportación y operación en desarrollo y validación. El preview sigue siendo exclusivamente sintético. |
 
-Pendiente: importación y conexiones bancarias (hoy se registra a mano), presupuestos y simulaciones, intereses y prepagos de tarjeta, autenticación, respaldos en la nube, despliegue y la revisión independiente exigida antes de usar datos reales.
+No están habilitados el uso con información personal, las fuentes reales ni la producción. Presupuestos y simulaciones avanzadas, OCR y otros canales siguen fuera del corte implementado. Los límites contables y de tarjetas están en la especificación.
+
+El objetivo es US$0 dentro de las cuotas gratuitas verificadas; no es una garantía de disponibilidad ni de costo futuro. No se habilitan planes pagados ni gastos adicionales automáticamente. Los identificadores del entorno y la evidencia operacional son privados.
 
 ## Documentación
 

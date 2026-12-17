@@ -11,7 +11,7 @@ import {
 const root = new URL('../../../db/migrations/', import.meta.url)
 const identity = '20261212231000_identity.sql'
 describe('adaptación de la identidad Supabase', () => {
-  it('solo adapta siete llamadas de identidad y la delegación de plataforma', () => {
+  it('solo adapta las llamadas inventariadas de identidad y la delegación de plataforma', () => {
     let count = 0
     for (const name of readdirSync(root).filter((file) => file.endsWith('.sql'))) {
       const sql = readFileSync(new URL(name, root), 'utf8')
@@ -28,7 +28,7 @@ describe('adaptación de la identidad Supabase', () => {
       count += calls
       expect(result.replaceAll('private.platform_subject()', 'auth.uid()')).toBe(sql)
     }
-    expect(count).toBe(7)
+    expect(count).toBe(11)
   })
   it('falla ante llamadas nuevas o un bootstrap distinto', () => {
     expect(() => supabaseMigration(identity, 'otra definición')).toThrow('identidad')
