@@ -28,7 +28,7 @@ describe('copia cifrada con clave pública de recuperación', () => {
     expect(() => openSealedBackup(a, pair.publicKey)).toThrow()
   })
   it('no acepta un algoritmo o tamaño de clave insuficiente', () => {
-    const weak = generateKeyPairSync('rsa', { modulusLength: 1024 })
+    const weak = generateKeyPairSync('rsa', { modulusLength: 2048 })
       .publicKey.export({ type: 'spki', format: 'pem' })
       .toString()
     expect(() => sealBackup('prueba', weak)).toThrow('3072')
