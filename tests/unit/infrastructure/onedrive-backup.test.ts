@@ -22,8 +22,11 @@ describe('almacenamiento de respaldos en AppFolder', () => {
     const store = oneDriveBackupStore(async () => 'synthetic-graph-token', send)
     await store.write(name, bytes)
     expect(await store.list()).toEqual([name])
-    for (const call of calls)
-      expect(call.url).toMatch(/^https:\/\/graph.microsoft.com\/v1.0\/me\/drive\/special\/approot/)
+    for (const call of calls) {
+      const url = new URL(call.url)
+      expect(url.origin).toBe('https://graph.microsoft.com')
+      expect(url.pathname.startsWith('/v1.0/me/drive/special/approot')).toBe(true)
+    }
     expect(new Headers(calls[0]?.init?.headers).get('If-None-Match')).toBe('*')
     expect(calls[0]?.url).toContain('@microsoft.graph.conflictBehavior=fail')
     await expect(store.read('../otro')).rejects.toThrow('Nombre')
