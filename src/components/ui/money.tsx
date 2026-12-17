@@ -58,9 +58,11 @@ export function Measured({
           <span className="sr-only">{note}</span>
         </span>
       ) : (
-        <Detail label={mark} compact>
-          {note}
-        </Detail>
+        <span className="block font-normal text-sm tracking-normal">
+          <Detail label={mark} compact>
+            {note}
+          </Detail>
+        </span>
       )}
     </Box>
   )

@@ -125,74 +125,76 @@ function GoalCard({
       <div className="mt-2">
         <Bar width={width === null ? null : Math.min(width, 100)} />
       </div>
-      <Detail label="Ver detalle">
-        <dl className="space-y-2">
-          {progress?.remaining ? (
-            <div className="flex justify-between gap-4">
-              <dt>Falta</dt>
-              <dd>
-                <Measured value={progress.remaining} />
-              </dd>
-            </div>
-          ) : null}
-          {progress?.monthly ? (
-            <div className="flex justify-between gap-4">
-              <dt>Aporte mensual para llegar</dt>
-              <dd>
-                <Measured value={progress.monthly} />
-              </dd>
-            </div>
-          ) : null}
-          {goal.targetOn ? (
-            <div className="flex justify-between gap-4">
-              <dt>Fecha</dt>
-              <dd>{formatFullDay(goal.targetOn)}</dd>
-            </div>
-          ) : null}
-          {goal.reserves.map((reserve) => (
-            <div key={reserve.accountId} className="flex justify-between gap-4">
-              <dt className="min-w-0 break-words">Apartado en {names.get(reserve.accountId) ?? 'una cuenta'}</dt>
-              <dd>
-                <Amount value={reserve.amount} />
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </Detail>
-      <DetailDialog title={goal.name} trigger="Administrar meta" className="detail-summary">
-        <ActionChoices
-          choices={[
-            ...(reservable.length
-              ? [
-                  {
-                    label: 'Apartar o liberar',
-                    content: (
-                      <ActionForm action={actions.setReserve} submitLabel="Guardar reserva" reference={randomUUID()}>
-                        <input type="hidden" name="goalId" value={goal.id} />
-                        <Select label="Cuenta" name="accountId" required>
-                          {reservable.map((account) => (
-                            <option key={account.id} value={account.id}>
-                              {account.name} ({account.unit})
-                            </option>
-                          ))}
-                        </Select>
-                        <AmountField
-                          label="Total apartado en esa cuenta"
-                          name="amount"
-                          required
-                          hint="Es el total, no un aporte. Con 0 lo liberas. No mueve tu dinero."
-                        />
-                      </ActionForm>
-                    ),
-                  },
-                ]
-              : []),
-            { label: 'Editar meta', content: <GoalForm goal={goal} obligations={obligations} /> },
-            { label: 'Completar', content: <CloseForm goal={goal} status="completed" /> },
-            { label: 'Cancelar la meta', content: <CloseForm goal={goal} status="cancelled" /> },
-          ]}
-        />
-      </DetailDialog>
+      <div className="goal-actions mt-2 flex flex-wrap items-center gap-x-6 gap-y-2">
+        <Detail label="Ver detalle">
+          <dl className="space-y-2">
+            {progress?.remaining ? (
+              <div className="flex justify-between gap-4">
+                <dt>Falta</dt>
+                <dd>
+                  <Measured value={progress.remaining} />
+                </dd>
+              </div>
+            ) : null}
+            {progress?.monthly ? (
+              <div className="flex justify-between gap-4">
+                <dt>Aporte mensual para llegar</dt>
+                <dd>
+                  <Measured value={progress.monthly} />
+                </dd>
+              </div>
+            ) : null}
+            {goal.targetOn ? (
+              <div className="flex justify-between gap-4">
+                <dt>Fecha</dt>
+                <dd>{formatFullDay(goal.targetOn)}</dd>
+              </div>
+            ) : null}
+            {goal.reserves.map((reserve) => (
+              <div key={reserve.accountId} className="flex justify-between gap-4">
+                <dt className="min-w-0 break-words">Apartado en {names.get(reserve.accountId) ?? 'una cuenta'}</dt>
+                <dd>
+                  <Amount value={reserve.amount} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </Detail>
+        <DetailDialog title={goal.name} trigger="Administrar meta" className="detail-summary">
+          <ActionChoices
+            choices={[
+              ...(reservable.length
+                ? [
+                    {
+                      label: 'Apartar o liberar',
+                      content: (
+                        <ActionForm action={actions.setReserve} submitLabel="Guardar reserva" reference={randomUUID()}>
+                          <input type="hidden" name="goalId" value={goal.id} />
+                          <Select label="Cuenta" name="accountId" required>
+                            {reservable.map((account) => (
+                              <option key={account.id} value={account.id}>
+                                {account.name} ({account.unit})
+                              </option>
+                            ))}
+                          </Select>
+                          <AmountField
+                            label="Total apartado en esa cuenta"
+                            name="amount"
+                            required
+                            hint="Es el total, no un aporte. Con 0 lo liberas. No mueve tu dinero."
+                          />
+                        </ActionForm>
+                      ),
+                    },
+                  ]
+                : []),
+              { label: 'Editar meta', content: <GoalForm goal={goal} obligations={obligations} /> },
+              { label: 'Completar', content: <CloseForm goal={goal} status="completed" /> },
+              { label: 'Cancelar la meta', content: <CloseForm goal={goal} status="cancelled" /> },
+            ]}
+          />
+        </DetailDialog>
+      </div>
     </li>
   )
 }

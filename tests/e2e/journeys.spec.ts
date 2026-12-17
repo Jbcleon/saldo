@@ -295,6 +295,15 @@ test('planificar: recurrencia, omisiÃ³n, meta con reserva y calendario de un crÃ
   await goal.getByRole('button', { name: 'Crear meta' }).click()
   await closeConsultation(page)
   await expect(page.getByRole('heading', { name: 'Meta recorrido' })).toBeVisible()
+  const goalActions = page
+    .locator('li', { has: page.getByRole('heading', { name: 'Meta recorrido', exact: true }) })
+    .first()
+    .locator('.goal-actions')
+  const detailBox = await goalActions.getByRole('button', { name: 'Ver detalle', exact: true }).boundingBox()
+  const manageBox = await goalActions.getByRole('button', { name: 'Administrar meta', exact: true }).boundingBox()
+  expect(detailBox && manageBox && manageBox.x - detailBox.x - detailBox.width >= 16).toBe(true)
+  expect(detailBox && manageBox && detailBox.height >= 44 && manageBox.height >= 44).toBe(true)
+
   const reserve = await disclose(page, 'Apartar o liberar')
   await reserve.getByLabel('Cuenta', { exact: true }).selectOption({ label: 'Recorrido corriente (CLP)' })
   await reserve.getByLabel('Total apartado en esa cuenta').fill('8.000')
