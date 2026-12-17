@@ -1,3 +1,4 @@
+import './dialog-presentation'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
@@ -47,14 +48,14 @@ const render = (goals = [goal]) =>
   ).replaceAll('<wbr/>', '')
 
 describe('metas', () => {
-  it('muestra el avance y deja el detalle plegado', () => {
+  it('muestra el avance y ofrece el detalle en una consulta', () => {
     const html = render()
     expect(html).toContain('style="width:25%"')
     expect(html).toContain('$300.000')
     expect(html).toContain('Apartado en Ahorro sintético')
     expect(html).toContain('Lo apartado vuelve a estar libre.')
     expect(html).toContain('Cancelar la meta')
-    expect(html).not.toContain('<details open')
+    expect(html).toContain('aria-haspopup="dialog"')
   })
 
   it('sin metas explica para qué sirven', () => {

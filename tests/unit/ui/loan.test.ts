@@ -1,3 +1,4 @@
+import './dialog-presentation'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
@@ -51,7 +52,7 @@ describe('créditos', () => {
     expect(debtByYear(account, partial)).toBeNull()
   })
 
-  it('muestra el desglose plegado y marca lo vencido como pendiente de confirmar', () => {
+  it('muestra el desglose de consulta y marca lo vencido como pendiente de confirmar', () => {
     const html = renderToStaticMarkup(
       createElement(Loan, { account, schedule, summary: null, sources: [], payments: [], today: '2026-12-14' }),
     ).replaceAll('<wbr/>', '')

@@ -1,3 +1,4 @@
+import './dialog-presentation'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -52,9 +53,9 @@ async function render(plan?: Planned) {
 }
 
 describe('dinero disponible en Inicio', () => {
-  it('cada cifra se despliega y explica su origen', async () => {
+  it('cada cifra abre una consulta que explica su origen', async () => {
     const html = await render()
-    expect(html.match(/<details class="figure">/g)).toHaveLength(4)
+    expect(html.match(/class="figure-summary"/g)).toHaveLength(4)
     expect(html).toContain('No incluye cupos, inversiones ni bienes.')
     expect(html).not.toContain('Ingresos esperados')
   })

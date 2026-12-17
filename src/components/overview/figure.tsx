@@ -1,6 +1,7 @@
-import { ChevronDown } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { MeasuredMoney } from '@/contracts'
+import { DetailDialog } from '../ui/detail-dialog'
 import { GAP_LABEL } from '../ui/format'
 import { Measured } from '../ui/money'
 
@@ -11,7 +12,7 @@ export function coverageOf(value: MeasuredMoney): string | null {
   return value.state === 'unknown' ? `Sin dato porque ${reasons}.` : `Estimado porque ${reasons}.`
 }
 
-/** Una cifra que se despliega para explicar de dónde sale. `details` nativo, sin JavaScript. */
+/** La fila abre el desglose sin desplazar el resumen financiero. */
 export function Figure({
   label,
   value,
@@ -25,21 +26,26 @@ export function Figure({
 }) {
   const coverage = coverageOf(value)
   return (
-    <details className="figure">
-      <summary className="figure-summary">
-        <span className="flex items-center gap-2.5">
-          {swatch ? <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${swatch}`} /> : null}
-          {label}
-          <ChevronDown aria-hidden="true" className="figure-chevron size-3.5 shrink-0 text-ink-soft" />
-        </span>
-        <span className="text-right">
-          <Measured value={value} className="font-medium" plain />
-        </span>
-      </summary>
-      <div className="figure-body">
+    <DetailDialog
+      title={label}
+      className="figure-summary"
+      trigger={
+        <>
+          <span className="flex items-center gap-2.5">
+            {swatch ? <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${swatch}`} /> : null}
+            {label}
+            <ChevronRight aria-hidden="true" className="figure-chevron size-3.5 shrink-0 text-ink-soft" />
+          </span>
+          <span className="text-right">
+            <Measured value={value} className="font-medium" plain />
+          </span>
+        </>
+      }
+    >
+      <div className="space-y-3 text-ink-soft">
         {children}
         {coverage ? <p className="mt-2">{coverage}</p> : null}
       </div>
-    </details>
+    </DetailDialog>
   )
 }
