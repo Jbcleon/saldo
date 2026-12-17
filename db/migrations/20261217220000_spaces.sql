@@ -79,6 +79,7 @@ language plpgsql security definer set search_path = '' as $$
 declare owner uuid := private.current_owner();
 begin
   perform private.require_keys(request, variadic array[]::text[]);
+  if (select auth.uid()) is null then perform private.fail('unauthenticated'); end if;
   if owner is not null then
     insert into public.space_preferences(owner_id) values(owner) on conflict do nothing;
   end if;

@@ -26,7 +26,7 @@ $$;`
 const IDENTITY = '20261212231000_identity.sql'
 export const AUTH_UID_OCCURRENCES: Readonly<Record<string, number>> = {
   [IDENTITY]: 2,
-  '20261217220000_spaces.sql': 4,
+  '20261217220000_spaces.sql': 5,
   '20261212231300_commands.sql': 2,
   '20261213190100_reviews_and_categories.sql': 2,
   '20261214100000_imports.sql': 1,

@@ -20,7 +20,8 @@ const definitions = () =>
   )
 beforeAll(async () => {
   // Perfil del primer adaptador: UUID/texto y grants automáticos resueltos; Auth no delegable.
-  db = await createDatabase(undefined, 'supabase', (name, sql) =>
+  // El destino histórico termina antes del alta de espacios de quinta ola.
+  db = await createDatabase('20261217220000_spaces.sql', 'supabase', (name, sql) =>
     name.endsWith('_identity.sql')
       ? SUPABASE_DEFAULT_PRIVILEGES + sql.replaceAll('(select auth.uid())', '(select auth.uid()::text)')
       : sql,

@@ -28,7 +28,7 @@ describe('adaptación de la identidad Supabase', () => {
       count += calls
       expect(result.replaceAll('private.platform_subject()', 'auth.uid()')).toBe(sql)
     }
-    expect(count).toBe(11)
+    expect(count).toBe(12)
   })
   it('falla ante llamadas nuevas o un bootstrap distinto', () => {
     expect(() => supabaseMigration(identity, 'otra definición')).toThrow('identidad')
