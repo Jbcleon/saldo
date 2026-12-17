@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { ActionForm } from '@/components/forms/action-form'
+import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatFullDay } from '@/components/ui/format'
 import { Amount } from '@/components/ui/money'
 import { Section } from '@/components/ui/page-header'
@@ -77,10 +78,13 @@ export function Automation({
           <>
             <List records={basis.pending.slice(0, VISIBLE)} names={names} />
             {basis.pending.length > VISIBLE ? (
-              <details className="filter-disclosure">
-                <summary>Ver los otros {basis.pending.length - VISIBLE}</summary>
+              <DetailDialog
+                className="disclosure-trigger"
+                title={<>Ver los otros {basis.pending.length - VISIBLE}</>}
+                trigger={<>Ver los otros {basis.pending.length - VISIBLE}</>}
+              >
                 <List records={basis.pending.slice(VISIBLE)} names={names} />
-              </details>
+              </DetailDialog>
             ) : null}
           </>
         )}
@@ -132,8 +136,11 @@ export function Automation({
       </Section>
 
       {basis.batches.length ? (
-        <details className="filter-disclosure">
-          <summary>Documentos recibidos ({basis.batches.length})</summary>
+        <DetailDialog
+          className="disclosure-trigger"
+          title={<>Documentos recibidos ({basis.batches.length})</>}
+          trigger={<>Documentos recibidos ({basis.batches.length})</>}
+        >
           <ul className="mt-2 divide-y divide-rule">
             {basis.batches.map((batch) => (
               <li key={batch.id} className="py-3 text-sm">
@@ -153,12 +160,15 @@ export function Automation({
               </li>
             ))}
           </ul>
-        </details>
+        </DetailDialog>
       ) : null}
 
       {basis.rules.length ? (
-        <details className="filter-disclosure">
-          <summary>Reglas de categoría ({basis.rules.length})</summary>
+        <DetailDialog
+          className="disclosure-trigger"
+          title={<>Reglas de categoría ({basis.rules.length})</>}
+          trigger={<>Reglas de categoría ({basis.rules.length})</>}
+        >
           <ul className="mt-2 divide-y divide-rule">
             {basis.rules.map((rule) => (
               <li key={rule.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
@@ -177,11 +187,14 @@ export function Automation({
               </li>
             ))}
           </ul>
-        </details>
+        </DetailDialog>
       ) : null}
 
-      <details className="filter-disclosure">
-        <summary>Formatos que se reconocen</summary>
+      <DetailDialog
+        className="disclosure-trigger"
+        title={<>Formatos que se reconocen</>}
+        trigger={<>Formatos que se reconocen</>}
+      >
         {institutions.map((institution) => (
           <div key={institution.id}>
             <h3 className="mt-3 font-medium">{institution.name}</h3>
@@ -198,7 +211,7 @@ export function Automation({
             </ul>
           </div>
         ))}
-      </details>
+      </DetailDialog>
     </>
   )
 }

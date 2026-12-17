@@ -362,6 +362,17 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   await expect(page.getByText('Nada por revisar')).toBeVisible()
 })
 
+test('los documentos recibidos se consultan en un diálogo con desplazamiento propio', async ({ page }) => {
+  await page.goto(`${base}/automatizacion`)
+  const trigger = page.getByRole('button', { name: /^Documentos recibidos/ })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: /^Documentos recibidos/ })
+  await expect(dialog.getByText('cartola.xls', { exact: true })).toBeVisible()
+  await expect(dialog.getByText(/2 importados, 1 conciliados/)).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cerrar detalle' }).click()
+  await expect(trigger).toBeFocused()
+})
+
 test('las pantallas con datos guardados son accesibles y sin desborde', async ({ page }) => {
   // Analiza cada pantalla en tres anchos: con la suite completa no cabe en el límite normal.
   test.slow()
