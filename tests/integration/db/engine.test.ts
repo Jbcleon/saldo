@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import fc from 'fast-check'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -67,7 +68,7 @@ beforeAll(async () => {
   await db.publish(EURO_FRIDAY)
 })
 const reset = async () => {
-  subject = `motor-${++runs}`
+  subject = process.env.SALDO_TEST_PROVIDER === 'supabase' ? randomUUID() : `motor-${++runs}`
   await db.provision(subject)
   ledger = db.ledger(user(subject))
 }

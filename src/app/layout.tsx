@@ -31,17 +31,22 @@ export async function generateViewport(): Promise<Viewport> {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // Leer la cookie deja todas las rutas en renderizado dinámico, sin HTML compartido en caché.
   const theme = await readTheme()
-  const local = getMode() === 'local'
+  const mode = getMode()
+  const local = mode === 'local'
   return (
     <html lang="es-CL" className={GeistSans.variable} data-theme={theme === 'system' ? undefined : theme}>
       <body className="font-sans antialiased">
         <ThemeColor />
         <Shell
-          space={local ? 'Espacio local' : 'Espacio de demostración'}
+          space={mode === 'private' ? 'Espacio privado de prueba' : local ? 'Espacio local' : 'Espacio de demostración'}
           banner={
             <p className="demo-banner">
               <FlaskConical aria-hidden="true" className="size-4 shrink-0" />
-              {local ? 'Modo local con datos sintéticos' : 'Demostración con datos sintéticos'}
+              {mode === 'private'
+                ? 'Prueba privada · Solo datos sintéticos'
+                : local
+                  ? 'Modo local con datos sintéticos'
+                  : 'Demostración con datos sintéticos'}
             </p>
           }
         >

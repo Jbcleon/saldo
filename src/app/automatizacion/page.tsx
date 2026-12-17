@@ -3,7 +3,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { LoadError } from '@/components/ui/states'
 import { Unavailable } from '@/components/ui/unavailable'
 import { INSTITUTION_PROFILES } from '@/infrastructure/ingestion/catalog'
-import { getSession } from '../_data/reader'
+import { getMode, getSession } from '../_data/reader'
 import { Automation } from './view'
 
 export const metadata: Metadata = { title: 'Automatización' }
@@ -33,6 +33,7 @@ export default async function AutomationPage() {
       <PageHeader title="Automatización" lead="Carga tus documentos y confirma lo que se registra." />
       {basis.ok && accounts.ok && categories.ok ? (
         <Automation
+          samples={getMode() === 'private'}
           basis={basis.value}
           institutions={INSTITUTION_PROFILES}
           accounts={accounts.value}

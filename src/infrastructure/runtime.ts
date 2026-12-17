@@ -21,7 +21,38 @@ export function requireLoopback(name: string, value: string, protocols: readonly
   return value
 }
 
-export type Runtime = { readonly mode: 'demo' } | { readonly mode: 'local'; readonly databaseUrl: string }
+export type PrivateRuntime = {
+  readonly mode: 'private'
+  readonly supabaseUrl: string
+  readonly publishableKey: string
+  readonly appOrigin: string
+}
+
+export type Runtime =
+  { readonly mode: 'demo' } | { readonly mode: 'local'; readonly databaseUrl: string } | PrivateRuntime
+
+/** El servidor solo recibe una clave publicable: nunca service_role ni una clave secreta. */
+function privateRuntime(env: Readonly<Record<string, string | undefined>>): PrivateRuntime {
+  const supabaseUrl = env.SALDO_SUPABASE_URL ?? ''
+  const publishableKey = env.SALDO_SUPABASE_PUBLISHABLE_KEY ?? ''
+  const appOrigin = env.SALDO_APP_ORIGIN ?? ''
+  const backend = URL.canParse(supabaseUrl) ? new URL(supabaseUrl) : null
+  const origin = URL.canParse(appOrigin) ? new URL(appOrigin) : null
+  if (
+    backend === null ||
+    backend.protocol !== 'https:' ||
+    !/^[a-z0-9]+\.supabase\.co$/.test(backend.hostname) ||
+    backend.origin !== supabaseUrl ||
+    !/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey) ||
+    origin === null ||
+    origin.protocol !== 'https:' ||
+    origin.origin !== appOrigin ||
+    origin.username !== '' ||
+    origin.password !== ''
+  )
+    throw new Error('Configuración incompleta o inválida del espacio privado')
+  return { mode: 'private', supabaseUrl, publishableKey, appOrigin }
+}
 
 /**
  * De dónde salen los datos. `demo` son ejemplos fijos y de solo lectura; `local` es la base de desarrollo, con una
@@ -31,7 +62,8 @@ export type Runtime = { readonly mode: 'demo' } | { readonly mode: 'local'; read
 export function runtimeOf(env: Readonly<Record<string, string | undefined>>): Runtime {
   const mode = env.SALDO_DATA_MODE || 'demo'
   if (mode === 'demo') return { mode }
-  if (mode !== 'local') throw new Error('SALDO_DATA_MODE debe ser demo o local')
+  if (mode === 'private') return privateRuntime(env)
+  if (mode !== 'local') throw new Error('SALDO_DATA_MODE debe ser demo, local o private')
   const databaseUrl = env.SALDO_DATABASE_URL || LOCAL_DATABASE_URL
   return { mode, databaseUrl: requireLoopback('SALDO_DATABASE_URL', databaseUrl, ['postgresql:', 'postgres:']) }
 }

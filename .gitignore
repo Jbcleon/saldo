@@ -61,3 +61,6 @@ data/
 .vscode/
 .DS_Store
 *.log
+
+# Documentos sintéticos generados para el preview privado
+/public/muestras/

@@ -33,3 +33,41 @@ describe('modo de datos', () => {
     expect(() => runtimeOf({ SALDO_DATA_MODE: 'produccion' })).toThrow('SALDO_DATA_MODE')
   })
 })
+
+const privateConfig = {
+  SALDO_DATA_MODE: 'private',
+  SALDO_SUPABASE_URL: 'https://syntheticproject.supabase.co',
+  SALDO_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_synthetic',
+  SALDO_APP_ORIGIN: 'https://saldo.example.test',
+}
+
+const credentialed = (origin: string) => {
+  const url = new URL(origin)
+  url.username = 'synthetic-user'
+  url.password = 'synthetic-invalid'
+  return url.origin.replace('://', `://${url.username}:${url.password}@`)
+}
+
+describe('configuración del preview privado', () => {
+  it('exige backend y origen explícitos, sin claves administrativas', () => {
+    expect(runtimeOf(privateConfig)).toEqual({
+      mode: 'private',
+      supabaseUrl: privateConfig.SALDO_SUPABASE_URL,
+      publishableKey: privateConfig.SALDO_SUPABASE_PUBLISHABLE_KEY,
+      appOrigin: privateConfig.SALDO_APP_ORIGIN,
+    })
+  })
+  it.each([
+    { SALDO_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_synthetic' },
+    { SALDO_SUPABASE_PUBLISHABLE_KEY: 'eyJsynthetic.legacy.key' },
+    { SALDO_SUPABASE_URL: 'http://syntheticproject.supabase.co' },
+    { SALDO_SUPABASE_URL: 'https://syntheticproject.supabase.co.attacker.test' },
+    { SALDO_SUPABASE_URL: 'https://syntheticproject.supabase.co/rest' },
+    { SALDO_SUPABASE_URL: credentialed(privateConfig.SALDO_SUPABASE_URL) },
+    { SALDO_APP_ORIGIN: 'https://saldo.example.test/path' },
+    { SALDO_APP_ORIGIN: credentialed(privateConfig.SALDO_APP_ORIGIN) },
+    { SALDO_APP_ORIGIN: 'http://saldo.example.test' },
+  ])('rechaza configuración inválida sin imprimir valores', (override) => {
+    expect(() => runtimeOf({ ...privateConfig, ...override })).toThrow(/^Configuración incompleta o inválida/)
+  })
+})
