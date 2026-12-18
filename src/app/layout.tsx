@@ -38,6 +38,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <body className="font-sans antialiased">
         <ThemeColor />
         <Shell
+          privateSpace={mode === 'private'}
           space={mode === 'private' ? 'Espacio privado de prueba' : local ? 'Espacio local' : 'Espacio de demostración'}
           banner={
             <p className="demo-banner">

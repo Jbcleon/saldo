@@ -31,21 +31,24 @@ describe('almacenamiento de respaldos en AppFolder', () => {
     expect(calls[0]?.url).toContain('@microsoft.graph.conflictBehavior=fail')
     await expect(store.read('../otro')).rejects.toThrow('Nombre')
   })
-  it('la descarga firmada no recibe el token Graph ni permite otros destinos', async () => {
-    const { send, calls } = transport([
-      new Response(null, { status: 302, headers: { location: 'https://test.files.1drv.com/download?synthetic=1' } }),
-      new Response(bytes),
-    ])
-    const store = oneDriveBackupStore(async () => 'synthetic-graph-token', send)
-    expect(await store.read(name)).toEqual(bytes)
-    expect(new Headers(calls[1]?.init?.headers).has('Authorization')).toBe(false)
-    expect(calls[1]?.init?.credentials).toBe('omit')
-    const bad = transport([
-      new Response(null, { status: 302, headers: { location: 'https://other.example.test/private' } }),
-    ])
-    await expect(oneDriveBackupStore(async () => 'synthetic', bad.send).read(name)).rejects.toThrow('Destino')
-    expect(bad.calls).toHaveLength(1)
-  })
+  it.each(['test.files.1drv.com', 'my.microsoftpersonalcontent.com'])(
+    'la descarga firmada de %s no recibe el token Graph ni permite otros destinos',
+    async (host) => {
+      const { send, calls } = transport([
+        new Response(null, { status: 302, headers: { location: `https://${host}/download?synthetic=1` } }),
+        new Response(bytes),
+      ])
+      const store = oneDriveBackupStore(async () => 'synthetic-graph-token', send)
+      expect(await store.read(name)).toEqual(bytes)
+      expect(new Headers(calls[1]?.init?.headers).has('Authorization')).toBe(false)
+      expect(calls[1]?.init?.credentials).toBe('omit')
+      const bad = transport([
+        new Response(null, { status: 302, headers: { location: 'https://other.example.test/private' } }),
+      ])
+      await expect(oneDriveBackupStore(async () => 'synthetic', bad.send).read(name)).rejects.toThrow('Destino')
+      expect(bad.calls).toHaveLength(1)
+    },
+  )
   it('no poda a partir de una lista incompleta ni acepta errores o copias demasiado grandes', async () => {
     const incomplete = transport([Response.json({ value: [], '@odata.nextLink': 'https://graph.microsoft.com/otra' })])
     await expect(oneDriveBackupStore(async () => 'synthetic', incomplete.send).list()).rejects.toThrow('lista completa')

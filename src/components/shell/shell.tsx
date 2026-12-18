@@ -1,4 +1,7 @@
+'use client'
+
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
 import { SidebarNav, TabBar } from './navigation'
 
@@ -9,7 +12,31 @@ function Wordmark() {
     </Link>
   )
 }
-export function Shell({ children, banner, space }: { children: ReactNode; banner?: ReactNode; space: string }) {
+export function Shell({
+  children,
+  banner,
+  space,
+  privateSpace = false,
+}: {
+  children: ReactNode
+  banner?: ReactNode
+  space: string
+  privateSpace?: boolean
+}) {
+  const pathname = usePathname()
+  const accessOnly = privateSpace && ['/entrar', '/verificar', '/seguridad', '/comenzar'].includes(pathname)
+  if (accessOnly)
+    return (
+      <div className="access-shell">
+        <header className="access-header">
+          <Wordmark />
+        </header>
+        <main id="contenido" tabIndex={-1} className="access-content">
+          {banner}
+          {children}
+        </main>
+      </div>
+    )
   return (
     <div className="app-shell">
       <a

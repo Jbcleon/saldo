@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { ActionForm } from '@/components/forms/action-form'
 import { Select } from '@/components/forms/fields'
 import { buttonStyles } from '@/components/ui/button'
@@ -14,6 +14,9 @@ export const metadata: Metadata = { title: 'Comenzar' }
 export default async function StartPage() {
   if (runtimeOf(process.env).mode !== 'private') notFound()
   const client = await authOnlyClient()
+  const { data: level, error: levelError } = await client.auth.mfa.getAuthenticatorAssuranceLevel()
+  if (levelError || !level) throw new Error('No fue posible comprobar la seguridad de la sesión')
+  if (level.currentLevel !== 'aal2' && level.nextLevel === 'aal2') redirect('/verificar')
   const { data, error } = await client.rpc('read_space', { request: {} })
   if (error) throw new Error('No fue posible consultar el espacio')
   const space = SpaceSchema.parse(data)
@@ -51,17 +54,31 @@ export default async function StartPage() {
         </div>
       </>
     )
+  if (level.currentLevel !== 'aal2')
+    return (
+      <>
+        <PageHeader title="Protege tu acceso" lead="Configura tu autenticador antes de crear el espacio vacío." />
+        <ol className="mb-8 max-w-xl list-decimal space-y-3 pl-5 text-ink-soft">
+          <li>Abre una aplicación autenticadora que controles en tu teléfono.</li>
+          <li>
+            En Seguridad, agrega un autenticador y escanea el QR. En el mismo teléfono puedes ingresar la clave
+            manualmente.
+          </li>
+          <li>Confirma el código de seis dígitos. Después podrás elegir la moneda y crear tu espacio.</li>
+        </ol>
+        <Link href="/seguridad" className={buttonStyles({ variant: 'primary' })}>
+          Configurar mi autenticador
+        </Link>
+      </>
+    )
   return (
     <>
       <PageHeader title="Comienza desde cero" lead="Un espacio vacío para probar con datos ficticios." />
       <p className="mb-6 max-w-xl">
-        Activa primero un autenticador desde Seguridad. La moneda principal se fija al iniciar el espacio; las cuentas
-        pueden usar otras monedas.
+        Tu autenticador ya está verificado. La moneda principal se fija al iniciar el espacio; las cuentas pueden usar
+        otras monedas.
       </p>
-      <Link href="/seguridad" className={buttonStyles({ variant: 'secondary' })}>
-        Configurar seguridad
-      </Link>
-      <ActionForm action={initializeSpace} submitLabel="Crear mi espacio vacío" className="mt-6">
+      <ActionForm action={initializeSpace} submitLabel="Crear mi espacio vacío" className="auth-form mt-6">
         <Select label="Moneda principal" name="baseUnit" defaultValue="CLP">
           {UNIT_CODES.filter((u) => UNITS[u].kind === 'currency').map((u) => (
             <option key={u}>{u}</option>

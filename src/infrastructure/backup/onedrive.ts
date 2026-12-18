@@ -65,7 +65,12 @@ export function oneDriveBackupStore(token: () => Promise<string>, send: typeof f
       if (response.status === 302) {
         const raw = response.headers.get('location'),
           url = raw && URL.canParse(raw) ? new URL(raw) : null
-        if (url?.protocol !== 'https:' || url.username || url.password || !url.hostname.endsWith('.files.1drv.com'))
+        if (
+          url?.protocol !== 'https:' ||
+          url.username ||
+          url.password ||
+          !(url.hostname.endsWith('.files.1drv.com') || url.hostname === 'my.microsoftpersonalcontent.com')
+        )
           throw new Error('Destino de descarga de respaldo no admitido')
         // La descarga firmada se hace sin Authorization ni cookies y sin seguir otro redirect.
         response = await send(url, { redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(20000) })

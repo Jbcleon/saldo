@@ -1,3 +1,4 @@
+import { LogOut } from 'lucide-react'
 import type { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
 import { ActionForm } from '@/components/forms/action-form'
@@ -19,29 +20,40 @@ export default async function VerifyPage() {
   return (
     <>
       <PageHeader title="Verificar acceso" lead="Ingresa el código de tu aplicación autenticadora." />
-      <ActionForm action={verifyFactor} submitLabel="Verificar acceso">
-        <Select label="Autenticador" name="factorId">
-          {data.totp.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.friendly_name ?? 'Autenticador'}
-            </option>
-          ))}
-        </Select>
+      <ActionForm action={verifyFactor} submitLabel="Verificar acceso" className="auth-form">
+        {data.totp.length === 1 ? (
+          <input type="hidden" name="factorId" value={data.totp[0]?.id} />
+        ) : (
+          <Select label="Autenticador" name="factorId">
+            {data.totp.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.friendly_name ?? 'Autenticador'}
+              </option>
+            ))}
+          </Select>
+        )}
         <Field
           label="Código del autenticador"
           name="code"
+          hint="Abre tu aplicación autenticadora y pega o escribe el código de 6 dígitos de Saldo."
           inputMode="numeric"
+          spellCheck={false}
           autoComplete="one-time-code"
           pattern="[0-9]{6}"
           maxLength={6}
           required
         />
       </ActionForm>
-      <form action={signOutCurrent}>
-        <button type="submit" className={buttonStyles({ variant: 'secondary' })}>
-          Cerrar esta sesión
-        </button>
-      </form>
+      <div className="access-alternative">
+        <p className="text-sm text-ink-soft">
+          ¿No tienes acceso al autenticador? Solicita la recuperación al administrador de este entorno.
+        </p>
+        <form action={signOutCurrent}>
+          <button type="submit" className={buttonStyles({ variant: 'quiet' })}>
+            <LogOut aria-hidden="true" className="size-4" /> Cerrar esta sesión
+          </button>
+        </form>
+      </div>
     </>
   )
 }

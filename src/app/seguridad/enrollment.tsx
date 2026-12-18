@@ -19,7 +19,11 @@ export function EnrollmentForm({
   if (state.status === 'ready')
     return (
       <div className="space-y-4 max-w-xl">
-        <p>Escanea el código con tu aplicación autenticadora. También puedes copiar la clave e ingresarla allí.</p>
+        <ol className="list-decimal space-y-2 pl-5">
+          <li>En tu aplicación autenticadora, agrega una cuenta mediante código QR.</li>
+          <li>Escanea este QR con tu teléfono. Si usas el mismo dispositivo, abre la opción de clave manual.</li>
+          <li>Escribe abajo el código de seis dígitos que aparece junto a Saldo para terminar.</li>
+        </ol>
         <Image
           unoptimized
           src={state.qr}
@@ -27,19 +31,26 @@ export function EnrollmentForm({
           height={200}
           alt="Código para configurar el autenticador de Saldo"
         />
-        <p className="break-all">
-          <span className="block text-ink-soft">Clave de configuración</span>
-          <code>{state.secret}</code>
-        </p>
+        <details>
+          <summary className="flex min-h-11 cursor-pointer items-center text-brand underline underline-offset-4">
+            Ingresar clave manualmente
+          </summary>
+          <p className="mt-3 break-all">
+            <span className="block text-ink-soft">Clave de configuración</span>
+            <code>{state.secret}</code>
+          </p>
+        </details>
         <p className="text-sm text-ink-soft">
-          Guarda tu autenticador y una copia de recuperación en un lugar seguro. Saldo no muestra esta clave después.
+          Conserva tu autenticador y la recuperación en un lugar seguro. No compartas este QR ni la clave por chat.
+          Saldo no los muestra después de configurar este factor.
         </p>
-        <ActionForm action={verify} submitLabel="Verificar y activar">
+        <ActionForm action={verify} submitLabel="Verificar y activar" className="auth-form">
           <input type="hidden" name="factorId" value={state.factorId} />
           <Field
             label="Código del autenticador"
             name="code"
             inputMode="numeric"
+            spellCheck={false}
             autoComplete="one-time-code"
             pattern="[0-9]{6}"
             maxLength={6}

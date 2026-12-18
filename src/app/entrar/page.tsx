@@ -16,7 +16,7 @@ export default function SignInPage() {
         title="Iniciar sesión"
         lead="Accede a tu espacio privado de prueba. Utiliza únicamente datos sintéticos."
       />
-      <ActionForm action={signIn} submitLabel="Entrar">
+      <ActionForm action={signIn} submitLabel="Entrar" className="auth-form">
         <Field label="Correo de prueba" name="email" type="email" autoComplete="username" maxLength={254} required />
         <Field
           label="Contraseña"
