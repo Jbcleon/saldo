@@ -75,8 +75,7 @@ export default async function StartPage() {
     <>
       <PageHeader title="Comienza desde cero" lead="Un espacio vacío para probar con datos ficticios." />
       <p className="mb-6 max-w-xl">
-        Tu autenticador ya está verificado. La moneda principal se fija al iniciar el espacio; las cuentas pueden usar
-        otras monedas.
+        Tu autenticador ya está verificado. La moneda principal queda fija al crear el espacio.
       </p>
       <ActionForm action={initializeSpace} submitLabel="Crear mi espacio vacío" className="auth-form mt-6">
         <Select label="Moneda principal" name="baseUnit" defaultValue="CLP">
@@ -88,7 +87,6 @@ export default async function StartPage() {
           <input type="checkbox" name="initialCategories" defaultChecked />
           Crear categorías iniciales que puedo personalizar
         </label>
-        <p className="text-sm text-ink-soft">Zona horaria: Santiago de Chile. No se conectan bancos ni correos.</p>
       </ActionForm>
     </>
   )
