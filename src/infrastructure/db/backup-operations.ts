@@ -1,7 +1,19 @@
+import { BACKUP_TABLES } from './backup'
 import { ownedSnapshotFunction } from './owned-snapshot'
 
 /** Plan administrativo separado de las migraciones financieras. Vault se provisiona por un canal privado. */
-export function backupOperationsPlan(schema: string): string {
+export function backupOperationsPlan(schema: string, scope: 'administrative' | 'owned' = 'administrative'): string {
+  const policies =
+    scope === 'owned'
+      ? BACKUP_TABLES.map((table) => {
+          const column = table === 'public.owners' ? 'id' : 'owner_id'
+          const predicate =
+            table === 'public.official_quotes'
+              ? 'true'
+              : `${column} = (select owner_id from backup_api.configuration where singleton)`
+          return `grant select on ${table} to saldo_backup_reader; create policy backup_snapshot_read on ${table} for select to saldo_backup_reader using (${predicate});`
+        }).join('\n')
+      : ''
   return `
 create role saldo_backup_custodian nologin noinherit nosuperuser nobypassrls nocreatedb nocreaterole;
 grant saldo_backup_custodian to current_user with inherit false, set true;
@@ -34,8 +46,9 @@ create policy backup_executions_admin_read on backup_api.executions for select t
 create policy backup_configuration_read on backup_api.configuration for select to saldo_backup_custodian using(true);
 create policy backup_executions_read on backup_api.executions for select to saldo_backup_custodian using(true);
 create policy backup_executions_insert on backup_api.executions for insert to saldo_backup_custodian with check(true);
+${policies}
 grant select on vault.decrypted_secrets to saldo_backup_custodian;
-grant execute on function vault.update_secret(uuid,text,text,text) to saldo_backup_custodian;
+grant execute on function vault.update_secret(uuid,text,text,text,uuid) to saldo_backup_custodian;
 
 create function backup_api.configuration() returns jsonb
 language sql stable security definer set search_path='' as $$
@@ -76,6 +89,8 @@ declare operator_name text:=current_user;
 begin
  execute 'set local role saldo_backup_reader';
  execute $owned_ddl$${ownedSnapshotFunction(schema)}$owned_ddl$;
+ revoke all on function backup_api.snapshot() from public,anon,authenticated,service_role;
+ grant execute on function backup_api.snapshot() to saldo_backup_operator;
  execute format('set local role %I',operator_name);
 end $install_owned_snapshot$;
 revoke create on schema backup_api from saldo_backup_reader;

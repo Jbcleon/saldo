@@ -1,14 +1,14 @@
 import { BACKUP_TABLES } from './backup'
 
 /** Plan administrativo: no se aplica al migrar el producto ni acepta nombres de roles del cliente. */
-export function backupAccessPlan(schema: string): string {
+export function backupAccessPlan(schema: string, scope: 'administrative' | 'owned' = 'administrative'): string {
   if (!/^\d{14}_[a-z_]+\.sql$/.test(schema)) throw new Error('Versión de esquema inválida')
   const names = BACKUP_TABLES.map((name) => `'${name}'`).join(',')
   const policies = BACKUP_TABLES.map(
     (name) => `grant select on ${name} to saldo_backup_reader;
 create policy backup_snapshot_read on ${name} for select to saldo_backup_reader using (true);`,
   ).join('\n')
-  return `
+  const bootstrap = `
 do $$ begin
   if exists(select from pg_roles where rolname in ('saldo_backup_reader','saldo_backup_operator')) then
     raise exception 'Los roles de respaldo ya existen; revisar sin reemplazarlos';
@@ -21,6 +21,11 @@ create schema backup_api;
 revoke all on schema backup_api from public,anon,authenticated,service_role;
 grant usage on schema backup_api to saldo_backup_reader,saldo_backup_operator;
 grant usage on schema public,private to saldo_backup_reader;
+`
+  if (scope === 'owned') return bootstrap
+  return (
+    bootstrap +
+    `
 ${policies}
 create function backup_api.snapshot() returns text
 language plpgsql stable security definer set search_path='' set timezone='UTC' as $snapshot$
@@ -47,4 +52,5 @@ alter function backup_api.snapshot() owner to saldo_backup_reader;
 revoke create on schema backup_api from saldo_backup_reader;
 -- Sin LOGIN ni contraseña hasta aprobar el plan y provisionar el secreto por un canal privado.
 `
+  )
 }

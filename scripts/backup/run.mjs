@@ -2,11 +2,12 @@ import '../db/typescript.mjs'
 import { createHash, createPublicKey, randomUUID } from 'node:crypto'
 import pg from 'pg'
 import { z } from 'zod'
-import { runBackup } from '../../src/application/backup-job.ts'
-import { externalBackupMonitor } from '../../src/infrastructure/backup/monitor.ts'
-import { oneDriveBackupStore } from '../../src/infrastructure/backup/onedrive.ts'
-import { refreshBackupAuthorization } from '../../src/infrastructure/backup/refresh.ts'
-import { sealBackup } from '../../src/infrastructure/db/sealed-backup.ts'
+
+const { runBackup } = await import('../../src/application/backup-job.ts')
+const { externalBackupMonitor } = await import('../../src/infrastructure/backup/monitor.ts')
+const { oneDriveBackupStore } = await import('../../src/infrastructure/backup/onedrive.ts')
+const { refreshBackupAuthorization } = await import('../../src/infrastructure/backup/refresh.ts')
+const { sealBackup } = await import('../../src/infrastructure/db/sealed-backup.ts')
 
 // Secreto del entorno protegido, nunca argumento, fichero de artefacto o salida del proceso.
 const Config = z

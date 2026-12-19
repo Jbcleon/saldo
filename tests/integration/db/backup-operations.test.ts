@@ -21,12 +21,12 @@ beforeAll(async () => {
   db = await createDatabase()
   owner = await db.provision('synthetic-backup-owner')
   other = await db.provision('synthetic-other-owner')
-  await db.admin.query(replace(backupAccessPlan(schemaVersion())))
+  await db.admin.query(replace(backupAccessPlan(schemaVersion(), 'owned')))
   // Doble sintético de la API Vault; ningún token real ni dependencia de extensiones externas.
   await db.admin.query(`create schema vault; create table vault.secrets(id uuid primary key,secret text); create view vault.decrypted_secrets as select id,secret as decrypted_secret from vault.secrets;
- create function vault.update_secret(secret_id uuid,new_secret text default null,new_name text default null,new_description text default null) returns void language sql security definer set search_path='' as $$update vault.secrets set secret=new_secret where id=secret_id$$;
- revoke all on schema vault from public; revoke all on vault.secrets,vault.decrypted_secrets from public; revoke all on function vault.update_secret(uuid,text,text,text) from public;`)
-  await db.admin.query(replace(backupOperationsPlan(schemaVersion())))
+ create function vault.update_secret(secret_id uuid,new_secret text default null,new_name text default null,new_description text default null,new_key_id uuid default null) returns void language sql security definer set search_path='' as $$update vault.secrets set secret=new_secret where id=secret_id$$;
+ revoke all on schema vault from public; revoke all on vault.secrets,vault.decrypted_secrets from public; revoke all on function vault.update_secret(uuid,text,text,text,uuid) from public;`)
+  await db.admin.query(replace(backupOperationsPlan(schemaVersion(), 'owned')))
   await db.admin.query(
     `insert into vault.secrets values('00000000-0000-4000-8000-000000000001','synthetic-old');insert into vault.secrets values('00000000-0000-4000-8000-000000000002','synthetic-unrelated');insert into ${ns}.configuration(owner_id,namespace,client_id,token_id,public_key_sha256) values('${owner}','preview','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000001',repeat('a',64));grant ${operator} to saldo_api`,
   )
@@ -78,6 +78,11 @@ it('registra metadatos acotados con reloj del servidor y rechaza contenido no pr
   ).rejects.toThrow('Invalid backup outcome')
 })
 it('usuarios financieros no ejecutan la configuración de operaciones', async () => {
+  const grants = await db.admin.query(
+    `select has_function_privilege('anon','${ns}.snapshot()','EXECUTE') a,has_function_privilege('authenticated','${ns}.snapshot()','EXECUTE') b,has_function_privilege('service_role','${ns}.snapshot()','EXECUTE') c,has_function_privilege($1,'${ns}.snapshot()','EXECUTE') d`,
+    [operator],
+  )
+  expect(Object.values(grants.rows[0])).toEqual([false, false, false, true])
   await db.api.query('begin')
   await db.api.query('set local role authenticated')
   try {
@@ -101,5 +106,32 @@ it('el respaldo operativo contiene solo el propietario fijado y se restaura sin 
     ).toEqual(['synthetic-backup-owner'])
   } finally {
     await target.drop()
+  }
+})
+
+it('RLS del lector solo permite al propietario fijado, incluso fuera de snapshot', async () => {
+  await db.admin.query('begin')
+  try {
+    await db.admin.query(`set local role ${reader}`)
+    expect((await db.admin.query('select id from public.owners')).rows.map((r) => r.id)).toEqual([owner])
+    const ids = (await db.admin.query('select distinct owner_id from public.accounts')).rows.map((r) => r.owner_id)
+    expect(ids).toEqual([owner])
+    expect(ids).not.toContain(other)
+  } finally {
+    await db.admin.query('rollback')
+  }
+})
+it('sin configuración el lector no ve ninguna fila privada y el operador no puede asumir ese rol', async () => {
+  expect(
+    (await db.admin.query("select pg_has_role($1,$2,'MEMBER') as member", [operator, reader])).rows[0].member,
+  ).toBe(false)
+  await db.admin.query('begin')
+  try {
+    await db.admin.query(`delete from ${ns}.configuration`)
+    await db.admin.query(`set local role ${reader}`)
+    expect((await db.admin.query('select id from public.owners')).rows).toEqual([])
+    expect((await db.admin.query('select id from public.accounts')).rows).toEqual([])
+  } finally {
+    await db.admin.query('rollback')
   }
 })

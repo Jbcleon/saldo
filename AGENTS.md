@@ -66,3 +66,12 @@ El repositorio es público. Solo datos sintéticos, también en pruebas, logs y 
 - La eliminación integral incluye conexiones, tareas, datos y retención de copias; no desactivar las protecciones de inmutabilidad del ledger ni confundir ocultación/revocación con borrado completo.
 - Prohibido habilitar Pago por uso, servicios pagados, compras de dominios o cambios que dependan de créditos promocionales sin resolver su continuidad gratuita. No solicitar claves bancarias ni implementar transferencias/pagos bancarios.
 - Informes detallados, modelos de amenazas, matriz ASVS e identificadores operativos solo en docs/private/. SECURITY.md contiene exclusivamente la política pública.
+
+## Entrega continua permanente
+
+- CI/CD mediante GitHub Actions y AWS Amplify Gen3 hosting-only, con Supabase independiente. Mantener main protegida por reglas efectivas: PR obligatoria, checks CI/Security, sin bypass administrativo, pushes directos, force-push ni borrado. No duplicar ni debilitar las reglas existentes.
+- Producción solo recibe commits integrados en main con CI y Security aprobados para ese SHA. Nunca desplegar ramas de desarrollo o PR abiertas en producción. El gate de entrega permanece cerrado hasta la autorización operacional de activación.
+- Separar producción y preview: proyectos de base de datos/Auth, credenciales, roles y variables. OIDC con confianza y permisos mínimos; no claves AWS persistentes ni despliegue Git nativo paralelo a Actions.
+- Validar el SHA servido y el acceso después de publicar, evitar builds redundantes y conservar el deployment anterior para rollback explícitamente autorizado. Una reversión web no revierte SQL.
+- Migraciones versionadas, con checksums y prueba de compatibilidad; sin credenciales administrativas en el runner web. Cambios de esquema requieren procedimiento revisado y los destructivos autorización adicional, respaldo restaurable y ventana operacional.
+- Verificar gratuidad efectiva y cuotas compartidas antes de activar. No habilitar sobreconsumo, servicios pagados ni dependencias de créditos promocionales. Flujo y requisitos en docs/deployment-flow.md.
