@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { PageHeader } from '@/components/ui/page-header'
 import { LoadError } from '@/components/ui/states'
 import { Unavailable } from '@/components/ui/unavailable'
+import { deploymentOf } from '@/infrastructure/deployment'
 import { INSTITUTION_PROFILES } from '@/infrastructure/ingestion/catalog'
 import { getMode, getSession } from '../_data/reader'
 import { Automation, DocumentImport } from './view'
@@ -32,11 +33,15 @@ export default async function AutomationPage() {
     <>
       <PageHeader title="Automatización">
         {basis.ok && accounts.ok && categories.ok ? (
-          <DocumentImport institutions={INSTITUTION_PROFILES} samples={getMode() === 'private'} />
+          <DocumentImport
+            institutions={INSTITUTION_PROFILES}
+            samples={getMode() === 'private' && deploymentOf(process.env).kind === 'synthetic'}
+          />
         ) : null}
       </PageHeader>
       {basis.ok && accounts.ok && categories.ok ? (
         <Automation
+          samples={deploymentOf(process.env).kind === 'synthetic'}
           basis={basis.value}
           institutions={INSTITUTION_PROFILES}
           accounts={accounts.value}

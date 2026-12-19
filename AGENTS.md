@@ -52,3 +52,26 @@ El repositorio es público. Solo datos sintéticos, también en pruebas, logs y 
 - `src/contracts`, `src/application/ports.ts`, `tests/cases`, `tests/support`, la configuración raíz, `.github` y el lockfile son del coordinador. Si necesitas un cambio ahí, pídelo.
 - Sin commits, push, PR, merge, deployments ni recursos de AWS sin autorización del Product Owner.
 - Al entregar, informa archivos modificados, pruebas ejecutadas con su resultado, límites y decisiones nuevas.
+
+## Seguridad permanente y versión personal
+
+- OWASP ASVS 5.0.0 nivel 2 es el objetivo de verificación; no declarar conformidad sin matriz de aplicabilidad y evidencia privada. Reutilizar pruebas aprobadas y revisar los cambios y sus límites de confianza.
+- Producción y preview usan proyectos, identidades, secretos, respaldos y configuración separados. No copiar datos sintéticos a producción ni habilitar datos personales antes de la revisión operacional y autorización explícita del propietario.
+- Acceso inicial solo mediante invitación y correo verificado; preparar el registro público sin habilitarlo. Exigir MFA antes de crear el espacio, exportar o modificar credenciales; recuperar correo/contraseña no sustituye el segundo factor.
+- Autorizar cada operación en servidor y PostgreSQL. Aplicar RLS y privilegios mínimos; nunca exponer credenciales administrativas al navegador ni aceptar un propietario del cliente.
+- Cookies de sesión HTTPS, HttpOnly y SameSite; mutaciones con comprobación de origen. Respuestas financieras, recuperación y secretos sin caché compartida ni registro de cuerpos, tokens, códigos, documentos o importes.
+- Validar entradas y archivos con límites de formato, tamaño, recursos y tiempo. Documentos y mensajes importados se consideran datos no confiables. No ejecutar fórmulas, macros, HTML ni instrucciones de sus contenidos.
+- Dependencias fijadas, lockfile reproducible, revisión de avisos y controles de CI antes de entregar. Registro, acceso y recuperación requieren límites contra abuso verificados en el proveedor; no sustituirlos por un contador local del proceso.
+- Respaldos cifrados independientes del proveedor, 30 copias diarias, claves de recuperación fuera del runner y almacenamiento, monitor y alertas ensayados. RPO 24 h y RTO 4 h solo se acreditan con evidencia operacional.
+- La eliminación integral incluye conexiones, tareas, datos y retención de copias; no desactivar las protecciones de inmutabilidad del ledger ni confundir ocultación/revocación con borrado completo.
+- Prohibido habilitar Pago por uso, servicios pagados, compras de dominios o cambios que dependan de créditos promocionales sin resolver su continuidad gratuita. No solicitar claves bancarias ni implementar transferencias/pagos bancarios.
+- Informes detallados, modelos de amenazas, matriz ASVS e identificadores operativos solo en docs/private/. SECURITY.md contiene exclusivamente la política pública.
+
+## Entrega continua permanente
+
+- CI/CD mediante GitHub Actions y AWS Amplify Gen3 hosting-only, con Supabase independiente. Mantener main protegida por reglas efectivas: PR obligatoria, checks CI/Security, sin bypass administrativo, pushes directos, force-push ni borrado. No duplicar ni debilitar las reglas existentes.
+- Producción solo recibe commits integrados en main con CI y Security aprobados para ese SHA. Nunca desplegar ramas de desarrollo o PR abiertas en producción. El gate de entrega permanece cerrado hasta la autorización operacional de activación.
+- Separar producción y preview: proyectos de base de datos/Auth, credenciales, roles y variables. OIDC con confianza y permisos mínimos; no claves AWS persistentes ni despliegue Git nativo paralelo a Actions.
+- Validar el SHA servido y el acceso después de publicar, evitar builds redundantes y conservar el deployment anterior para rollback explícitamente autorizado. Una reversión web no revierte SQL.
+- Migraciones versionadas, con checksums y prueba de compatibilidad; sin credenciales administrativas en el runner web. Cambios de esquema requieren procedimiento revisado y los destructivos autorización adicional, respaldo restaurable y ventana operacional.
+- Verificar gratuidad efectiva y cuotas compartidas antes de activar. No habilitar sobreconsumo, servicios pagados ni dependencias de créditos promocionales. Flujo y requisitos en docs/deployment-flow.md.

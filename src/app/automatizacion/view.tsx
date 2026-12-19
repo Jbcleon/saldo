@@ -61,7 +61,13 @@ function List({ records, names }: { records: ImportedRecord[]; names: Map<string
   )
 }
 
-export function Automation({ basis, institutions, accounts, categories }: Props & { samples?: boolean }) {
+export function Automation({
+  basis,
+  institutions,
+  accounts,
+  categories,
+  samples = true,
+}: Props & { samples?: boolean }) {
   const names = new Map(accounts.map(({ id, name }) => [id, name]))
   const email = basis.connections.find(({ channel }) => channel === 'email')
   return (
@@ -92,7 +98,9 @@ export function Automation({ basis, institutions, accounts, categories }: Props 
 
       <Section title="Correo">
         <p className="text-ink-soft text-sm">
-          Un buzón ficticio para probar. Saldo no lee tu correo ni tus cuentas reales.
+          {samples
+            ? 'Un buzón ficticio para probar. Saldo no lee tu correo ni tus cuentas reales.'
+            : 'No hay una fuente de correo conectada.'}
         </p>
         {email?.lastSyncedAt ? (
           <p className="text-sm">Última revisión: {formatFullDay(email.lastSyncedAt.slice(0, 10))}.</p>
@@ -113,7 +121,9 @@ export function Automation({ basis, institutions, accounts, categories }: Props 
             No se pudo leer del {formatFullDay(gap.from)} al {formatFullDay(gap.to)}.
           </p>
         ))}
-        <ActionForm action={actions.syncMailbox} submitLabel="Revisar el buzón" variant="secondary" />
+        {samples ? (
+          <ActionForm action={actions.syncMailbox} submitLabel="Revisar el buzón" variant="secondary" />
+        ) : null}
       </Section>
 
       {basis.batches.length ? (

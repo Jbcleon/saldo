@@ -6,10 +6,11 @@ export interface SqlClient {
 }
 
 /** En orden de dependencias. `units` no se respalda: la crea la migración. */
-const TABLES = [
+export const BACKUP_TABLES = [
   'public.official_quotes',
   'public.owners',
   'private.identity_links',
+  'public.space_preferences',
   'public.connections',
   'private.commands',
   'public.reviews',
@@ -47,6 +48,7 @@ const TABLES = [
   'public.sync_runs',
   'public.sync_results',
 ] as const
+const TABLES = BACKUP_TABLES
 const REFERENCE_TABLES = ['public.units']
 
 type Manifest = { format: 1; schema: string; tables: { name: string; sha256: string }[] }

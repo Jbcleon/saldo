@@ -1,0 +1,33 @@
+# Plantilla operativa: no se ejecuta desde esta ubicación ni recibe secretos de CI.
+# Instalar solo después de comprobar costo cero, entorno protegido y monitor externo.
+name: Respaldo cifrado
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 1,9,17 * * *"
+permissions:
+  contents: read
+concurrency:
+  group: saldo-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/main' && vars.SALDO_BACKUP_ENABLED == 'true'
+    environment: backup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/backup/run.mjs
+        env:
+          SALDO_BACKUP_DATABASE_CONFIG: ${{ secrets.SALDO_BACKUP_DATABASE_CONFIG }}
+          SALDO_BACKUP_PUBLIC_KEY: ${{ vars.SALDO_BACKUP_PUBLIC_KEY }}
+          SALDO_BACKUP_MONITOR_URL: ${{ secrets.SALDO_BACKUP_MONITOR_URL }}
+# Sin uploads de artefactos, caché de datos, entradas arbitrarias ni pull_request_target.

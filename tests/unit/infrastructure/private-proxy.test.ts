@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PRIVATE_CACHE_CONTROL } from '@/infrastructure/supabase/client'
 import { proxy } from '@/proxy'
 
-const auth = vi.hoisted(() => ({ getUser: vi.fn(), clients: [] as unknown[], refresh: false }))
+const auth = vi.hoisted(() => ({ getUser: vi.fn(), clients: [] as unknown[], refresh: false, assurance: vi.fn() }))
 vi.mock('@/infrastructure/supabase/client', async (original) => {
   const actual = await original<typeof import('@/infrastructure/supabase/client')>()
   return {
@@ -14,6 +14,7 @@ vi.mock('@/infrastructure/supabase/client', async (original) => {
     ) => {
       const client = {
         auth: {
+          mfa: { getAuthenticatorAssuranceLevel: () => auth.assurance() },
           getUser: async () => {
             if (auth.refresh)
               cookies.setAll(
@@ -42,6 +43,7 @@ beforeEach(() => {
   vi.stubEnv('SALDO_SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_synthetic')
   vi.stubEnv('SALDO_APP_ORIGIN', 'https://saldo.example.test')
   auth.getUser.mockReset().mockResolvedValue({ data: { user: null }, error: null })
+  auth.assurance.mockReset().mockResolvedValue({ data: { currentLevel: 'aal1', nextLevel: 'aal1' }, error: null })
   auth.clients.length = 0
   auth.refresh = false
 })
@@ -86,4 +88,25 @@ describe('acceso privado y aislamiento de solicitudes', () => {
     expect(auth.clients).toHaveLength(2)
     expect(auth.clients[0]).not.toBe(auth.clients[1])
   })
+})
+
+describe('segundo factor en el proxy', () => {
+  it('redirige AAL1 a verificar sin cachear ni perder el refresco', async () => {
+    auth.getUser.mockResolvedValue({ data: { user: { id: 'synthetic' } }, error: null })
+    auth.assurance.mockResolvedValue({ data: { currentLevel: 'aal1', nextLevel: 'aal2' }, error: null })
+    auth.refresh = true
+    const response = await proxy(request('/cuentas'))
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toBe('https://saldo.example.test/verificar')
+    expect(response.headers.get('cache-control')).toBe(PRIVATE_CACHE_CONTROL)
+    expect(response.cookies.get('__Host-saldo-session')?.httpOnly).toBe(true)
+  })
+  it.each(['/verificar', '/seguridad', '/comenzar'])(
+    'permite completar %s con primer factor validado',
+    async (path) => {
+      auth.getUser.mockResolvedValue({ data: { user: { id: 'synthetic' } }, error: null })
+      auth.assurance.mockResolvedValue({ data: { currentLevel: 'aal1', nextLevel: 'aal2' }, error: null })
+      expect((await proxy(request(path))).status).toBe(200)
+    },
+  )
 })

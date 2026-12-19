@@ -4,7 +4,7 @@ import { createLedger, type RpcClient } from '../db/ledger'
 
 /** La composición valida Auth antes de entregar el cliente. No recibe un propietario del navegador. */
 export function openPrivateSession(connect: () => Promise<RpcClient>): SaldoSession {
-  const ledger = createLedger({ rpc: async (name, args) => (await connect()).rpc(name, args) })
+  const ledger = createLedger(connect)
   return {
     reader: { ...ledger, overview: () => readOverview(ledger), trend: (query) => readTrend(query, ledger) },
     ledger,

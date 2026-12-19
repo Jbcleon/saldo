@@ -1,0 +1,69 @@
+# Plantilla: el coordinador debe instalarla en .github/workflows solo tras revisión.
+name: Production delivery
+on:
+  workflow_run:
+    workflows: [CI, Security]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: saldo-production
+  cancel-in-progress: false
+jobs:
+  gate:
+    if: >-
+      vars.SALDO_PRODUCTION_DELIVERY == 'approved' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      eligible: ${{ steps.gate.outputs.eligible }}
+      sha: ${{ steps.gate.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+      - id: gate
+        run: node ops/deployment/gate.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+  deploy:
+    needs: gate
+    if: needs.gate.outputs.eligible == 'true'
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+      - run: bash ops/deployment/install-cli.sh
+      - uses: aws-actions/configure-aws-credentials@b47578312673ae6fa5b5096b330d9fbac3d116df # v4.2.1
+        with:
+          role-to-assume: ${{ vars.SALDO_PRODUCTION_ROLE_ARN }}
+          aws-region: ${{ vars.SALDO_PRODUCTION_REGION }}
+      - run: node ops/deployment/deliver.mjs
+        env:
+          SALDO_PRODUCTION_DELIVERY: ${{ vars.SALDO_PRODUCTION_DELIVERY }}
+          SALDO_PRODUCTION_APP: ${{ vars.SALDO_PRODUCTION_APP }}
+          SALDO_PREVIEW_APP: ${{ vars.SALDO_PREVIEW_APP }}
+          GH_TOKEN: ${{ github.token }}
+          DELIVERY_SHA: ${{ needs.gate.outputs.sha }}
+          SALDO_PRODUCTION_ROLLBACK: ${{ vars.SALDO_PRODUCTION_ROLLBACK }}

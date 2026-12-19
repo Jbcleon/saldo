@@ -122,15 +122,17 @@ type Ledger = LedgerWriter &
  * Adaptador de los puertos sobre las RPC. `overview` y `trend` no están incluidos: aplican reglas del dominio, y le
  * corresponden a la capa de aplicación a partir de `overviewBasis` y `trendBasis`.
  */
-export function createLedger(client: RpcClient): Ledger {
+export function createLedger(client: RpcClient | (() => Promise<RpcClient>)): Ledger {
   async function call<N extends keyof typeof RPC>(
     name: N,
     input: unknown,
   ): Promise<Result<z.output<(typeof RPC)[N]['response']>>> {
     const request = RPC[name].request.safeParse(input)
     if (!request.success) return fail('invalid_input', request.error.issues[0]?.path.join('.') ?? '')
+    // Resolver la sesión puede redirigir al acceso. Ese control de flujo no es un fallo del transporte RPC.
+    const connected = typeof client === 'function' ? await client() : client
     try {
-      const { data, error } = await client.rpc(name, { request: request.data })
+      const { data, error } = await connected.rpc(name, { request: request.data })
       if (error !== null) return fail(errorCodeOf(error))
       // Una respuesta que no cumple el contrato no se usa a medias.
       const response = RPC[name].response.safeParse(data)

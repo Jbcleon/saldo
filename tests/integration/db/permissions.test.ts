@@ -53,13 +53,14 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
     'public.review_dismissals': 'SELECT',
     'public.reviews': 'SELECT',
     'public.source_links': 'SELECT',
+    'public.space_preferences': 'SELECT',
     'public.sync_results': 'SELECT',
     'public.sync_runs': 'SELECT',
     'public.units': 'SELECT',
   },
   saldo_ledger: {
     'private.commands': 'SELECT, INSERT',
-    'private.identity_links': 'SELECT',
+    'private.identity_links': 'SELECT, INSERT',
     // Solo la fecha de cierre, y el trigger impide cambiarla después.
     'public.accounts': 'SELECT, INSERT, UPDATE (closed_on)',
     'public.audit_events': 'SELECT, INSERT',
@@ -87,7 +88,7 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
     'public.occurrence_resolutions': 'SELECT, INSERT',
     'public.official_quotes': 'SELECT',
     'public.opening_declarations': 'SELECT, INSERT',
-    'public.owners': 'SELECT',
+    'public.owners': 'SELECT, INSERT',
     'public.planning_horizons': 'SELECT, INSERT',
     'public.postings': 'SELECT, INSERT',
     'public.recurrence_ends': 'SELECT, INSERT',
@@ -96,6 +97,7 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
     'public.review_dismissals': 'SELECT, INSERT',
     'public.reviews': 'SELECT, INSERT',
     'public.source_links': 'SELECT, INSERT',
+    'public.space_preferences': 'SELECT, INSERT',
     'public.sync_results': 'SELECT, INSERT',
     'public.sync_runs': 'SELECT, INSERT',
     'public.units': 'SELECT',
@@ -103,6 +105,10 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
 }
 
 const COMMANDS = [
+  'initialize_space',
+  'require_space_mfa',
+  'read_space',
+  'export_space',
   'answer_closing_payment',
   'archive_category',
   'classify_entry',
