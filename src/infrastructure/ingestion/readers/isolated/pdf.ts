@@ -33,9 +33,15 @@ function linesOf(pieces: Piece[]): TextLine[] {
 }
 
 /** Solo el texto que trae el PDF. Uno escaneado no se lee: reconocer caracteres puede inventar una cifra. */
-export async function readPdf(bytes: Uint8Array): Promise<{ kind: 'text'; pages: TextLine[][] } | Reason> {
+export async function readPdf(
+  bytes: Uint8Array,
+  password?: string,
+): Promise<{ kind: 'text'; pages: TextLine[][] } | Reason> {
+  if (password !== undefined && (typeof password !== 'string' || password.length < 1 || password.length > 256))
+    return 'protected'
+  let document: Awaited<ReturnType<typeof getDocumentProxy>> | undefined
   try {
-    const document = await getDocumentProxy(bytes, { stopAtErrors: true, verbosity: 0 })
+    document = await getDocumentProxy(bytes, { stopAtErrors: true, verbosity: 0, password })
     if (document.numPages > LIMITS.pages) return 'limits'
     const pages: TextLine[][] = []
     let fragments = 0
@@ -57,5 +63,7 @@ export async function readPdf(bytes: Uint8Array): Promise<{ kind: 'text'; pages:
     return pages.every((lines) => lines.length === 0) ? 'no_text' : { kind: 'text', pages }
   } catch (error) {
     return error instanceof Error && error.name === 'PasswordException' ? 'protected' : 'damaged'
+  } finally {
+    await document?.loadingTask.destroy().catch(() => {})
   }
 }

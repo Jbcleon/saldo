@@ -5,11 +5,13 @@ import { Unavailable } from '@/components/ui/unavailable'
 import { deploymentOf } from '@/infrastructure/deployment'
 import { INSTITUTION_PROFILES } from '@/infrastructure/ingestion/catalog'
 import { getMode, getSession } from '../_data/reader'
+import { OutlookConnection } from '../fuentes/outlook/connection'
 import { Automation, DocumentImport } from './view'
 
 export const metadata: Metadata = { title: 'Automatización' }
 
-export default async function AutomationPage() {
+export default async function AutomationPage({ searchParams }: { searchParams: Promise<{ outlook?: string }> }) {
+  const outlook = (await searchParams).outlook
   const session = getSession()
   if (!session) {
     return (
@@ -39,6 +41,7 @@ export default async function AutomationPage() {
           />
         ) : null}
       </PageHeader>
+      <OutlookConnection result={outlook} />
       {basis.ok && accounts.ok && categories.ok ? (
         <Automation
           samples={deploymentOf(process.env).kind === 'synthetic'}

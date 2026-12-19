@@ -75,3 +75,5 @@ El repositorio es público. Solo datos sintéticos, también en pruebas, logs y 
 - Validar el SHA servido y el acceso después de publicar, evitar builds redundantes y conservar el deployment anterior para rollback explícitamente autorizado. Una reversión web no revierte SQL.
 - Migraciones versionadas, con checksums y prueba de compatibilidad; sin credenciales administrativas en el runner web. Cambios de esquema requieren procedimiento revisado y los destructivos autorización adicional, respaldo restaurable y ventana operacional.
 - Verificar gratuidad efectiva y cuotas compartidas antes de activar. No habilitar sobreconsumo, servicios pagados ni dependencias de créditos promocionales. Flujo y requisitos en docs/deployment-flow.md.
+
+- No usar la API facturable de Cost Explorer desde agentes, scripts, CI ni monitores. Para revisar cargos, usar su consola gratuita y, si hace falta atribución, el historial gratuito de CloudTrail; no activar granularidad horaria ni funciones pagadas de análisis.

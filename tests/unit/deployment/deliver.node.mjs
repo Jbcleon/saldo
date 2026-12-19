@@ -28,8 +28,14 @@ async function scenario(options = {}) {
         return args[0] === 'rev-parse'
           ? sha
           : args[0] === 'diff'
-            ? options.migration
-              ? 'db/migrations/new.sql'
+            ? args
+                .slice(args.indexOf('--') + 1)
+                .some(
+                  (path) =>
+                    (options.changePath ?? (options.migration ? 'db/migrations/new.sql' : '')) === path ||
+                    (options.changePath ?? (options.migration ? 'db/migrations/new.sql' : '')).startsWith(`${path}/`),
+                )
+              ? (options.changePath ?? 'db/migrations/new.sql')
               : ''
             : ''
       if (args[0] === 'amplifygen3' && args[1] === 'help') return ''
@@ -85,3 +91,18 @@ test('main cambiado entre gate y deploy impide publicación', async () =>
 
 test('JSONC admite coma final seguida de comentario', () =>
   assert.deepEqual(parseJsonc('{"v":1,/* trailing */}'), { v: 1 }))
+
+for (const changePath of [
+  'src/infrastructure/ingestion/mail/store-plan.ts',
+  'src/infrastructure/db/backup-operations.ts',
+  'src/infrastructure/supabase/migrations.ts',
+]) {
+  test(`bloquea el plan administrativo modificado: ${changePath}`, async () => {
+    const r = await scenario({ changePath })
+    assert.equal(r.result.state, 'failed')
+    assert.equal(
+      r.calls.some((call) => call[2] === 'deploy'),
+      false,
+    )
+  })
+}

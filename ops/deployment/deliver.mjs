@@ -68,9 +68,26 @@ export async function deliver({
       return { state: 'unchanged' }
     }
     // Todo cambio de esquema necesita el procedimiento administrativo, fuera del deploy web.
-    const changed = exec('git', ['diff', '--name-only', previousSha, env.DELIVERY_SHA, '--', 'db/migrations'], {
-      encoding: 'utf8',
-    }).trim()
+    const changed = exec(
+      'git',
+      [
+        'diff',
+        '--name-only',
+        previousSha,
+        env.DELIVERY_SHA,
+        '--',
+        'db/migrations',
+        'src/infrastructure/supabase/migrations.ts',
+        'src/infrastructure/db/backup-access.ts',
+        'src/infrastructure/db/backup-operations.ts',
+        'src/infrastructure/db/owned-snapshot.ts',
+        'src/infrastructure/db/candidate-access.ts',
+        'src/infrastructure/ingestion/mail/store-plan.ts',
+      ],
+      {
+        encoding: 'utf8',
+      },
+    ).trim()
     if (changed) throw Error()
     write('public/deployment.json', `${JSON.stringify({ commit: env.DELIVERY_SHA })}\n`)
     if ((await mainSha()) !== env.DELIVERY_SHA) throw Error()

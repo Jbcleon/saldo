@@ -1,5 +1,5 @@
-# Plantilla operativa: no se ejecuta desde esta ubicación ni recibe secretos de CI.
-# Instalar solo después de comprobar costo cero, entorno protegido y monitor externo.
+# Preparado con gate cerrado: no habilitar antes de cerrar custodia, restauración y monitor.
+# Solo main y entorno protegido; sin secretos de datos en PR o ramas de desarrollo.
 name: Respaldo cifrado
 on:
   workflow_dispatch:

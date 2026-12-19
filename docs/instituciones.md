@@ -54,7 +54,7 @@ No se tocan el dominio, los casos de uso, la base ni la interfaz. Si hace falta,
 
 Un proveedor implementa IncrementalFeed<MailMessage>; no interpreta bancos ni registra movimientos. El adaptador bancario sigue traduciendo el aviso normalizado. syncFeed recibe ambas listas por inyección, sin condicionales por proveedor.
 
-- GmailFeed y OutlookFeed reciben puertos GmailApi y GraphApi independientes. **Solo se prueban con respuestas sintéticas**: no hay clientes HTTP, OAuth, tokens ni conexiones reales. La aplicación conserva su buzón ficticio.
+- GmailFeed y OutlookFeed reciben puertos GmailApi y GraphApi independientes. **Se prueban con respuestas sintéticas**. Outlook dispone de transporte HTTP de solo lectura, código de autorización con PKCE y custodia en servidor; su conexión real permanece deshabilitada por defecto hasta completar configuración, consentimiento y activación operacional. Gmail conserva solo el adaptador sintético y no forma parte de la activación personal actual.
 - La identidad de la conexión diferencia proveedores. El propietario sigue saliendo de la sesión.
 - Cada página puede entregar un cursor nulo. El proceso conserva el primer checkpoint disponible y solo lo confirma después de persistir todas las páginas. Sin checkpoint válido, falla y conserva el anterior. Gmail entrega el inicial; Outlook, el enlace opaco final completo.
 - Un checkpoint vencido solicita relectura acotada; los registros se deduplican por su identidad y las brechas quedan visibles. Un permiso retirado se distingue de una caída.

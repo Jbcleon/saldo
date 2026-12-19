@@ -4,6 +4,39 @@ Producción solo recibe commits integrados en `main`, después de aprobar CI y S
 
 La definición de entrega está preparada en `.github/workflows/production.yml`, con referencia en `ops/deployment/workflow.yml`, y deshabilitada por defecto. Solo tendrá efecto después de integrar la definición en main y habilitar explícitamente su gate tras autorización. La variable `SALDO_PRODUCTION_DELIVERY` debe permanecer ausente hasta cerrar preparación operacional y obtener autorización explícita de activación. No habilitar despliegue nativo de Git además de Actions: produciría publicaciones redundantes y consumo de builds.
 
+## Flujo de publicación preparado
+
+El diagrama describe la automatización preparada. La entrega productiva permanece deshabilitada hasta completar los requisitos operacionales y autorizar su activación.
+
+```mermaid
+flowchart TD
+    PR["PR con checks obligatorios"] --> MAIN["Integración en main protegida"]
+    MAIN --> CI["CI y Security del mismo SHA"]
+    CI --> GATE{"¿Ambos aprobaron y la entrega está autorizada?"}
+    GATE -- No --> STOP["Sin deployment"]
+    GATE -- Sí --> TRUST["Gate: mismo repositorio, push a main vigente, reglas sin bypass"]
+    TRUST --> CHECK{"¿Contexto y configuración válidos?"}
+    CHECK -- No --> STOP
+    CHECK -- Sí --> LOCK["Concurrencia única y sesión AWS por OIDC"]
+    LOCK --> SAME{"¿SHA ya servido?"}
+    SAME -- Sí --> SKIP["Finalizar sin repetir build"]
+    SAME -- No --> SQL{"¿Cambian las migraciones?"}
+    SQL -- Sí --> REVIEW["Bloquear y completar procedimiento de migración separado"]
+    SQL -- No --> HEAD{"¿main conserva el SHA aprobado?"}
+    HEAD -- No --> STOP
+    HEAD -- Sí --> HOST["Amplify Gen 3: app personal, hosting-only"]
+    HOST --> POST{"¿SHA servido y acceso responden correctamente?"}
+    POST -- Sí --> DONE["Deployment verificado y trazable al commit"]
+    POST -- No --> ROLLBACK{"¿Rollback autorizado y nuevo deployment aún activo?"}
+    ROLLBACK -- Sí --> RESTORE["Promover el deployment anterior conocido"]
+    ROLLBACK -- No --> OPS["Intervención operativa"]
+    RESTORE --> RED["Ejecución fallida; sin reintento automático"]
+    OPS --> RED
+    PREVIEW["Ramas y PR: preview separado"] -. "Sin promoción a producción" .-> STOP
+```
+
+El rollback cambia el hosting; no revierte SQL. Producción utiliza su propia base, identidades, credenciales y variables, separadas del preview.
+
 ## Protecciones permanentes
 
 - `main` requiere PR, revisiones y checks obligatorios de CI y Security. Prohibir pushes directos, force-push, borrado y bypass incluso administrativo. Las comprobaciones de un workflow no sustituyen las reglas del servidor GitHub.
@@ -16,7 +49,7 @@ La definición de entrega está preparada en `.github/workflows/production.yml`,
 
 1. Mantener los checks CI/Security actuales; comprobar protección de `main` y exclusión de bypass. Añadir requisitos permanentes a AGENTS.md y especificación por el coordinador.
 2. Validar Basic gratuito efectivo, cuotas compartidas y ausencia de sobreconsumo; runners estándar sin artefactos financieros. No depender de créditos promocionales ni habilitar servicios adicionales.
-3. Provisionar un runner con AWS CLI2.43.7. `install-cli.sh` descarga la distribución Linux x86_64 oficial con SHA-256 fijado, la instala sin sudo antes de obtener credenciales y verifica versión y disponibilidad de Gen3. El checksum se midió desde el archivo oficial y se comprobó que contiene Gen3; el ensayo Linux del instalador sigue pendiente antes de activar.
+3. Provisionar un runner con AWS CLI2.43.7. `install-cli.sh` descarga la distribución Linux x86_64 oficial con SHA-256 fijado, la instala sin sudo antes de obtener credenciales y verifica versión y disponibilidad de Gen3. El checksum se midió desde el archivo oficial y se comprobó que contiene Gen3; el instalador y su comprobación Gen3 aprobaron en el runner Linux de CI. Esto no activa el despliegue de producción.
 4. Preparar `amplify.jsonc` JSONC hosting-only, build reproducible y configuración personal. El nombre de la app y región se guardan en variables operativas privadas. Comprobar que no exista un backend AWS inesperado y que Supabase personal difiera del preview.
 5. Cerrar SMTP, MFA, recuperación, eliminación, respaldos y RPO/RTO. La primera publicación controlada debe incluir `public/deployment.json` con el SHA y servirlo sin datos privados. El script rechaza un bootstrap sin versión anterior: preparar y ensayar este paso antes de habilitar automatización.
 6. Obtener autorización final. Establecer `SALDO_PRODUCTION_DELIVERY=approved`, rol/región/app personal y nombre separado del preview. Autorizar por separado `SALDO_PRODUCTION_ROLLBACK=approved` si se desea recuperación automática al deployment anterior conocido. No se ha ejecutado esta activación.
@@ -24,10 +57,12 @@ La definición de entrega está preparada en `.github/workflows/production.yml`,
 
 ## Migraciones y recuperación
 
-Las migraciones PostgreSQL pertenecen a `db/migrations`, ordenadas e inmutables después de aplicarse. El deploy hosting-only nunca aplica SQL ni recibe credenciales administrativas de base. El script bloquea cualquier diferencia de migraciones entre el SHA servido y el nuevo; requiere un procedimiento administrativo separado, con checksums, ensayo en destino vacío, revisión de RLS/privilegios, respaldo restaurable y compatibilidad hacia atrás. La política conservadora también bloquea cambios aditivos hasta completar ese procedimiento; no pretende clasificar SQL con expresiones regulares.
+Las migraciones PostgreSQL pertenecen a `db/migrations`, ordenadas e inmutables después de aplicarse. El deploy hosting-only nunca aplica SQL ni recibe credenciales administrativas de base. El script bloquea cualquier diferencia de migraciones entre el SHA servido y el nuevo; incluyendo los planes administrativos versionados de plataforma, custodia OAuth y respaldos; requiere un procedimiento administrativo separado, con checksums, ensayo en destino vacío, revisión de RLS/privilegios, respaldo restaurable y compatibilidad hacia atrás. La política conservadora también bloquea cambios aditivos hasta completar ese procedimiento; no pretende clasificar SQL con expresiones regulares.
 
 Los cambios destructivos requieren aprobación específica y una ventana operacional, sin deshabilitar la inmutabilidad del ledger. Usar expand/contract; no eliminar columnas todavía usadas por el deployment anterior. Tras una migración aprobada debe actualizarse el bootstrap/versionado de referencia con el procedimiento revisado antes de reanudar entregas automáticas.
 
 Ante un fallo posterior, el script puede promover exactamente el deployment anterior si el nuevo continúa activo y el rollback fue autorizado. Nunca revierte SQL. Una rotación de secretos puede invalidar un rollback antiguo: en ese caso recuperar mediante un nuevo commit. El fallo conserva el estado rojo y no reintenta un nuevo build automáticamente. No activar recuperación automática hasta ensayarla en preview separado.
 
 Referencias: [GitHub: uso seguro de Actions](https://docs.github.com/en/actions/reference/security/secure-use), [AWS Amplify](https://aws.amazon.com/amplify/). Las interfaces Gen3 se contrastaron con la skill oficial instalada y sus referencias de CI/CD, JSON y rollback; no mezclar comandos Gen2.
+
+La supervisión de gratuidad usa la consola de consumo y facturación. La API de Cost Explorer cobra por solicitud y no forma parte de los workflows ni de los monitores de Saldo. No activar granularidad horaria, análisis de pago ni llamadas periódicas a esa API. El historial de CloudTrail puede consultarse sin crear trails ni almacenes adicionales. Referencias: [precios de Cost Explorer](https://aws.amazon.com/aws-cost-management/aws-cost-explorer/pricing/) y [historial gratuito de CloudTrail](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/how-cloudtrail-works.html).
