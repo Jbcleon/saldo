@@ -69,3 +69,16 @@ describe('almacenamiento de respaldos en AppFolder', () => {
     await expect(oneDriveBackupStore(async () => 'synthetic', send).read(name)).rejects.toThrow('tamaño')
   })
 })
+
+it.each(['preview', 'personal'] as const)('limita lista, lectura y retención a la subcarpeta %s', async (namespace) => {
+  const { send, calls } = transport([
+    Response.json({ value: [] }),
+    new Response(bytes),
+    new Response(null, { status: 204 }),
+  ])
+  const store = oneDriveBackupStore(async () => 'synthetic-token', send, namespace)
+  await store.list()
+  await store.read(name)
+  await store.remove(name)
+  for (const call of calls) expect(new URL(call.url).pathname).toContain(`/approot:/${namespace}`)
+})

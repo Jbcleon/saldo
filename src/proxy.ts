@@ -1,4 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server'
+import { ACCESS_ROUTES, PUBLIC_ACCESS_ROUTES } from '@/contracts/access-routes'
+import { deploymentOf } from '@/infrastructure/deployment'
 import { runtimeOf } from '@/infrastructure/runtime'
 import { needsSecondFactor } from '@/infrastructure/supabase/access'
 import { createPrivateClient, PRIVATE_CACHE_CONTROL } from '@/infrastructure/supabase/client'
@@ -11,6 +13,9 @@ export async function proxy(request: NextRequest) {
   if (runtime.mode !== 'private') return NextResponse.next()
   if (request.nextUrl.pathname.startsWith('/_next/static/') || request.nextUrl.pathname === '/_next/image')
     return NextResponse.next()
+  const deployment = deploymentOf(process.env)
+  if (deployment.kind !== 'synthetic' && request.nextUrl.pathname.startsWith('/muestras/'))
+    return new NextResponse(null, { status: 404, headers: { 'Cache-Control': PRIVATE_CACHE_CONTROL } })
   const response = NextResponse.next()
   const client = createPrivateClient(runtime, {
     getAll: () => request.cookies.getAll(),
@@ -22,7 +27,9 @@ export async function proxy(request: NextRequest) {
       for (const [key, value] of Object.entries(headers)) response.headers.set(key, value)
     },
   })
-  const publicRoute = request.nextUrl.pathname === '/entrar' || PUBLIC_ASSETS.has(request.nextUrl.pathname)
+  const publicRoute =
+    (PUBLIC_ACCESS_ROUTES as readonly string[]).includes(request.nextUrl.pathname) ||
+    PUBLIC_ASSETS.has(request.nextUrl.pathname)
   if (!publicRoute) {
     const { data, error } = await client.auth.getUser()
     if (error || !data.user) {
@@ -35,7 +42,7 @@ export async function proxy(request: NextRequest) {
   }
   if (
     !publicRoute &&
-    !['/seguridad', '/verificar', '/comenzar'].includes(request.nextUrl.pathname) &&
+    !['/seguridad', '/seguridad/clave', '/verificar', '/comenzar'].includes(request.nextUrl.pathname) &&
     (await needsSecondFactor(client))
   ) {
     const denied = NextResponse.redirect(new URL('/verificar', runtime.appOrigin), 303)
@@ -43,6 +50,15 @@ export async function proxy(request: NextRequest) {
     denied.headers.set('Cache-Control', PRIVATE_CACHE_CONTROL)
     return denied
   }
+  if (
+    deployment.kind === 'candidate' &&
+    !(ACCESS_ROUTES as readonly string[]).includes(request.nextUrl.pathname) &&
+    !PUBLIC_ASSETS.has(request.nextUrl.pathname)
+  )
+    return new NextResponse(
+      'El entorno personal está en preparación. Su activación requiere la revisión operacional.',
+      { status: 503, headers: { 'Cache-Control': PRIVATE_CACHE_CONTROL } },
+    )
   // Los cookies refrescados deben llegar al renderizado de esta misma solicitud.
   const next = NextResponse.next({ request })
   for (const cookie of response.cookies.getAll()) next.cookies.set(cookie)

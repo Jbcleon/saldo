@@ -10,9 +10,11 @@ import type { Enrollment } from './actions'
 export function EnrollmentForm({
   enroll,
   verify,
+  continueToPassword = false,
 }: {
   enroll: () => Promise<Enrollment>
   verify: React.ComponentProps<typeof ActionForm>['action']
+  continueToPassword?: boolean
 }) {
   const [state, setState] = useState<Enrollment>({ status: 'idle' })
   const [pending, start] = useTransition()
@@ -45,6 +47,7 @@ export function EnrollmentForm({
           Saldo no los muestra después de configurar este factor.
         </p>
         <ActionForm action={verify} submitLabel="Verificar y activar" className="auth-form">
+          {continueToPassword ? <input type="hidden" name="continueTo" value="password" /> : null}
           <input type="hidden" name="factorId" value={state.factorId} />
           <Field
             label="Código del autenticador"

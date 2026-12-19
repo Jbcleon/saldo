@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { Shell } from '@/components/shell/shell'
 import { parseTheme, THEME_COOKIE, themeColors } from '@/components/shell/theme'
 import { ThemeColor } from '@/components/shell/theme-color'
+import { deploymentOf } from '@/infrastructure/deployment'
 import { getMode } from './_data/reader'
 import './globals.css'
 
@@ -33,22 +34,33 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const theme = await readTheme()
   const mode = getMode()
   const local = mode === 'local'
+  const personal = deploymentOf(process.env).kind === 'production'
   return (
     <html lang="es-CL" className={GeistSans.variable} data-theme={theme === 'system' ? undefined : theme}>
       <body className="font-sans antialiased">
         <ThemeColor />
         <Shell
           privateSpace={mode === 'private'}
-          space={mode === 'private' ? 'Espacio privado de prueba' : local ? 'Espacio local' : 'Espacio de demostración'}
-          banner={
-            <p className="demo-banner">
-              <FlaskConical aria-hidden="true" className="size-4 shrink-0" />
-              {mode === 'private'
-                ? 'Prueba privada · Solo datos sintéticos'
+          space={
+            personal
+              ? 'Mi espacio financiero'
+              : mode === 'private'
+                ? 'Espacio privado de prueba'
                 : local
-                  ? 'Modo local con datos sintéticos'
-                  : 'Demostración con datos sintéticos'}
-            </p>
+                  ? 'Espacio local'
+                  : 'Espacio de demostración'
+          }
+          banner={
+            personal ? undefined : (
+              <p className="demo-banner">
+                <FlaskConical aria-hidden="true" className="size-4 shrink-0" />
+                {mode === 'private'
+                  ? 'Prueba privada · Solo datos sintéticos'
+                  : local
+                    ? 'Modo local con datos sintéticos'
+                    : 'Demostración con datos sintéticos'}
+              </p>
+            )
           }
         >
           {children}

@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import type { FormState } from '@/components/forms/state'
+import { deploymentOf } from '@/infrastructure/deployment'
 import { signedActionClient } from '../_auth/action-client'
 
 export type Enrollment =
@@ -48,7 +49,9 @@ export async function verifyFactor(_previous: FormState, form: FormData): Promis
       message: 'Se verificó el código, pero no fue posible guardar la protección. Inténtalo nuevamente.',
     }
   revalidatePath('/', 'layout')
-  redirect('/')
+  redirect(
+    form.get('continueTo') === 'password' && deploymentOf(process.env).accountLifecycle ? '/seguridad/clave' : '/',
+  )
 }
 
 export async function removeFactor(_previous: FormState, form: FormData): Promise<FormState> {

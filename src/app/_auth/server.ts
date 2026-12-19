@@ -2,6 +2,7 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { cache } from 'react'
 import { SpaceSchema } from '@/contracts'
+import { requireFinancialDeployment } from '@/infrastructure/deployment'
 import { runtimeOf } from '@/infrastructure/runtime'
 import { needsSecondFactor } from '@/infrastructure/supabase/access'
 import { createPrivateClient } from '@/infrastructure/supabase/client'
@@ -18,6 +19,7 @@ export const authOnlyClient = cache(async () => {
 })
 
 export const authenticatedClient = cache(async () => {
+  requireFinancialDeployment(process.env)
   const client = await authOnlyClient()
   if (await needsSecondFactor(client)) redirect('/verificar')
   const { data, error } = await client.rpc('read_space', { request: {} })

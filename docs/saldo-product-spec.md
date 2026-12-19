@@ -302,3 +302,20 @@ El Product Owner autorizó el 17 de diciembre: consolidación, autenticación re
 - Un entorno personal debe permanecer separado del preview sintético. No se habilita información personal, una conexión real ni un servicio pagado por el solo hecho de completar una implementación. La revisión focalizada y la autorización explícita del Product Owner son condiciones de activación.
 
 **Siguiente acción:** completar y validar el candidato de quinta ola con identidades y documentos sintéticos; presentar sus PR y requisitos operacionales concretos. No ampliar el alcance financiero ni comenzar conexiones reales sin autorización.
+
+
+### Saldo v1.0: producción personal autorizada para preparación
+
+El Product Owner autoriza preparar la primera versión de producción personal, sin activar todavía información real. Se conserva el motor financiero aprobado. La quinta ola y PR 37 deben cerrar recuperación, eliminación, programación y supervisión de respaldos, custodia de claves y recorridos pendientes. No se migran ejemplos ni identidades del preview a producción.
+
+Acceso v1: iniciar sesión, crear cuenta mediante invitación, verificar correo, recuperar contraseña conservando MFA, configurar autenticador, crear espacio vacío y administrar sesiones/exportación/eliminación. El registro público permanece deshabilitado. Una invitación o recuperación por correo no autoriza consultas financieras sin segundo factor. La actualización de credenciales exige sesión reciente y AAL2.
+
+Se adopta ASVS 5.0.0 nivel 2 como objetivo y se documentan aplicabilidad y evidencia de forma privada. AGENTS.md y SECURITY.md fijan requisitos permanentes, no hallazgos operacionales. No se repiten auditorías del dominio sin cambios.
+
+La entrega debe separar la preparación del entorno personal de su activación: advertencias de datos sintéticos permanecen en pruebas y solo se retiran de producción autorizada. La continuidad gratuita después de créditos, correo transaccional, protección contra abuso, RPO24h/RTO4h y recuperación completa forman parte de la revisión final. Pago por uso, compras y servicios pagados permanecen prohibidos.
+
+Banco de Chile avanzará por importación consentida y variantes verificadas; Outlook tendrá app OAuth independiente de respaldos, solo lectura, minimización y desconexión. Proveedores de acceso bancario se evalúan sin contratar ni conectar cuentas. No se aceptan claves bancarias ni se implementan pagos/transferencias bancarias.
+
+Precisiones de acceso: el registro público debe quedar implementado y probado, pero cerrado por defecto tanto en la aplicación como en Supabase Auth. Solo usuarios creados o invitados manualmente pueden acceder en la fase inicial. Una apertura futura requiere autorización, configuración explícita en ambos extremos y comprobación directa de la API, sin reconstruir el flujo de acceso. El procedimiento se documenta en docs/public-registration.md y no se ejecuta en esta entrega.
+
+Prioridad de integración v1: Outlook personal del propietario y Banco Edwards/Banco de Chile. No conectar Gmail, correo universitario ni otras cuentas. Los remitentes y asuntos observados son referencias de selección, nunca autenticación ni evidencia de un formato examinado. La exploración de muestras requiere minimización y consentimiento; no se inventan estructuras ni se activan parsers supuestos como verificados. Se separan histórico paginado con periodo/progreso/checkpoint e incremental delta por carpeta, con revisión inicial obligatoria y evidencia mínima. Mail.Read delegado permite técnicamente leer todo el buzón; la carpeta elegida limita el procesamiento en Saldo y no reduce el alcance del permiso de Microsoft. La conexión usa una aplicación distinta de OneDrive, tokens exclusivos en servidor y desconexión/revocación. No se abren enlaces externos ni se ejecuta contenido activo de mensajes o documentos.

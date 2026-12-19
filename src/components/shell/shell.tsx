@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
+import { ACCESS_ROUTES } from '@/contracts/access-routes'
 import { SidebarNav, TabBar } from './navigation'
 
 function Wordmark() {
@@ -24,7 +25,7 @@ export function Shell({
   privateSpace?: boolean
 }) {
   const pathname = usePathname()
-  const accessOnly = privateSpace && ['/entrar', '/verificar', '/seguridad', '/comenzar'].includes(pathname)
+  const accessOnly = privateSpace && (ACCESS_ROUTES as readonly string[]).includes(pathname)
   if (accessOnly)
     return (
       <div className="access-shell">

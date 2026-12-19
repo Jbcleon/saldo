@@ -19,6 +19,7 @@ import {
   ResolveImportRecordRequestSchema,
   SaveCategoryRuleRequestSchema,
 } from '@/contracts'
+import { deploymentOf } from '@/infrastructure/deployment'
 import { CATALOG } from '@/infrastructure/ingestion/catalog'
 import { openLocalMailbox } from '@/infrastructure/local/mailbox'
 import { isDebt, KINDS, type Kind } from '../automatizacion/operations'
@@ -307,6 +308,8 @@ export const confirmImport: Handler = async (app, form) => {
 }
 
 export const syncMailbox: Handler = async (app) => {
+  if (deploymentOf(process.env).kind !== 'synthetic')
+    return { status: 'error', message: 'No hay una fuente de correo conectada.' }
   const mailbox = await openLocalMailbox()
   if (!mailbox) {
     return { status: 'error', message: 'No hay buzón ficticio. Prepáralo con pnpm db:local --escenario.' }

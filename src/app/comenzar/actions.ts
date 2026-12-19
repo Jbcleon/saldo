@@ -3,9 +3,11 @@
 import { redirect } from 'next/navigation'
 import type { FormState } from '@/components/forms/state'
 import { UNIT_CODES, UNITS, type UnitCode } from '@/contracts'
+import { requireFinancialDeployment } from '@/infrastructure/deployment'
 import { signedActionClient } from '../_auth/action-client'
 
 export async function initializeSpace(_previous: FormState, form: FormData): Promise<FormState> {
+  requireFinancialDeployment(process.env)
   const client = await signedActionClient()
   const { data: level, error } = await client.auth.mfa.getAuthenticatorAssuranceLevel()
   if (error || !level) return { status: 'error', message: 'No fue posible comprobar la seguridad de tu sesión.' }

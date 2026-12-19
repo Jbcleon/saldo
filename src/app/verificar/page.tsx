@@ -5,22 +5,25 @@ import { ActionForm } from '@/components/forms/action-form'
 import { Field, Select } from '@/components/forms/fields'
 import { buttonStyles } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
+import { deploymentOf } from '@/infrastructure/deployment'
 import { runtimeOf } from '@/infrastructure/runtime'
 import { authOnlyClient } from '../_auth/server'
 import { signOutCurrent } from '../entrar/actions'
 import { verifyFactor } from '../seguridad/actions'
 
 export const metadata: Metadata = { title: 'Verificar acceso' }
-export default async function VerifyPage() {
+export default async function VerifyPage({ searchParams }: { searchParams: Promise<{ continuar?: string }> }) {
+  const continueToPassword = (await searchParams).continuar === 'clave' && deploymentOf(process.env).accountLifecycle
   if (runtimeOf(process.env).mode !== 'private') notFound()
   const client = await authOnlyClient()
   const { data, error } = await client.auth.mfa.listFactors()
   if (error || !data) throw new Error('No fue posible consultar los autenticadores')
-  if (!data.totp.length) redirect('/seguridad')
+  if (!data.totp.length) redirect(continueToPassword ? '/seguridad?continuar=clave' : '/seguridad')
   return (
     <>
       <PageHeader title="Verificar acceso" lead="Ingresa el código de tu aplicación autenticadora." />
       <ActionForm action={verifyFactor} submitLabel="Verificar acceso" className="auth-form">
+        {continueToPassword ? <input type="hidden" name="continueTo" value="password" /> : null}
         {data.totp.length === 1 ? (
           <input type="hidden" name="factorId" value={data.totp[0]?.id} />
         ) : (

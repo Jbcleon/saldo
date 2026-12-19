@@ -1,6 +1,7 @@
 // Revisa exactamente los archivos que Git publicaría: secretos (secretlint) y datos personales o de la cuenta.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
+import { isPublicSenderCatalog } from '../src/infrastructure/ingestion/mail/public-senders.ts'
 
 const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { encoding: 'utf8' })
   .split('\0')
@@ -41,7 +42,14 @@ for (const file of files) {
   for (const [index, line] of readFileSync(file, 'utf8').split('\n').entries()) {
     for (const [name, pattern, valid = () => true] of rules) {
       // El valor encontrado no se imprime: los logs de CI son públicos.
-      if ([...line.matchAll(pattern)].some(([match]) => valid(match))) findings.push(`${file}:${index + 1}: ${name}`)
+      if (
+        [...line.matchAll(pattern)].some(([match]) => {
+          // Excepción explícita solo para el catálogo revisado de remitentes técnicos; no admite documentos ni logs.
+          const catalogSender = name === 'correo' && isPublicSenderCatalog(file, match)
+          return !catalogSender && valid(match)
+        })
+      )
+        findings.push(`${file}:${index + 1}: ${name}`)
     }
   }
 }

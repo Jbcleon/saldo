@@ -6,6 +6,7 @@ import { Select } from '@/components/forms/fields'
 import { buttonStyles } from '@/components/ui/button'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { SpaceSchema, UNIT_CODES, UNITS } from '@/contracts'
+import { deploymentOf } from '@/infrastructure/deployment'
 import { runtimeOf } from '@/infrastructure/runtime'
 import { authOnlyClient } from '../_auth/server'
 import { initializeSpace } from './actions'
@@ -13,6 +14,13 @@ import { initializeSpace } from './actions'
 export const metadata: Metadata = { title: 'Comenzar' }
 export default async function StartPage() {
   if (runtimeOf(process.env).mode !== 'private') notFound()
+  if (deploymentOf(process.env).kind === 'candidate')
+    return (
+      <PageHeader
+        title="Preparando tu espacio"
+        lead="La activación estará disponible cuando termine la revisión operacional."
+      />
+    )
   const client = await authOnlyClient()
   const { data: level, error: levelError } = await client.auth.mfa.getAuthenticatorAssuranceLevel()
   if (levelError || !level) throw new Error('No fue posible comprobar la seguridad de la sesión')
@@ -73,7 +81,14 @@ export default async function StartPage() {
     )
   return (
     <>
-      <PageHeader title="Comienza desde cero" lead="Un espacio vacío para probar con datos ficticios." />
+      <PageHeader
+        title="Comienza desde cero"
+        lead={
+          deploymentOf(process.env).kind === 'production'
+            ? 'Tu espacio financiero, sin movimientos iniciales.'
+            : 'Un espacio vacío para probar con datos ficticios.'
+        }
+      />
       <p className="mb-6 max-w-xl">
         Tu autenticador ya está verificado. La moneda principal queda fija al crear el espacio.
       </p>

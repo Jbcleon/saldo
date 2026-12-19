@@ -3,10 +3,22 @@ import { BACKUP_NAME, type BackupStorage } from '@/application/backup-job'
 const ROOT = 'https://graph.microsoft.com/v1.0/me/drive/special/approot'
 const MAX_BYTES = 5 * 1024 * 1024
 /** Autorización exclusiva AppFolder: no recibe ni reutiliza tokens del adaptador de correo. */
-export function oneDriveBackupStore(token: () => Promise<string>, send: typeof fetch = fetch): BackupStorage {
+export function oneDriveBackupStore(
+  token: () => Promise<string>,
+  send: typeof fetch = fetch,
+  namespace?: 'preview' | 'personal',
+  ownerId?: string,
+): BackupStorage {
+  if (
+    ownerId !== undefined &&
+    (!namespace || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(ownerId))
+  )
+    throw new Error('Propietario de respaldo inválido')
+  const prefix = namespace ? `${namespace}${ownerId ? `/${ownerId}` : ''}` : ''
+  const folder = prefix ? `${ROOT}:/${prefix}:` : ROOT
   const path = (name: string) => {
     if (!BACKUP_NAME.test(name)) throw new Error('Nombre de copia inválido')
-    return `${ROOT}:/${name}`
+    return `${ROOT}:/${prefix ? `${prefix}/` : ''}${name}`
   }
   async function request(url: string, init: RequestInit = {}) {
     const response = await send(url, {
@@ -20,7 +32,7 @@ export function oneDriveBackupStore(token: () => Promise<string>, send: typeof f
   }
   return {
     async list() {
-      const response = await request(`${ROOT}/children?$select=name,file&$top=200`)
+      const response = await request(`${folder}/children?$select=name,file&$top=200`)
       const data: unknown = await response.json()
       if (
         !data ||

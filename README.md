@@ -45,10 +45,10 @@ SALDO_DATABASE_URL=postgresql://saldo_api@127.0.0.1:55440/saldo_local_escenario 
 | Tarjetas, compras en cuotas sin interés, estados de cuenta y pagos; créditos CLP/UF | Implementado con los límites de la especificación. Registrar no ejecuta pagos bancarios. |
 | Patrimonio, dinero libre, recurrencias, calendario, metas y reservas | Implementado. Las ausencias y estimaciones se mantienen explícitas. |
 | Importación Banco de Chile, normalización, reglas, deduplicación y conciliación | Implementado y recorrido con documentos sintéticos. Los formatos bancarios reales requieren verificación privada. |
-| Gmail y Outlook | Adaptadores independientes, checkpoints y reintentos probados con respuestas sintéticas. Sin autorización OAuth ni conexión real. |
+| Outlook | Adaptador existente y transporte GET acotado a carpeta, histórico paginado recuperable y delta separados. Sin autorización OAuth ni mensajes reales procesados. Gmail no forma parte de la activación v1. |
 | Acceso privado y PWA | Supabase Auth, aislamiento por propietario y HTTPS en Amplify; instalable en dispositivos Apple. No ofrece datos financieros sin conexión. |
 | Respaldos | Formato cifrado AES-256-GCM independiente del proveedor y restauración ensayada en PostgreSQL separado. La operación diaria externa se valida en la quinta ola. |
-| Preparación personal | Onboarding vacío, MFA, exportación y operación en desarrollo y validación. El preview sigue siendo exclusivamente sintético. |
+| Preparación personal | Onboarding vacío, MFA, exportación, invitación/confirmación/recuperación y candidato de producción aislado. Registro público implementado y cerrado por defecto; operación en validación. |
 
 No están habilitados el uso con información personal, las fuentes reales ni la producción. Presupuestos y simulaciones avanzadas, OCR y otros canales siguen fuera del corte implementado. Los límites contables y de tarjetas están en la especificación.
 
@@ -63,3 +63,10 @@ El objetivo es US$0 dentro de las cuotas gratuitas verificadas; no es una garant
 ## Licencia
 
 [MIT](LICENSE)
+
+
+## Acceso y seguridad de v1
+
+[SECURITY.md](SECURITY.md) fija los requisitos públicos y [docs/public-registration.md](docs/public-registration.md) documenta el registro cerrado y su apertura futura autorizada. Crear o invitar usuarios manualmente desde Supabase Auth no requiere abrir el registro público. Cambiar credenciales exige MFA y una sesión reciente; recuperar correo no retira el segundo factor.
+
+El perfil de despliegue distingue pruebas, candidato y producción autorizada. El candidato usa backend/origen separados y bloquea operaciones financieras. Las advertencias sintéticas solo se retiran en producción autorizada. El runner de copias y su plantilla están en [ops/backup](ops/backup/README.md): cifrado con pública, credencial limitada, autorización en Vault, snapshot y carpeta por propietario y monitor externo. La plantilla no equivale a una programación activa ni acredita RPO/RTO.
