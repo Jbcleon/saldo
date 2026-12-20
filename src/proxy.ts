@@ -15,6 +15,12 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith('/_next/static/') || request.nextUrl.pathname === '/_next/image')
     return NextResponse.next()
   const deployment = deploymentOf(process.env)
+  // El artefacto de entrega solo contiene el SHA público de main.
+  if (request.nextUrl.pathname === '/deployment.json' && ['GET', 'HEAD'].includes(request.method)) {
+    const version = NextResponse.next()
+    version.headers.set('Cache-Control', PRIVATE_CACHE_CONTROL)
+    return version
+  }
   if (deployment.kind !== 'synthetic' && request.nextUrl.pathname.startsWith('/muestras/'))
     return new NextResponse(null, { status: 404, headers: { 'Cache-Control': PRIVATE_CACHE_CONTROL } })
   if (request.method === 'POST' && (OPERATIONAL_ROUTES as readonly string[]).includes(request.nextUrl.pathname)) {
