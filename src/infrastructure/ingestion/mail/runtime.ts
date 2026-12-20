@@ -2,6 +2,7 @@ import { Client } from 'pg'
 import { requireFinancialDeployment } from '@/infrastructure/deployment'
 import { runtimeOf } from '@/infrastructure/runtime'
 import { OutlookAuthorizationError, type OutlookConfiguration } from './authorization'
+import type { MailSqlClient } from './jobs'
 import type { VerifiedMailSession } from './session'
 import { PostgresOutlookStore } from './store'
 
@@ -52,7 +53,7 @@ export function outlookRuntime(env: Environment) {
 export async function withOutlookStore<T>(
   env: Environment,
   session: VerifiedMailSession,
-  run: (store: PostgresOutlookStore, config: OutlookConfiguration) => Promise<T>,
+  run: (store: PostgresOutlookStore, config: OutlookConfiguration, db: MailSqlClient) => Promise<T>,
 ): Promise<T> {
   const config = outlookRuntime(env)
   const db = new Client({
@@ -65,7 +66,7 @@ export async function withOutlookStore<T>(
   })
   try {
     await db.connect()
-    return await run(new PostgresOutlookStore(db, session), config.authorization)
+    return await run(new PostgresOutlookStore(db, session), config.authorization, db)
   } catch (error) {
     if (error instanceof OutlookAuthorizationError) throw error
     throw new OutlookAuthorizationError('unavailable')

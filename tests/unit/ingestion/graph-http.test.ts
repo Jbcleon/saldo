@@ -66,3 +66,20 @@ describe('Graph de solo lectura y carpeta delimitada', () => {
     expect(bankMailCandidate(`${PUBLIC_BANK_NOTIFICATION_SENDERS[0]}.attacker.test`, 'Cargo en Cuenta.')).toBeNull()
   })
 })
+
+it('conserva tombstones mínimos de delta sin inventar fechas ni volver a descargar el mensaje', async () => {
+  const send = vi.fn<typeof fetch>().mockResolvedValue(
+    Response.json({
+      value: [{ id: 'removed-id', '@removed': { reason: 'deleted' } }, item],
+      '@odata.deltaLink': 'https://graph.microsoft.com/v1.0/me/mailFolders/bank-folder/messages/delta?$deltatoken=next',
+    }),
+  )
+  const page = await new GraphMailboxClient('bank-folder', async () => 'synthetic-token', send).changes()
+  expect(page.items[0]).toEqual({ id: 'removed-id', '@removed': { reason: 'deleted' } })
+  expect(page.items).toHaveLength(2)
+  expect(send).toHaveBeenCalledOnce()
+})
+
+it('rechaza segmentos de ruta en lugar de IDs antes de pedir autorización', () => {
+  expect(() => new GraphMailboxClient('..', async () => 'synthetic')).toThrow()
+})

@@ -2,11 +2,17 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
+import { receiveDetections } from '@/application/ingestion/detections'
+import { mailHistoryPeriod } from '@/application/ingestion/history-period'
 import type { FormState } from '@/components/forms/state'
+import { createDetectionStore } from '@/infrastructure/db/detections'
 import { beginOutlookAuthorization } from '@/infrastructure/ingestion/mail/authorization'
+import { type GraphFolder, GraphMailboxClient } from '@/infrastructure/ingestion/mail/graph-http'
+import { PostgresMailSources } from '@/infrastructure/ingestion/mail/jobs'
 import { withOutlookStore } from '@/infrastructure/ingestion/mail/runtime'
 import { verifiedMailSession } from '@/infrastructure/ingestion/mail/session'
 import { signedActionClient } from '../../_auth/action-client'
+import { getSession } from '../../_data/reader'
 
 export async function connectOutlook(_previous: FormState): Promise<FormState> {
   const client = await signedActionClient()
@@ -36,4 +42,94 @@ export async function disconnectOutlook(_previous: FormState): Promise<FormState
   }
   revalidatePath('/automatizacion')
   return { status: 'done', message: 'Outlook desconectado. Saldo eliminó su autorización guardada.' }
+}
+
+/** La configuración y las lecturas del buzón comparten el gate persistente y la sesión MFA real. */
+async function withSource<T>(
+  run: (sources: PostgresMailSources, mailbox: (folder: string) => GraphMailboxClient) => Promise<T>,
+): Promise<T> {
+  if (process.env.SALDO_MAIL_JOBS_ENABLED !== 'approved') throw new Error('Fuente no habilitada')
+  const client = await signedActionClient(),
+    proof = await verifiedMailSession(client)
+  return withOutlookStore(process.env, proof, async (store, config, db) => {
+    const sources = new PostgresMailSources(db, proof)
+    if (!(await sources.status()).enabled || !(await store.status()).connected) throw new Error('Fuente no habilitada')
+    const abort = AbortSignal.timeout(25000)
+    const send: typeof fetch = (input, init) =>
+      fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([abort, init.signal]) : abort })
+    let token: string | null = null
+    const access = async () => {
+      token ??= await store.accessToken(config, send)
+      return token
+    }
+    return run(sources, (folder) => new GraphMailboxClient(folder, access, send))
+  })
+}
+
+export async function listOutlookFolders(parent: string | null): Promise<{ folders: GraphFolder[]; error: boolean }> {
+  try {
+    return await withSource(async (_sources, mailbox) => {
+      const folders: GraphFolder[] = [],
+        graph = mailbox('inbox')
+      let page: string | null = null
+      for (let i = 0; i < 3; i++) {
+        const result = await graph.folders(parent, page)
+        folders.push(...result.folders)
+        if (!result.next) return { folders, error: false }
+        page = result.next
+      }
+      throw new Error('Demasiadas carpetas en este nivel')
+    })
+  } catch {
+    return { folders: [], error: true }
+  }
+}
+
+export async function configureOutlookHistory(_previous: FormState, form: FormData): Promise<FormState> {
+  try {
+    const folder = form.get('folder'),
+      from = form.get('from'),
+      through = form.get('through')
+    if (typeof folder !== 'string' || typeof from !== 'string' || typeof through !== 'string') throw new Error()
+    const period = mailHistoryPeriod(from, through)
+    await withSource(async (sources, mailbox) => {
+      await mailbox(folder).folderInfo()
+      await sources.configure({ folder, ...period })
+    })
+  } catch {
+    return { status: 'error', message: 'No se guardó el histórico. Revisa la carpeta, las fechas y tu conexión.' }
+  }
+  revalidatePath('/automatizacion')
+  return { status: 'done', message: 'Histórico programado. Los movimientos detectados requerirán revisión.' }
+}
+
+export async function syncOutlookNow(_previous: FormState): Promise<FormState> {
+  try {
+    await withSource(async (sources) => {
+      await sources.sync()
+    })
+  } catch {
+    return { status: 'error', message: 'No se pudo programar la revisión. Comprueba tu conexión con Outlook.' }
+  }
+  revalidatePath('/automatizacion')
+  return { status: 'done', message: 'Revisión solicitada. Continuará en la nube sin mantener esta página abierta.' }
+}
+
+export async function reviewOutlookDetections(_previous: FormState): Promise<FormState> {
+  try {
+    if (process.env.SALDO_MAIL_JOBS_ENABLED !== 'approved') throw new Error()
+    const client = await signedActionClient()
+    await verifiedMailSession(client)
+    const session = getSession()
+    if (!session) throw new Error()
+    const result = await receiveDetections(createDetectionStore(client), session.imports)
+    if (!result.ok) throw new Error()
+    revalidatePath('/automatizacion')
+    return {
+      status: 'done',
+      message: `${result.value.received} movimientos preparados para revisar; ${result.value.known} ya recibidos. No se confirmaron asientos.`,
+    }
+  } catch {
+    return { status: 'error', message: 'No se pudieron preparar las detecciones. Lo ya recibido se conserva.' }
+  }
 }

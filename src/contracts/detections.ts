@@ -4,9 +4,8 @@ import { SLUG } from './institutions'
 import { InstantSchema, LabelSchema } from './primitives'
 
 export const DETECTION_KINDS = ['ready', 'unrecognized', 'untrusted', 'document'] as const
-export const DetectedImportSchema = z
+export const DetectedImportContentSchema = z
   .strictObject({
-    id: z.uuid(),
     provider: z.string().max(40).regex(SLUG),
     sourceKey: z.string().regex(/^[a-f0-9]{64}$/),
     reference: z.string().min(1).max(1024),
@@ -16,6 +15,7 @@ export const DetectedImportSchema = z
     request: ReceiveImportRequestSchema.nullable(),
   })
   .refine((row) => (row.kind === 'ready') === (row.request !== null))
+export const DetectedImportSchema = DetectedImportContentSchema.safeExtend({ id: z.uuid() })
 export type DetectedImport = z.infer<typeof DetectedImportSchema>
 export const DetectionQuerySchema = z.strictObject({ after: z.uuid().nullable(), kind: z.enum(['all', 'ready']) })
 export type DetectionQuery = z.infer<typeof DetectionQuerySchema>

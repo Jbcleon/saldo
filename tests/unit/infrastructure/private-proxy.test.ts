@@ -139,3 +139,24 @@ describe('retorno OAuth por POST', () => {
     expect(response.headers.get('location')).toBe('https://saldo.example.test/verificar')
   })
 })
+
+describe('rutas operacionales con credencial propia', () => {
+  it.each(['/api/operations/backup', '/api/operations/mail-sync'])(
+    'solo pasa POST exacto %s al handler sin fingir sesión',
+    async (path) => {
+      const result = await proxy(new NextRequest(`https://saldo.example.test${path}`, { method: 'POST' }))
+      expect(result.status).toBe(200)
+      expect(result.headers.get('cache-control')).toBe(PRIVATE_CACHE_CONTROL)
+      expect(auth.getUser).not.toHaveBeenCalled()
+      expect(auth.clients).toHaveLength(0)
+    },
+  )
+  it.each([
+    ['GET', '/api/operations/backup'],
+    ['PATCH', '/api/operations/mail-sync'],
+    ['POST', '/api/operations/backup/otro'],
+    ['POST', '/api/operations'],
+  ])('no abre %s %s', async (method, path) => {
+    expect((await proxy(new NextRequest(`https://saldo.example.test${path}`, { method }))).status).toBe(303)
+  })
+})

@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server'
-import { ACCESS_ROUTES, PUBLIC_ACCESS_ROUTES } from '@/contracts/access-routes'
+import { ACCESS_ROUTES, OPERATIONAL_ROUTES, PUBLIC_ACCESS_ROUTES } from '@/contracts/access-routes'
 import { deploymentOf } from '@/infrastructure/deployment'
 import { OUTLOOK_RETURN } from '@/infrastructure/ingestion/mail/form-post'
 import { runtimeOf } from '@/infrastructure/runtime'
@@ -17,6 +17,11 @@ export async function proxy(request: NextRequest) {
   const deployment = deploymentOf(process.env)
   if (deployment.kind !== 'synthetic' && request.nextUrl.pathname.startsWith('/muestras/'))
     return new NextResponse(null, { status: 404, headers: { 'Cache-Control': PRIVATE_CACHE_CONTROL } })
+  if (request.method === 'POST' && (OPERATIONAL_ROUTES as readonly string[]).includes(request.nextUrl.pathname)) {
+    const operational = NextResponse.next()
+    operational.headers.set('Cache-Control', PRIVATE_CACHE_CONTROL)
+    return operational
+  }
   const response = NextResponse.next()
   const client = createPrivateClient(runtime, {
     getAll: () => request.cookies.getAll(),

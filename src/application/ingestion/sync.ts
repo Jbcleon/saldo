@@ -1,20 +1,8 @@
-import {
-  type CalendarDate,
-  CursorSchema,
-  fail,
-  type Instant,
-  ok,
-  type ParsedSource,
-  ReceiveImportRequestSchema,
-  type Result,
-  type SyncGap,
-} from '@/contracts'
-import { toRecords } from '@/domain/ingestion/records'
-import { toLabel } from '@/domain/ingestion/text'
+import { type CalendarDate, CursorSchema, fail, type Instant, ok, type Result, type SyncGap } from '@/contracts'
 import { type Clock, civilDate } from '../dates'
 import type { ImportStore } from '../ports'
 import type { FeedItem, FeedPage, IncrementalFeed, Institution, SourceAdapter } from './adapters'
-import { readWith } from './registry'
+import { prepareFeedItem } from './prepare'
 
 /** Cuánto se relee si el proveedor ya no conserva el punto de avance, o la primera vez. */
 const WINDOW_DAYS = 30
@@ -133,26 +121,10 @@ async function receiveItem<T>(
   adaptersOf: (institution: Institution) => readonly SourceAdapter<T>[],
   { imports, institutions }: { imports: Pick<ImportStore, 'receive'>; institutions: readonly Institution[] },
 ): Promise<Result<typeof NOTHING>> {
-  const reading = readWith(value, institutions, adaptersOf, null)
-  // Un mensaje que no se entiende no detiene a los demás, y tampoco se pierde en silencio: se cuenta.
-  if (!reading.ok) return ok(reading.error.detail === undefined ? { ...NOTHING, ignored: 1 } : UNREADABLE)
-  const { institution, adapter, parsed } = reading.value
-  const sections = parsed.sections.map((section: ParsedSource['sections'][number]) => ({ section, accountId: null }))
-  const request = ReceiveImportRequestSchema.safeParse({
-    connection,
-    institutionId: institution.id,
-    sourceId: adapter.profile.id,
-    adapterVersion: adapter.version,
-    document: {
-      key,
-      name: toLabel(name) || adapter.profile.label,
-      issuedOn: parsed.issuedOn ?? day(receivedAt),
-    },
-    sections: toRecords(sections, key),
-    notices: parsed.notices,
-  })
-  if (!request.success) return ok(UNREADABLE)
-  const received = await imports.receive(request.data)
+  const request = prepareFeedItem({ key, name, receivedAt, value }, connection, institutions, adaptersOf)
+  // Un mensaje que no se entiende se cuenta y no detiene a los demás.
+  if (!request.ok) return ok(request.error.detail === undefined ? { ...NOTHING, ignored: 1 } : UNREADABLE)
+  const received = await imports.receive(request.value)
   if (!received.ok) return received
   const { outcome, added, known } = received.value
   return ok(outcome === 'replayed' ? { ...NOTHING, known: added + known } : { ...NOTHING, added, known })

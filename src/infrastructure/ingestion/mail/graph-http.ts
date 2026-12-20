@@ -9,6 +9,7 @@ const Id = z
   .min(1)
   .max(1024)
   .regex(/^[A-Za-z0-9_+=/.-]+$/)
+  .refine((value) => value !== '.' && value !== '..')
 const Address = z.object({ emailAddress: z.object({ address: z.string().max(254).nullish() }).nullish() }).nullish()
 const Metadata = z.object({
   id: Id,
@@ -26,8 +27,11 @@ const Message = Metadata.extend({
     .max(100)
     .nullish(),
 })
+const Removed = z.object({ id: Id, '@removed': z.object({ reason: z.string().max(100).optional() }) })
+const Change = z.union([Removed, Metadata])
+export type GraphMailChange = z.infer<typeof Change>
 const Page = z.object({
-  value: z.array(Metadata).max(100),
+  value: z.array(Change).max(100),
   '@odata.nextLink': z.string().max(16000).optional(),
   '@odata.deltaLink': z.string().max(16000).optional(),
 })
@@ -40,6 +44,12 @@ const Attachment = z.object({
   '@odata.type': z.string().max(128),
 })
 export type GraphAttachment = z.infer<typeof Attachment>
+const Folder = z.object({
+  id: Id,
+  displayName: z.string().min(1).max(255),
+  childFolderCount: z.number().int().nonnegative(),
+})
+export type GraphFolder = z.infer<typeof Folder>
 
 export class GraphReadError extends Error {
   constructor(
@@ -141,6 +151,47 @@ export class GraphMailboxClient {
   private async json(url: URL | string): Promise<unknown> {
     return JSON.parse(new TextDecoder().decode(await bounded(await this.get(url), MAX_JSON)))
   }
+  /** Solo una rama elegida por la persona; no recorre el buzón ni incluye carpetas ocultas. */
+  async folders(
+    parent: string | null = null,
+    page: string | null = null,
+  ): Promise<{ folders: GraphFolder[]; next: string | null }> {
+    const path =
+      parent === null
+        ? '/v1.0/me/mailFolders'
+        : `/v1.0/me/mailFolders/${encodeURIComponent(Id.parse(parent))}/childFolders`
+    const check = (raw: string) => {
+      const url = new URL(raw)
+      if (
+        url.origin !== 'https://graph.microsoft.com' ||
+        url.pathname !== path ||
+        url.username ||
+        url.password ||
+        url.hash ||
+        [...url.searchParams.keys()].some((k) => !['$select', '$top', '$skiptoken', '$skip'].includes(k))
+      )
+        throw new GraphReadError(400)
+      return url
+    }
+    const url = page ? check(page) : new URL(path, 'https://graph.microsoft.com')
+    if (!page) {
+      url.searchParams.set('$select', 'id,displayName,childFolderCount')
+      url.searchParams.set('$top', '100')
+    }
+    const result = z
+      .object({ value: z.array(Folder).max(100), '@odata.nextLink': z.string().max(16000).optional() })
+      .parse(await this.json(url))
+    const next = result['@odata.nextLink'] ?? null
+    if (next) check(next)
+    return { folders: result.value, next }
+  }
+  async folderInfo(): Promise<GraphFolder> {
+    const url = new URL(`https://graph.microsoft.com/v1.0/me/mailFolders/${encodeURIComponent(this.folder)}`)
+    url.searchParams.set('$select', 'id,displayName,childFolderCount')
+    const result = Folder.parse(await this.json(url))
+    if (result.id !== this.folder) throw new GraphReadError(502)
+    return result
+  }
   async history(period: { from: Instant; to: Instant }, page: string | null = null) {
     const from = InstantSchema.parse(period.from),
       to = InstantSchema.parse(period.to)
@@ -158,7 +209,11 @@ export class GraphMailboxClient {
     if (next) this.link(next, false)
     return {
       items: data.value.filter(
-        (message) => !message['@removed'] && message.receivedDateTime >= from && message.receivedDateTime < to,
+        (message): message is GraphMailMetadata =>
+          !message['@removed'] &&
+          'receivedDateTime' in message &&
+          message.receivedDateTime >= from &&
+          message.receivedDateTime < to,
       ),
       next,
     }

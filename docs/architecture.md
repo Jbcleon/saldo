@@ -79,9 +79,9 @@ flowchart LR
   end
   subgraph Personal["Entorno personal separado"]
     Production["Hosting personal · solo main aprobado"] --> PersonalDB["Supabase personal · Auth y datos propios"]
-    Cron["Supabase Cron · gate cerrado"] --> Edge["Edge · disparador mínimo y guardia atómica"]
-    Edge --> Dispatch["GitHub App · workflow_dispatch main"]
-    Dispatch --> Jobs["Runner en nube · credenciales mínimas"]
+    Cron["Supabase Cron · despacha solo trabajos vencidos"] --> Edge["Edge · relay con credencial dedicada"]
+    Edge --> Jobs["Endpoints Node del hosting personal · concesión de ejecución"]
+    Jobs --> Graph["Microsoft Graph · carpeta de correo seleccionada"]
     Jobs --> PersonalDB
     Jobs --> Drive["OneDrive · copias cifradas por propietario"]
     Jobs --> Monitor["Healthchecks · señales sin datos financieros"]
