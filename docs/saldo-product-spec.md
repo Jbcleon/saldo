@@ -1,7 +1,7 @@
 # Saldo — Especificación de producto e implementación
 
-**Versión:** 1.7 · 17 de diciembre de 2026
-**Estado:** primeras cuatro olas completadas e integradas con datos sintéticos. Preview privado operativo: Supabase Free (PostgreSQL y Auth), Amplify Gen 3 Basic (solo hosting), PWA y restauración cifrada ensayada. Refinamiento de interfaz integrado. Quinta ola autorizada para preparar una versión candidata de uso personal: seguridad operacional, onboarding vacío, respaldos diarios independientes y preparación de integraciones. Producción, datos financieros reales y conexión de fuentes personales continúan sin autorización.
+**Versión:** 1.8 · 20 de diciembre de 2026
+**Estado:** primeras cuatro olas completadas e integradas con datos sintéticos. Preview privado operativo: Supabase Free (PostgreSQL y Auth), Amplify Gen 3 Basic (solo hosting), PWA y restauración cifrada ensayada. Refinamiento de interfaz integrado. Quinta ola autorizada para preparar una versión candidata de uso personal: seguridad operacional, onboarding vacío, respaldos diarios independientes y preparación de integraciones. El Product Owner autorizó preparar Saldo v1 personal, un entorno independiente, acceso por invitación e integración Outlook de lectura. La ingesta de datos financieros reales requiere cerrar los controles críticos y una autorización final explícita; el registro público permanece deshabilitado.
 **Propósito:** fuente de verdad para el coordinador de Claude Code, los agentes de implementación y Codex. El resumen público de la Fase 0 está en `docs/phase-0-summary.md`.
 
 ## 1. Visión y alcance
@@ -172,6 +172,12 @@ Cómo se aplican:
 - Si un pago de la tarjeta se contabilizó el mismo día del cierre, la fecha no dice si el estado de cuenta ya lo descontaba. Se le pregunta a la persona. Mientras no responda, se supone que sí, que es la deuda mayor, y lo facturado queda estimado. La respuesta no cambia el asiento ni la deuda. Si después se corrige el total de ese estado de cuenta, se pregunta de nuevo; corregir solo el vencimiento o el mínimo conserva la respuesta.
 - Una meta se puede modificar, completar, cancelar y reactivar, siempre por decisión de la persona. Completarla o cancelarla libera sus reservas: el dinero sigue en sus cuentas y no se registra un gasto.
 - Cada cifra se explica con las cuentas, reservas, ingresos y pagos que la componen. Lo que no se puede ubicar en una fecha se nombra aparte.
+
+#### Preparación de acceso personal
+
+La preparación candidata puede habilitar explícitamente `SALDO_PERSONAL_SETUP=approved` junto con el plan administrativo `CANDIDATE_SETUP_ACCESS`, aplicado únicamente a un destino vacío y previamente cerrado. Permite verificar MFA y crear el espacio vacío con el flujo existente; no habilita cuentas financieras, movimientos, exportación ni fuentes. El segundo factor se exige en servidor y PostgreSQL antes de completar el alta. El registro público continúa cerrado en frontend y Supabase Auth. La activación financiera sigue siendo un gate distinto y no se deriva de haber completado el acceso.
+
+Las sincronizaciones pueden conservar detecciones mínimas aisladas por RLS, con checkpoints y recepción idempotente. Recibir una detección utiliza el importador existente con la sesión de quien revisa; nunca confirma asientos ni añade otra lógica contable. Las muestras sintéticas no acreditan compatibilidad con un formato bancario real.
 
 Respaldos: frecuencia diaria, cifrado, retención configurable y restauración verificable. Objetivos: RPO de 24 horas y RTO de 4 horas. **No alcanzados** hasta ensayarlos.
 

@@ -38,7 +38,7 @@ flowchart TB
 
 El histórico paginado y el cursor incremental son independientes. Una página se conserva antes de avanzar el checkpoint; una interrupción permite reintentar. Los mensajes no reconocidos no producen movimientos inventados. Los correos y adjuntos son datos no confiables: no se siguen enlaces ni se ejecutan HTML, macros o instrucciones. Una contraseña de PDF permanece en memoria durante la lectura y no se incorpora a las evidencias.
 
-La infraestructura Graph y sus adaptadores se prueban con respuestas sintéticas. La compatibilidad de una variante bancaria real requiere examinar una muestra consentida y minimizada; remitente y asunto por sí solos no la demuestran. La composición operacional del histórico y la sincronización programada debe validarse antes de habilitar ingesta real.
+La infraestructura Graph y sus adaptadores se prueban con respuestas sintéticas. La compatibilidad de una variante bancaria real requiere examinar una muestra consentida y minimizada; remitente y asunto por sí solos no la demuestran. Las detecciones mínimas tienen una cola aislada por RLS, paginada y exportable. Recibir una detección usa el importador existente con la sesión de la persona; un reintento conserva su identidad y ninguna detección confirma asientos. La composición operacional del histórico y la sincronización programada debe validarse antes de habilitar ingesta real.
 
 ## Acceso y autorizaciones independientes
 
@@ -55,7 +55,10 @@ sequenceDiagram
   Web->>Store: Guardar state y PKCE vinculados a la sesión
   Web-->>Person: Redirigir a consentimiento
   Person->>Microsoft: Consentir Mail.Read y offline_access
-  Microsoft-->>Web: Retorno HTTPS con código y state
+  Microsoft-->>Web: POST HTTPS con código y state fuera de la URL
+  Web-->>Person: Relevo sin caché al POST del mismo origen
+  Person->>Web: Completar con cookie de sesión SameSite Lax
+  Web->>Auth: Verificar de nuevo sesión y AAL2
   Web->>Store: Consumir state una sola vez para esa sesión
   Web->>Microsoft: Canjear código con PKCE y credencial del servidor
   Microsoft-->>Web: Autorización de lectura

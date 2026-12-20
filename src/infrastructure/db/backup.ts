@@ -47,6 +47,8 @@ export const BACKUP_TABLES = [
   'public.category_rules',
   'public.sync_runs',
   'public.sync_results',
+  'public.detected_imports',
+  'public.detection_receipts',
 ] as const
 const TABLES = BACKUP_TABLES
 const REFERENCE_TABLES = ['public.units']

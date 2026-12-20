@@ -52,6 +52,7 @@ describe('OAuth de Outlook separado de respaldos', () => {
         .digest('base64url'),
     )
     expect(url.searchParams.get('code_challenge_method')).toBe('S256')
+    expect(url.searchParams.get('response_mode')).toBe('form_post')
     expect(url.href).not.toContain(configuration.clientSecret)
     expect(url.href).not.toContain(saved?.verifier)
   })

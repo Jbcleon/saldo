@@ -28,6 +28,8 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
     'public.classifications': 'SELECT',
     'public.closing_payment_answers': 'SELECT',
     'public.connections': 'SELECT',
+    'public.detected_imports': 'SELECT',
+    'public.detection_receipts': 'SELECT',
     'public.goal_reserves': 'SELECT',
     'public.goal_statuses': 'SELECT',
     'public.goal_versions': 'SELECT',
@@ -72,6 +74,8 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
     'public.classifications': 'SELECT, INSERT',
     'public.closing_payment_answers': 'SELECT, INSERT',
     'public.connections': 'SELECT, INSERT (label, owner_id, provider, source)',
+    'public.detected_imports': 'SELECT',
+    'public.detection_receipts': 'SELECT, INSERT',
     'public.goal_reserves': 'SELECT, INSERT',
     'public.goal_statuses': 'SELECT, INSERT',
     'public.goal_versions': 'SELECT, INSERT',
@@ -105,6 +109,8 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
 }
 
 const COMMANDS = [
+  'read_detections',
+  'acknowledge_detection',
   'initialize_space',
   'require_space_mfa',
   'read_space',

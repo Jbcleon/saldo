@@ -6,7 +6,7 @@ import { Select } from '@/components/forms/fields'
 import { buttonStyles } from '@/components/ui/button'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { SpaceSchema, UNIT_CODES, UNITS } from '@/contracts'
-import { deploymentOf } from '@/infrastructure/deployment'
+import { deploymentOf, personalSetupAllowed } from '@/infrastructure/deployment'
 import { runtimeOf } from '@/infrastructure/runtime'
 import { authOnlyClient } from '../_auth/server'
 import { initializeSpace } from './actions'
@@ -14,7 +14,8 @@ import { initializeSpace } from './actions'
 export const metadata: Metadata = { title: 'Comenzar' }
 export default async function StartPage() {
   if (runtimeOf(process.env).mode !== 'private') notFound()
-  if (deploymentOf(process.env).kind === 'candidate')
+  const candidate = deploymentOf(process.env).kind === 'candidate'
+  if (candidate && !personalSetupAllowed(process.env))
     return (
       <PageHeader
         title="Preparando tu espacio"
@@ -28,6 +29,18 @@ export default async function StartPage() {
   const { data, error } = await client.rpc('read_space', { request: {} })
   if (error) throw new Error('No fue posible consultar el espacio')
   const space = SpaceSchema.parse(data)
+  if (space.state === 'ready' && candidate)
+    return (
+      <>
+        <PageHeader title="Tu acceso está preparado" lead="El espacio está vacío y protegido con MFA." />
+        <p className="mb-6 max-w-xl text-ink-soft">
+          La importación y las operaciones financieras siguen cerradas hasta completar la activación.
+        </p>
+        <Link href="/seguridad" className={buttonStyles({ variant: 'secondary' })}>
+          Administrar mi acceso
+        </Link>
+      </>
+    )
   if (space.state === 'ready')
     return (
       <>

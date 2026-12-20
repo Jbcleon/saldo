@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { ACCESS_ROUTES, PUBLIC_ACCESS_ROUTES } from '@/contracts/access-routes'
 import { deploymentOf } from '@/infrastructure/deployment'
+import { OUTLOOK_RETURN } from '@/infrastructure/ingestion/mail/form-post'
 import { runtimeOf } from '@/infrastructure/runtime'
 import { needsSecondFactor } from '@/infrastructure/supabase/access'
 import { createPrivateClient, PRIVATE_CACHE_CONTROL } from '@/infrastructure/supabase/client'
@@ -28,6 +29,7 @@ export async function proxy(request: NextRequest) {
     },
   })
   const publicRoute =
+    (request.method === 'POST' && request.nextUrl.pathname === OUTLOOK_RETURN) ||
     (PUBLIC_ACCESS_ROUTES as readonly string[]).includes(request.nextUrl.pathname) ||
     PUBLIC_ASSETS.has(request.nextUrl.pathname)
   if (!publicRoute) {

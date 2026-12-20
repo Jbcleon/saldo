@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { deploymentOf } from '@/infrastructure/deployment'
+import {
+  deploymentOf,
+  personalSetupAllowed,
+  requireFinancialDeployment,
+  requireSpaceDeployment,
+} from '@/infrastructure/deployment'
 
 const config = {
   SALDO_DATA_MODE: 'private',
@@ -57,4 +62,16 @@ it('abrir el registro requiere aprobación y captcha aunque la interfaz esté pr
       SALDO_AUTH_CAPTCHA_SITE_KEY: 'synthetic-site-key',
     }).publicRegistration,
   ).toBe(true)
+})
+
+it('permite preparar solo el espacio vacío del candidato, sin activar las finanzas', () => {
+  const candidate = { ...config, SALDO_DEPLOYMENT_KIND: 'candidate' }
+  expect(personalSetupAllowed(candidate)).toBe(false)
+  expect(() => requireSpaceDeployment(candidate)).toThrow('preparación')
+  const setup = { ...candidate, SALDO_PERSONAL_SETUP: 'approved' }
+  expect(personalSetupAllowed(setup)).toBe(true)
+  expect(() => requireSpaceDeployment(setup)).not.toThrow()
+  expect(() => requireFinancialDeployment(setup)).toThrow('preparación')
+  expect(() => personalSetupAllowed({ ...setup, SALDO_PERSONAL_SETUP: 'true' })).toThrow('inválida')
+  expect(() => personalSetupAllowed({ ...setup, SALDO_DEPLOYMENT_KIND: 'synthetic' })).toThrow('candidato')
 })

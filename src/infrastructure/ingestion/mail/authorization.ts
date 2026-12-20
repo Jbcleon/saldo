@@ -72,7 +72,7 @@ export async function beginOutlookAuthorization(
     client_id: config.clientId,
     response_type: 'code',
     redirect_uri: config.callback,
-    response_mode: 'query',
+    response_mode: 'form_post',
     scope: SCOPE,
     state: pending.state,
     code_challenge: createHash('sha256').update(pending.verifier).digest('base64url'),

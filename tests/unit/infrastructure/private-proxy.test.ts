@@ -110,3 +110,32 @@ describe('segundo factor en el proxy', () => {
     },
   )
 })
+
+describe('retorno OAuth por POST', () => {
+  it('admite solo el primer relevo sin cookies y conserva el no-store', async () => {
+    const response = await proxy(
+      new NextRequest('https://saldo.example.test/fuentes/outlook/retorno', { method: 'POST' }),
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe(PRIVATE_CACHE_CONTROL)
+    expect(auth.getUser).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['GET', '/fuentes/outlook/retorno'],
+    ['POST', '/fuentes/outlook/completar'],
+    ['POST', '/fuentes/outlook/retorno/otra'],
+    ['POST', '/fuentes/outlook'],
+  ])('no abre %s %s sin sesión', async (method, path) => {
+    const response = await proxy(new NextRequest(`https://saldo.example.test${path}`, { method }))
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toBe('https://saldo.example.test/entrar')
+  })
+  it('completar el canje sigue exigiendo el segundo factor', async () => {
+    auth.getUser.mockResolvedValue({ data: { user: { id: 'synthetic' } }, error: null })
+    auth.assurance.mockResolvedValue({ data: { currentLevel: 'aal1', nextLevel: 'aal2' }, error: null })
+    const response = await proxy(
+      new NextRequest('https://saldo.example.test/fuentes/outlook/completar', { method: 'POST' }),
+    )
+    expect(response.headers.get('location')).toBe('https://saldo.example.test/verificar')
+  })
+})

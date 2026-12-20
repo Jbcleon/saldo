@@ -49,3 +49,17 @@ export function deploymentOf(env: Readonly<Record<string, string | undefined>>):
 export function requireFinancialDeployment(env: Readonly<Record<string, string | undefined>>) {
   if (deploymentOf(env).kind === 'candidate') throw new Error('El entorno personal todavía está en preparación')
 }
+
+/** Preparación del acceso y espacio vacío; no abre comandos financieros ni fuentes personales. */
+export function personalSetupAllowed(env: Readonly<Record<string, string | undefined>>): boolean {
+  const flag = env.SALDO_PERSONAL_SETUP
+  if (flag !== undefined && flag !== 'approved') throw new Error('Configuración de preparación personal inválida')
+  const deployment = deploymentOf(env)
+  if (flag !== undefined && deployment.kind !== 'candidate')
+    throw new Error('La preparación personal solo corresponde al candidato')
+  return deployment.kind === 'candidate' && flag === 'approved'
+}
+export function requireSpaceDeployment(env: Readonly<Record<string, string | undefined>>) {
+  if (personalSetupAllowed(env)) return
+  requireFinancialDeployment(env)
+}

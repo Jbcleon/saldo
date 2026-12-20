@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { CANDIDATE_ACCESS } from '@/infrastructure/db/candidate-access'
+import { CANDIDATE_ACCESS, CANDIDATE_SETUP_ACCESS } from '@/infrastructure/db/candidate-access'
 import { createDatabase, type TestDatabase } from './harness'
 
 let db: TestDatabase
@@ -33,5 +33,28 @@ it('no aplica el cierre candidato sobre un espacio que ya tiene datos', async ()
     await expect(occupied.admin.query(CANDIDATE_ACCESS)).rejects.toThrow('destino candidato debe estar vacío')
   } finally {
     await occupied.drop()
+  }
+})
+
+it('la preparación opcional habilita solo alta vacía y lectura de estado, sin registro público ni comandos financieros', async () => {
+  const target = await createDatabase()
+  try {
+    await expect(target.admin.query(CANDIDATE_SETUP_ACCESS)).rejects.toThrow('cierre candidato')
+    await target.admin.query(CANDIDATE_ACCESS)
+    await target.admin.query(CANDIDATE_SETUP_ACCESS)
+    const { rows } = await target.admin.query(
+      `select proname from pg_proc where pronamespace='public'::regnamespace and has_function_privilege('authenticated',oid,'EXECUTE') order by proname`,
+    )
+    expect(rows.map((r) => r.proname)).toEqual(['initialize_space', 'read_space', 'require_space_mfa'])
+    for (const role of ['anon', 'service_role']) {
+      const { rows } = await target.admin.query(
+        `select count(*)::int n from pg_proc where pronamespace in ('public'::regnamespace,'private'::regnamespace) and has_function_privilege($1,oid,'EXECUTE')`,
+        [role],
+      )
+      expect(rows[0].n).toBe(0)
+    }
+    expect((await target.admin.query('select count(*)::int n from public.owners')).rows[0].n).toBe(0)
+  } finally {
+    await target.drop()
   }
 })
