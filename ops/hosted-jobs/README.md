@@ -1,8 +1,8 @@
-# Trabajos operacionales en hosting propio — preparado, apagado
+# Sincronización y respaldos en el hosting personal
 
-Propuesta sustituta del runtime en GitHub Actions. Actions conserva exclusivamente CI/CD del software. No registrar GitHub App ni otorgar Actions write para sincronización financiera o copias. No se ha desplegado ninguna ruta, secreto o job con este paquete.
+GitHub Actions ejecuta CI y la entrega del software. El hosting personal ejecuta los trabajos a través de Supabase Cron y Edge. Los endpoints requieren configuración explícita para aceptar trabajos.
 
-## Flujo propuesto
+## Flujo de ejecución
 
 Supabase Cron→pg_net→Edge relay→POST vacío a la ruta Node fija de la propia aplicación. Dos entrypoints Edge separados compilan `backup` o `mail`; el caller no elige tarea, URL, propietario, rama, periodo ni workflow. Los destinos están definidos por rutas constantes y el origen HTTPS exacto `SALDO_JOB_ORIGIN`, revisado en configuración server-only. No se construye una URL Amplify supuesta; debe provenir del hosting real. La configuración no debe mezclar app/backend/secretos preview y personal.
 
@@ -10,7 +10,7 @@ El bearer Cron vive en Vault y la cola pg_net. Las credenciales para invocar BFF
 
 `bff.mjs` es un módulo de composición y no importa el motor financiero ni almacena credenciales. Cada ruta exige el secreto de su tarea. Requiere puertos `claim`, `runChunk`, `fail` y `close`; no ejecuta nada sin ellos. `claim({signal,deadline})` debe usar guardia/lease SQL atómica con cuota máxima por ventana, servidor propietario fijo y rechazo de repeticiones/concurrencia. La guardia no se sustituye con memoria de proceso. `runChunk` usa el worker/snapshot ya existentes con sus credenciales mínimas; el caller no aporta ninguna identidad. El mail usa checkpoint transaccional y la lease vigente, no una sesión Auth falsa.
 
-`routes.ts.template` y `edge.ts.template` explican la conexión pendiente. No son endpoints activos ni una integración ya completada. El coordinador debe conectar los puertos de worker/backup y excluir únicamente esas rutas del redirect a login: el handler mantiene su autenticación dedicada; no retirar MFA de rutas de usuario. Mantener `SALDO_HOSTED_JOBS_ENABLED` ausente por defecto en ambos extremos.
+Las rutas `/api/operations/backup` y `/api/operations/mail-sync` conectan el handler con los adaptadores PostgreSQL y Microsoft. El proxy exceptúa del redirect de sesión solo el POST exacto a cada ruta, donde el handler verifica su credencial. Las demás rutas conservan sus comprobaciones de autenticación. El relay se instala con `edge.ts.template`, un punto de entrada fijo por tarea. Mantener `SALDO_HOSTED_JOBS_ENABLED` ausente hasta validar el entorno correspondiente.
 
 ## Plazo global y efectos
 
@@ -28,15 +28,11 @@ Fuente oficial Gen3: https://docs.aws.amazon.com/amplify/latest/userguide/pricin
 
 No calcular CPU usado como duración HTTP. La skill `metrics.md` distingue ComputeCpuTime de ComputeDuration: este último suma instancias vivas incluso ociosas. Medir también memoria/tiempo de vida tras llamadas periódicas y consumo compartido con navegación/builds. Llamadas frecuentes podrían mantener instancias calientes y consumir cuota aunque el job use poca CPU.
 
-Como ensayo inicial, backup3veces/día; mail como máximo1vez/hora, con chunk acotado y guardia de ritmo del servidor. Son candidatos de medición, no programación aplicada ni garantía de caber. Incluso el presupuesto máximo de30s por hora podría superar5CPU-h/mes si utilizara un vCPU completo siempre; ajustar frecuencia/trabajo desde métricas y rechazar activación si no hay margen para uso interactivo y builds. Historia extensa se recupera por turnos/checkpoints; no lanzar bucles ilimitados dentro de una solicitud. El escalado de frecuencia requiere evidencia de cuota, nunca cambiar a Pro para compensar.
+El plan propone tres ventanas de respaldo diarias, turnos de correo cada 30 minutos tras completar el histórico y turnos más frecuentes mientras queda trabajo pendiente. Antes de habilitarlo, medir el consumo de hosting y Edge con un histórico representativo, junto con navegación y compilaciones. Ajustar el ritmo si falta margen dentro de las cuotas gratuitas.
 
 Cron/Edge Free tiene cuotas y puede detenerse al pausar el proyecto. Supabase y hosting gratuitos no son SLA de disponibilidad. La supervisión independiente debe detectar esas pausas; este diseño elimina el problema específico de inactividad de schedule GitHub, no acredita automáticamente continuidad ni RPO24h/RTO4h.
 
-## Retiro de la propuesta anterior
-
-El coordinador retirará `.github/workflows/backup.yml` como runtime y el paquete GitHub App/dispatcher nunca activado. También retirará del gate SQL las rutas `ops/backup-trigger/claim-plan.sql` y `schedule-plan.sql` únicamente si confirma que nunca se aplicaron; no emitir DROP ni borrar datos remotos. Los nuevos planes jobs SQL que sí se incorporen deben quedar bloqueados por el gate de migraciones. No reutilizar el secreto de trigger como secreto BFF. Ningún permiso App instalado por este paquete requiere revocación porque no se creó ninguno.
-
-Referencias oficiales: [AWS Gen3 pricing](https://docs.aws.amazon.com/amplify/latest/userguide/pricing.html), [Supabase: programación Edge y exposición de cola pg_net](https://supabase.com/docs/guides/functions/schedule-functions), [GitHub términos adicionales](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features). Sin cambios de términos aceptados por el agente.
+Referencias oficiales: [precios de Amplify](https://docs.aws.amazon.com/amplify/latest/userguide/pricing.html), [programación de funciones Edge](https://supabase.com/docs/guides/functions/schedule-functions) y [términos adicionales de GitHub](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features).
 
 ## Apertura lazy y contrato de I/O cooperativo
 
@@ -58,7 +54,7 @@ La factoría solo construye un objeto lazy con los cuatro puertos y devuelve el 
 
 El coordinador conserva la política de `release`: next_due30minutos para delta completo,1minuto para histórico/resultado parcial. El tick de1minuto consulta trabajo y SOLO invoca Edge cuando corresponde; no es un keepalive ni una medida para eludir la pausa gratuita. En reposo no genera HTTP. Un backlog continuo podría generar hasta1440llamadas/día (43200/mes), que deben contarse junto al resto de la cuota Edge y del hosting. El presupuesto de ejecución máximo no es gastoCPUreal; incluso estando por debajo de cuota Edge, un histórico prolongado podría agotar CPU/memoria compartida del hosting. Medir antes de habilitar y aplicar pausas/backoff/cupo de trabajo si falta margen; nunca habilitar sobreconsumo para sostenerlo.
 
-El plan solo revoca SELECT de tabla y headers a PUBLIC/anon/authenticated/service_role conocidos. Inspecciona permisos efectivos heredados de todos los roles LOGIN/NOLOGIN no administrativos; si un rol desconocido puede leer la cola se aborta la transacción sin tocarlo ni programar jobs. Se excluyen únicamente superusuarios, administrador actual y roles administrativos conocidos postgres/supabase_admin/pg_read_all_data; las aplicaciones que hereden pg_read_all_data siguen siendo detectadas individualmente. Cada HTTP vuelve a inspeccionar los grants para detenerse ante drift antes de leer Vault o poner un bearer en la cola. El administrador debe confirmar que ningún rol de aplicación pueda asumir un rol administrativo excluido; no se aprueba un privilegio de plataforma por su nombre.
+El plan solo revoca SELECT de tabla y headers a PUBLIC/anon/authenticated/service_role conocidos. Inspecciona los permisos efectivos y los roles que cada identidad puede asumir mediante SET ROLE; si un rol desconocido puede leer la cola se aborta la transacción sin tocarlo ni programar jobs. Se excluyen únicamente superusuarios, administrador actual y roles administrativos conocidos postgres/supabase_admin/pg_read_all_data; las aplicaciones que hereden pg_read_all_data siguen siendo detectadas individualmente. Cada HTTP vuelve a inspeccionar los grants para detenerse ante drift antes de leer Vault o poner un bearer en la cola.
 
 Vault requiere solo `saldo_hosted_edge_origin` (HTTPS exacto del proyecto personal, sin paths/query) y `saldo_hosted_cron_secret`, limitado al relay. BFFbackup/mail, OAuth, privatekeys y DBpwd nunca se guardan en este plan, cron.job ni la cola. Los cuerpos HTTP son `{}` y endpoints Edge distintos fijos. Los stubs locales no hacen ninguna red real ni prueban Edge, permisos pg_net de producción o RPO.
 
