@@ -255,29 +255,6 @@ test('cleanup recibe deadline y fetch cooperativos separados y acotados', async 
   assert.equal(cleaned, true)
 })
 
-test('apertura que consume el presupuesto impide adquirir claim', async () => {
-  let claims = 0
-  const response = await handleJob(req(backup), {
-    enabled: 'approved',
-    secret: backup,
-    budget: 1,
-    jobFactory: async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10))
-      return {
-        close: async () => {},
-        claim: async () => {
-          claims++
-          return 'synthetic'
-        },
-        runChunk: async () => ({ state: 'completed' }),
-        fail: async () => {},
-      }
-    },
-  })
-  assert.equal(response.status, 503)
-  assert.equal(claims, 0)
-})
-
 test('close se ejecuta con claim deferred sin activar trabajo ni fail', async () => {
   const events = []
   const response = await handleJob(req(backup), {
@@ -325,15 +302,16 @@ test('close se ejecuta cuando claim falla y no libera lease', async () => {
   assert.equal(response.status, 503)
   assert.deepEqual(events, ['close'])
 })
-test('close se ejecuta si el deadline expiró tras devolver la factory', async () => {
+test('close se ejecuta si el deadline expiró tras devolver la factory', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
   let closed = 0,
     claims = 0
   const response = await handleJob(req(backup), {
     enabled: 'approved',
     secret: backup,
-    budget: 1,
-    jobFactory: async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10))
+    jobFactory: async (context) => {
+      now = context.deadline
       return {
         claim: async () => {
           claims++
