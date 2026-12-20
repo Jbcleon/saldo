@@ -77,6 +77,8 @@ export async function deliver({
         env.DELIVERY_SHA,
         '--',
         'db/migrations',
+        'ops/backup-trigger/claim-plan.sql',
+        'ops/backup-trigger/schedule-plan.sql',
         'src/infrastructure/supabase/migrations.ts',
         'src/infrastructure/db/backup-access.ts',
         'src/infrastructure/db/backup-operations.ts',

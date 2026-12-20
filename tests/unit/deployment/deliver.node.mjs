@@ -93,6 +93,8 @@ test('JSONC admite coma final seguida de comentario', () =>
   assert.deepEqual(parseJsonc('{"v":1,/* trailing */}'), { v: 1 }))
 
 for (const changePath of [
+  'ops/backup-trigger/claim-plan.sql',
+  'ops/backup-trigger/schedule-plan.sql',
   'src/infrastructure/ingestion/mail/store-plan.ts',
   'src/infrastructure/db/backup-operations.ts',
   'src/infrastructure/supabase/migrations.ts',
