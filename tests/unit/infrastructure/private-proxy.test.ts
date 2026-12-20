@@ -160,3 +160,21 @@ describe('rutas operacionales con credencial propia', () => {
     expect((await proxy(new NextRequest(`https://saldo.example.test${path}`, { method }))).status).toBe(303)
   })
 })
+
+it('permite verificar el SHA exacto del candidato y mantiene privadas las rutas vecinas', async () => {
+  vi.stubEnv('SALDO_DEPLOYMENT_KIND', 'candidate')
+  vi.stubEnv('SALDO_PREVIEW_SUPABASE_URL', 'https://syntheticpreview.supabase.co')
+  vi.stubEnv('SALDO_PREVIEW_APP_ORIGIN', 'https://preview.example.test')
+  for (const method of ['GET', 'HEAD']) {
+    const response = await proxy(new NextRequest('https://saldo.example.test/deployment.json', { method }))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe(PRIVATE_CACHE_CONTROL)
+  }
+  expect(auth.clients).toHaveLength(0)
+  for (const path of ['/deployment.json/otra', '/cuentas.json']) {
+    expect((await proxy(request(path))).status).toBe(303)
+  }
+  expect((await proxy(new NextRequest('https://saldo.example.test/deployment.json', { method: 'POST' }))).status).toBe(
+    303,
+  )
+})
