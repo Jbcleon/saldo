@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import './typescript.mjs'
 
-const { supabaseMigration, SUPABASE_PERMISSIONS, SUPABASE_IDENTITY_UPGRADE } = await import(
+const { supabaseMigration, SUPABASE_PERMISSIONS, SUPABASE_IDENTITY_UPGRADE, SUPABASE_ACCESS_GUARD } = await import(
   '../../src/infrastructure/supabase/migrations.ts'
 )
 const output = process.argv[2]
@@ -20,12 +20,14 @@ for (const name of files) {
   await writeFile(resolve(output, name), sql, { flag: 'wx' })
   manifest.push({ name, sourceSha256: sha256(source), appliedSha256: sha256(sql) })
 }
-await writeFile(resolve(output, 'platform-identity-upgrade.sql'), SUPABASE_IDENTITY_UPGRADE, { flag: 'wx' })
-await writeFile(resolve(output, 'platform-permissions.sql'), SUPABASE_PERMISSIONS, { flag: 'wx' })
-manifest.push({
-  name: 'platform-permissions.sql',
-  sourceSha256: sha256(SUPABASE_PERMISSIONS),
-  appliedSha256: sha256(SUPABASE_PERMISSIONS),
-})
+// El orden del manifiesto es el de aplicación: el upgrade inicial nunca puede reemplazar el guard final.
+for (const [name, sql] of [
+  ['platform-identity-upgrade.sql', SUPABASE_IDENTITY_UPGRADE],
+  ['platform-access-guard.sql', SUPABASE_ACCESS_GUARD],
+  ['platform-permissions.sql', SUPABASE_PERMISSIONS],
+]) {
+  await writeFile(resolve(output, name), sql, { flag: 'wx' })
+  manifest.push({ name, sourceSha256: sha256(sql), appliedSha256: sha256(sql) })
+}
 await writeFile(resolve(output, 'manifest.json'), JSON.stringify(manifest, null, 2), { flag: 'wx' })
 console.log('Stack materializado sin modificar migraciones fuente.')

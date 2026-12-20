@@ -1,0 +1,12 @@
+// Entrypoint distinto por tarea: kind nunca proviene del request.
+import { relayJob } from './relay.mjs'
+const kind = 'backup'
+Deno.serve((request: Request) => relayJob(request, {
+  SALDO_HOSTED_JOBS_ENABLED: Deno.env.get('SALDO_HOSTED_JOBS_ENABLED'),
+  SALDO_CRON_TRIGGER_SECRET: Deno.env.get('SALDO_CRON_TRIGGER_SECRET'),
+  SALDO_JOB_ORIGIN: Deno.env.get('SALDO_JOB_ORIGIN'),
+  SALDO_BACKUP_JOB_SECRET: Deno.env.get('SALDO_BACKUP_JOB_SECRET'),
+  SALDO_MAIL_JOB_SECRET: Deno.env.get('SALDO_MAIL_JOB_SECRET'),
+}, kind))
+// Para mail-relay compilar un módulo separado con kind = 'mail'.
+// verify_jwt=false solo tras revisión: el bearer dedicado autoriza estos endpoints.

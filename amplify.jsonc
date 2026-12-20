@@ -1,0 +1,8 @@
+{
+  // El flujo de entrega elige la app con --app a partir de la configuración del entorno.
+  "deploy": {
+    "install": "corepack pnpm install --frozen-lockfile",
+    "build": "corepack pnpm exec adapter-nextjs",
+    "output_directory": ".amplify"
+  }
+}

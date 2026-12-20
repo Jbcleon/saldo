@@ -19,6 +19,7 @@ import {
   ResolveImportRecordRequestSchema,
   SaveCategoryRuleRequestSchema,
 } from '@/contracts'
+import { deploymentOf } from '@/infrastructure/deployment'
 import { CATALOG } from '@/infrastructure/ingestion/catalog'
 import { openLocalMailbox } from '@/infrastructure/local/mailbox'
 import { isDebt, KINDS, type Kind } from '../automatizacion/operations'
@@ -55,14 +56,18 @@ export type Preview = {
     linked: string
   }[]
 }
-export type UploadState = { form: FormState; preview: Preview | null }
+export type UploadState = { form: FormState; preview: Preview | null; needsPassword?: boolean }
 
 async function document(form: FormData) {
   const file = form.get('file')
   if (!(file instanceof File) || file.size === 0) throw new Invalid('Elige un archivo.')
   if (file.size > MAX_DOCUMENT_BYTES) throw new Invalid('El archivo pesa más de 5 MB.')
   const institution = text(form, 'institution')
+  const password = form.get('documentPassword')
+  if (password !== null && (typeof password !== 'string' || password.length > 256))
+    throw new Invalid('La contraseña del PDF no es válida.')
   return {
+    ...(typeof password === 'string' && password.length ? { password } : {}),
     name: file.name,
     bytes: new Uint8Array(await file.arrayBuffer()),
     institutionId: institution ? parsed(InstitutionIdSchema, institution) : null,
@@ -80,13 +85,17 @@ export async function uploadDocument(app: SaldoSession, form: FormData): Promise
       app.reader.accounts(),
       app.imports.basis(),
     ])
-    if (!inspected.ok) return failed(ERROR_MESSAGE[inspected.error.code])
+    if (!inspected.ok)
+      return inspected.error.detail === 'pdf:protected'
+        ? { ...failed('Ingresa la contraseña de este PDF e inténtalo nuevamente.'), needsPassword: true }
+        : failed(ERROR_MESSAGE[inspected.error.code])
     if (!accounts.ok || !basis.ok) return failed(`${ERROR_MESSAGE.unavailable} No se guardó nada.`)
     const { institutionId, sourceId, parsed: content } = inspected.value
     const institution = CATALOG.institutions.find(({ id }) => id === institutionId)
     const source = institution?.documents.find(({ profile }) => profile.id === sourceId)?.profile
     return {
       form: { status: 'idle' },
+      needsPassword: upload.password !== undefined,
       preview: {
         institution: institution?.name ?? institutionId,
         source: source?.label ?? sourceId,
@@ -115,6 +124,8 @@ export async function uploadDocument(app: SaldoSession, form: FormData): Promise
   const accounts = form.getAll('account').map((value) => (value ? parsed(AccountIdSchema, value) : null))
   if (accounts.every((account) => account === null)) return failed('Elige la cuenta de al menos una sección.')
   const received = await importDocument({ ...upload, accounts }, { ...CATALOG, imports: app.imports })
+  if (!received.ok && received.error.detail === 'pdf:protected')
+    return { ...failed('Ingresa la contraseña de este PDF e inténtalo nuevamente.'), needsPassword: true }
   const state = outcome(received, ({ outcome: how, added, known }) => ({
     status: 'done',
     message: [
@@ -307,6 +318,8 @@ export const confirmImport: Handler = async (app, form) => {
 }
 
 export const syncMailbox: Handler = async (app) => {
+  if (deploymentOf(process.env).kind !== 'synthetic')
+    return { status: 'error', message: 'No hay una fuente de correo conectada.' }
   const mailbox = await openLocalMailbox()
   if (!mailbox) {
     return { status: 'error', message: 'No hay buzón ficticio. Prepáralo con pnpm db:local --escenario.' }

@@ -1,5 +1,9 @@
+'use client'
+
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
+import { ACCESS_ROUTES } from '@/contracts/access-routes'
 import { SidebarNav, TabBar } from './navigation'
 
 function Wordmark() {
@@ -9,7 +13,31 @@ function Wordmark() {
     </Link>
   )
 }
-export function Shell({ children, banner, space }: { children: ReactNode; banner?: ReactNode; space: string }) {
+export function Shell({
+  children,
+  banner,
+  space,
+  privateSpace = false,
+}: {
+  children: ReactNode
+  banner?: ReactNode
+  space: string
+  privateSpace?: boolean
+}) {
+  const pathname = usePathname()
+  const accessOnly = privateSpace && (ACCESS_ROUTES as readonly string[]).includes(pathname)
+  if (accessOnly)
+    return (
+      <div className="access-shell">
+        <header className="access-header">
+          <Wordmark />
+        </header>
+        <main id="contenido" tabIndex={-1} className="access-content">
+          {banner}
+          {children}
+        </main>
+      </div>
+    )
   return (
     <div className="app-shell">
       <a

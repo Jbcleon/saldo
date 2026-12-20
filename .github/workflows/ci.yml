@@ -33,6 +33,9 @@ jobs:
       - run: pnpm scan
       - run: pnpm typecheck
       - run: pnpm lint
+      - name: Verify pinned deployment CLI
+        run: bash ops/deployment/install-cli.sh
+      - run: node --test tests/unit/deployment/*.node.mjs
       - run: pnpm test
       - run: pnpm build
 

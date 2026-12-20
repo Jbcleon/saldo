@@ -24,6 +24,8 @@ export type UploadedDocument = {
   readonly bytes: Uint8Array
   /** La que eligió la persona, o `null` para reconocerla por el contenido. */
   readonly institutionId: InstitutionId | null
+  /** Solo en memoria durante la lectura; nunca se incorpora a ReceiveImportRequest. */
+  readonly password?: string
 }
 
 /** Con qué se leen los documentos. Lo arma la composición; los casos de uso no conocen ninguna institución. */
@@ -42,14 +44,19 @@ async function digest(bytes: Uint8Array): Promise<string> {
 }
 
 async function read(
-  { bytes, institutionId }: UploadedDocument,
+  { bytes, institutionId, password }: UploadedDocument,
   { readers, institutions }: Catalog,
 ): Promise<Result<Reading<SourceDocument> & { format: DocumentFormat }>> {
   if (bytes.length === 0 || bytes.length > MAX_DOCUMENT_BYTES) return fail('document_unreadable', 'size')
   const reader = readers.find((candidate) => candidate.matches(bytes))
   if (reader === undefined) return fail('format_unrecognized', 'file')
   const { format } = reader
-  const content = await reader.read(bytes)
+  if (
+    password !== undefined &&
+    (format !== 'pdf' || typeof password !== 'string' || password.length < 1 || password.length > 256)
+  )
+    return fail('invalid_input', 'document_password')
+  const content = await reader.read(bytes, password === undefined ? undefined : { password })
   if (!content.ok) return content
   const reading = readWith(
     { format, content: content.value },

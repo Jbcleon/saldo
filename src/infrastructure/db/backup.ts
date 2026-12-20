@@ -1,15 +1,19 @@
 import { createHash } from 'node:crypto'
 
+/** Última migración admitida por el snapshot publicado; CI comprueba su correspondencia. */
+export const BACKUP_SCHEMA_VERSION = '20261220010000_detected_imports.sql'
+
 /** Conexión administrativa a PostgreSQL. `pg` la cumple; nunca es la sesión de un usuario. */
 export interface SqlClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>
 }
 
 /** En orden de dependencias. `units` no se respalda: la crea la migración. */
-const TABLES = [
+export const BACKUP_TABLES = [
   'public.official_quotes',
   'public.owners',
   'private.identity_links',
+  'public.space_preferences',
   'public.connections',
   'private.commands',
   'public.reviews',
@@ -46,7 +50,10 @@ const TABLES = [
   'public.category_rules',
   'public.sync_runs',
   'public.sync_results',
+  'public.detected_imports',
+  'public.detection_receipts',
 ] as const
+const TABLES = BACKUP_TABLES
 const REFERENCE_TABLES = ['public.units']
 
 type Manifest = { format: 1; schema: string; tables: { name: string; sha256: string }[] }

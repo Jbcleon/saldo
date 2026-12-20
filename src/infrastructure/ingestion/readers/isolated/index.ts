@@ -19,10 +19,17 @@ export function readIsolated(
   format: IsolatedFormat,
   bytes: Uint8Array,
   budget: typeof BUDGET = BUDGET,
+  password?: string,
 ): Promise<Result<DocumentContent>> {
   return new Promise((resolve) => {
     const worker = new Worker(new URL('./worker.ts', import.meta.url), {
-      ...{ workerData: { format, bytes }, env: {}, execArgv: [], stdout: true, stderr: true },
+      ...{
+        workerData: { format, bytes, password: format === 'pdf' ? password : undefined },
+        env: {},
+        execArgv: [],
+        stdout: true,
+        stderr: true,
+      },
       resourceLimits: { maxOldGenerationSizeMb: budget.heapMb },
     })
     const finish = (result: DocumentContent | Reason) => {
@@ -56,7 +63,7 @@ const SIGNATURES: Readonly<Record<IsolatedFormat, readonly number[]>> = {
 const readerOf = (format: IsolatedFormat): DocumentReader => ({
   format,
   matches: (bytes) => startsWith(bytes, SIGNATURES[format]),
-  read: (bytes) => readIsolated(format, bytes),
+  read: (bytes, options) => readIsolated(format, bytes, BUDGET, options?.password),
 })
 export const xlsReader = readerOf('xls')
 export const xlsxReader = readerOf('xlsx')

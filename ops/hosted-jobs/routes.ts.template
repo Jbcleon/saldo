@@ -1,0 +1,20 @@
+// Propuesta de composición. NO copiar sin implementar y ensayar los puertos con límites reales.
+// src/app/api/operations/backup/route.ts y mail-sync/route.ts son endpoints distintos.
+// export const runtime = 'nodejs'
+// export const dynamic = 'force-dynamic'
+// export async function POST(request: Request) {
+//   return handleJob(request, {
+//     enabled: process.env.SALDO_HOSTED_JOBS_ENABLED,
+//     secret: process.env.SALDO_BACKUP_JOB_SECRET, // MAIL_JOB_SECRET en la otra ruta
+//     jobFactory: (context) => createLazyBackupJob(context),
+//     // createLazyMailJob en la otra ruta. Credencial/owner fijos en servidor.
+//     // context.signal/deadline/send limitan también apertura, conexión, claim y cleanup.
+//   })
+// }
+// Node handlers completan turnos acotados, sin procesos detached, setInterval ni promises sin await.
+// Excluir SOLO estas rutas del redirect a login; sus handlers exigen el bearer dedicado.
+// No permitir su paso por authenticatedClient con una sesión falsa ni retirar MFA de rutas de usuario.
+
+// La factory solo construye el propietario lazy. No abre DB ni hace I/O antes de devolver
+// {claim,runChunk,fail,close}. Abrir en claim(context), cuando finally ya puede cerrar.
+// close(context) siempre cierra/destruye recursos; no libera leases ni hace trabajo financiero.

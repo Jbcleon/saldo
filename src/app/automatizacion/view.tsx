@@ -61,7 +61,13 @@ function List({ records, names }: { records: ImportedRecord[]; names: Map<string
   )
 }
 
-export function Automation({ basis, institutions, accounts, categories }: Props & { samples?: boolean }) {
+export function Automation({
+  basis,
+  institutions,
+  accounts,
+  categories,
+  samples = true,
+}: Props & { samples?: boolean }) {
   const names = new Map(accounts.map(({ id, name }) => [id, name]))
   const email = basis.connections.find(({ channel }) => channel === 'email')
   return (
@@ -90,31 +96,37 @@ export function Automation({ basis, institutions, accounts, categories }: Props 
         ) : null}
       </Section>
 
-      <Section title="Correo">
-        <p className="text-ink-soft text-sm">
-          Un buzón ficticio para probar. Saldo no lee tu correo ni tus cuentas reales.
-        </p>
-        {email?.lastSyncedAt ? (
-          <p className="text-sm">Última revisión: {formatFullDay(email.lastSyncedAt.slice(0, 10))}.</p>
-        ) : null}
-        {email?.attempt && email.attempt.state !== 'running' ? (
-          <p className="text-negative text-sm">El último intento falló. Lo ya recibido se conserva.</p>
-        ) : null}
-        {email?.skipped?.unreadable ? (
-          <p className="text-negative text-sm">
-            {email.skipped.unreadable === 1
-              ? 'Un aviso no se pudo leer'
-              : `${email.skipped.unreadable} avisos no se pudieron leer`}
-            : puede faltar un movimiento.
+      {samples ? (
+        <Section title="Correo">
+          <p className="text-ink-soft text-sm">
+            {samples
+              ? 'Un buzón ficticio para probar. Saldo no lee tu correo ni tus cuentas reales.'
+              : 'No hay una fuente de correo conectada.'}
           </p>
-        ) : null}
-        {email?.gaps.map((gap) => (
-          <p key={gap.from} className="text-negative text-sm">
-            No se pudo leer del {formatFullDay(gap.from)} al {formatFullDay(gap.to)}.
-          </p>
-        ))}
-        <ActionForm action={actions.syncMailbox} submitLabel="Revisar el buzón" variant="secondary" />
-      </Section>
+          {email?.lastSyncedAt ? (
+            <p className="text-sm">Última revisión: {formatFullDay(email.lastSyncedAt.slice(0, 10))}.</p>
+          ) : null}
+          {email?.attempt && email.attempt.state !== 'running' ? (
+            <p className="text-negative text-sm">El último intento falló. Lo ya recibido se conserva.</p>
+          ) : null}
+          {email?.skipped?.unreadable ? (
+            <p className="text-negative text-sm">
+              {email.skipped.unreadable === 1
+                ? 'Un aviso no se pudo leer'
+                : `${email.skipped.unreadable} avisos no se pudieron leer`}
+              : puede faltar un movimiento.
+            </p>
+          ) : null}
+          {email?.gaps.map((gap) => (
+            <p key={gap.from} className="text-negative text-sm">
+              No se pudo leer del {formatFullDay(gap.from)} al {formatFullDay(gap.to)}.
+            </p>
+          ))}
+          {samples ? (
+            <ActionForm action={actions.syncMailbox} submitLabel="Revisar el buzón" variant="secondary" />
+          ) : null}
+        </Section>
+      ) : null}
 
       {basis.batches.length ? (
         <DetailDialog

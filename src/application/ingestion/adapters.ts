@@ -39,7 +39,7 @@ export interface DocumentReader {
   /** Por el contenido, no por la extensión ni por el tipo que declare quien lo envía. */
   matches(bytes: Uint8Array): boolean
   /** Falla con `document_unreadable`, también si excede un límite. */
-  read(bytes: Uint8Array): Promise<Result<DocumentContent>>
+  read(bytes: Uint8Array, options?: { readonly password?: string }): Promise<Result<DocumentContent>>
 }
 
 export type SourceDocument = { readonly format: DocumentFormat; readonly content: DocumentContent }

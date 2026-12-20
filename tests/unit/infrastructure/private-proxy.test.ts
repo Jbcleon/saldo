@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PRIVATE_CACHE_CONTROL } from '@/infrastructure/supabase/client'
 import { proxy } from '@/proxy'
 
-const auth = vi.hoisted(() => ({ getUser: vi.fn(), clients: [] as unknown[], refresh: false }))
+const auth = vi.hoisted(() => ({ getUser: vi.fn(), clients: [] as unknown[], refresh: false, assurance: vi.fn() }))
 vi.mock('@/infrastructure/supabase/client', async (original) => {
   const actual = await original<typeof import('@/infrastructure/supabase/client')>()
   return {
@@ -14,6 +14,7 @@ vi.mock('@/infrastructure/supabase/client', async (original) => {
     ) => {
       const client = {
         auth: {
+          mfa: { getAuthenticatorAssuranceLevel: () => auth.assurance() },
           getUser: async () => {
             if (auth.refresh)
               cookies.setAll(
@@ -42,6 +43,7 @@ beforeEach(() => {
   vi.stubEnv('SALDO_SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_synthetic')
   vi.stubEnv('SALDO_APP_ORIGIN', 'https://saldo.example.test')
   auth.getUser.mockReset().mockResolvedValue({ data: { user: null }, error: null })
+  auth.assurance.mockReset().mockResolvedValue({ data: { currentLevel: 'aal1', nextLevel: 'aal1' }, error: null })
   auth.clients.length = 0
   auth.refresh = false
 })
@@ -85,5 +87,76 @@ describe('acceso privado y aislamiento de solicitudes', () => {
     await proxy(request('/'))
     expect(auth.clients).toHaveLength(2)
     expect(auth.clients[0]).not.toBe(auth.clients[1])
+  })
+})
+
+describe('segundo factor en el proxy', () => {
+  it('redirige AAL1 a verificar sin cachear ni perder el refresco', async () => {
+    auth.getUser.mockResolvedValue({ data: { user: { id: 'synthetic' } }, error: null })
+    auth.assurance.mockResolvedValue({ data: { currentLevel: 'aal1', nextLevel: 'aal2' }, error: null })
+    auth.refresh = true
+    const response = await proxy(request('/cuentas'))
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toBe('https://saldo.example.test/verificar')
+    expect(response.headers.get('cache-control')).toBe(PRIVATE_CACHE_CONTROL)
+    expect(response.cookies.get('__Host-saldo-session')?.httpOnly).toBe(true)
+  })
+  it.each(['/verificar', '/seguridad', '/comenzar'])(
+    'permite completar %s con primer factor validado',
+    async (path) => {
+      auth.getUser.mockResolvedValue({ data: { user: { id: 'synthetic' } }, error: null })
+      auth.assurance.mockResolvedValue({ data: { currentLevel: 'aal1', nextLevel: 'aal2' }, error: null })
+      expect((await proxy(request(path))).status).toBe(200)
+    },
+  )
+})
+
+describe('retorno OAuth por POST', () => {
+  it('admite solo el primer relevo sin cookies y conserva el no-store', async () => {
+    const response = await proxy(
+      new NextRequest('https://saldo.example.test/fuentes/outlook/retorno', { method: 'POST' }),
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe(PRIVATE_CACHE_CONTROL)
+    expect(auth.getUser).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['GET', '/fuentes/outlook/retorno'],
+    ['POST', '/fuentes/outlook/completar'],
+    ['POST', '/fuentes/outlook/retorno/otra'],
+    ['POST', '/fuentes/outlook'],
+  ])('no abre %s %s sin sesión', async (method, path) => {
+    const response = await proxy(new NextRequest(`https://saldo.example.test${path}`, { method }))
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toBe('https://saldo.example.test/entrar')
+  })
+  it('completar el canje sigue exigiendo el segundo factor', async () => {
+    auth.getUser.mockResolvedValue({ data: { user: { id: 'synthetic' } }, error: null })
+    auth.assurance.mockResolvedValue({ data: { currentLevel: 'aal1', nextLevel: 'aal2' }, error: null })
+    const response = await proxy(
+      new NextRequest('https://saldo.example.test/fuentes/outlook/completar', { method: 'POST' }),
+    )
+    expect(response.headers.get('location')).toBe('https://saldo.example.test/verificar')
+  })
+})
+
+describe('rutas operacionales con credencial propia', () => {
+  it.each(['/api/operations/backup', '/api/operations/mail-sync'])(
+    'solo pasa POST exacto %s al handler sin fingir sesión',
+    async (path) => {
+      const result = await proxy(new NextRequest(`https://saldo.example.test${path}`, { method: 'POST' }))
+      expect(result.status).toBe(200)
+      expect(result.headers.get('cache-control')).toBe(PRIVATE_CACHE_CONTROL)
+      expect(auth.getUser).not.toHaveBeenCalled()
+      expect(auth.clients).toHaveLength(0)
+    },
+  )
+  it.each([
+    ['GET', '/api/operations/backup'],
+    ['PATCH', '/api/operations/mail-sync'],
+    ['POST', '/api/operations/backup/otro'],
+    ['POST', '/api/operations'],
+  ])('no abre %s %s', async (method, path) => {
+    expect((await proxy(new NextRequest(`https://saldo.example.test${path}`, { method }))).status).toBe(303)
   })
 })

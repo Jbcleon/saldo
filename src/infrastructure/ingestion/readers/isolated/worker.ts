@@ -6,6 +6,7 @@ import { readWorkbook, readXlsx } from './workbook.ts'
 
 // Corre en un hilo propio, que también arranca Node sin compilar: las importaciones llevan su extensión y no usan alias.
 
-const { format, bytes } = workerData as { format: IsolatedFormat; bytes: Uint8Array }
-const read = { xls: readWorkbook, xlsx: readXlsx, pdf: readPdf }[format]
-parentPort?.postMessage(await read(bytes))
+const { format, bytes, password } = workerData as { format: IsolatedFormat; bytes: Uint8Array; password?: string }
+parentPort?.postMessage(
+  format === 'pdf' ? await readPdf(bytes, password) : await { xls: readWorkbook, xlsx: readXlsx }[format](bytes),
+)

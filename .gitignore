@@ -64,3 +64,6 @@ data/
 
 # Documentos sintéticos generados para el preview privado
 /public/muestras/
+
+# Salida del adaptador de hosting
+/.amplify/

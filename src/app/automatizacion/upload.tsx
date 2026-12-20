@@ -17,7 +17,7 @@ export function Upload({
   action: (previous: UploadState, form: FormData) => Promise<UploadState>
   institutions: { id: string; name: string }[]
 }) {
-  const [{ form, preview }, dispatch, pending] = useActionState(action, IDLE)
+  const [{ form, preview, needsPassword }, dispatch, pending] = useActionState(action, IDLE)
   // Al cambiar el archivo, la vista previa anterior deja de describirlo.
   const [stale, setStale] = useState(false)
   const shown = stale ? null : preview
@@ -43,7 +43,11 @@ export function Upload({
           accept=".csv,.xls,.xlsx,.ofx,.pdf"
           required
           className={fieldStyles}
-          onChange={() => setStale(true)}
+          onChange={(event) => {
+            const password = event.currentTarget.form?.elements.namedItem('documentPassword')
+            if (password instanceof HTMLInputElement) password.value = ''
+            setStale(true)
+          }}
         />
         <p className="field-hint">Hasta 5 MB. El archivo no se guarda.</p>
       </div>
@@ -61,6 +65,22 @@ export function Upload({
           <ChevronDown aria-hidden="true" className="size-4" />
         </span>
       </div>
+
+      {needsPassword && !stale ? (
+        <div className="field">
+          <label htmlFor="document-password">Contraseña del PDF</label>
+          <input
+            id="document-password"
+            name="documentPassword"
+            type="password"
+            autoComplete="off"
+            maxLength={256}
+            required
+            className={fieldStyles}
+          />
+          <p className="field-hint">Solo para abrir este archivo. No se guarda.</p>
+        </div>
+      ) : null}
 
       {shown ? (
         <div className="space-y-4">
