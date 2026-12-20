@@ -48,10 +48,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          # La publicación solo obtiene código de main. deliver.mjs exige que coincida con el SHA aprobado.
+          # La publicación solo obtiene código de main.
           ref: main
           persist-credentials: false
           fetch-depth: 0
+      - name: Verify checkout before executing repository code
+        env:
+          APPROVED_SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$APPROVED_SHA"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .nvmrc
