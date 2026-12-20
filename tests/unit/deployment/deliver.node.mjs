@@ -7,6 +7,7 @@ const sha = 'a'.repeat(40),
   prior = 'b'.repeat(40)
 async function scenario(options = {}) {
   const calls = []
+  const writes = new Map()
   let stage = 0
   const old = {
     Status: 'SUCCEEDED',
@@ -47,8 +48,9 @@ async function scenario(options = {}) {
       if (args[2] === 'promote') return '{}'
       return JSON.stringify(stage ? { ...old, DeploymentId: 'new' } : old)
     },
-    read: () => '{/* hosting */"deploy": {"build":"fixture",},}',
-    write: () => {},
+    read: () => options.config ?? '{/* hosting */"deploy": {"build":"fixture",},}',
+    mkdir: (path, options) => calls.push(['mkdir', path, options.recursive]),
+    write: (path, body) => writes.set(path, JSON.parse(body)),
     pause: async () => {},
     mainSha: async () => (options.stale ? prior : sha),
     send: async (url) =>
@@ -56,11 +58,27 @@ async function scenario(options = {}) {
         ? new Response('ok')
         : Response.json({ commit: options.redundant ? sha : stage && !options.badPostcheck ? sha : prior }),
   })
-  return { result, calls }
+  return { result, calls, writes }
 }
 test('JSONC preserva URL y comentarios aparentes dentro de texto', () =>
   assert.deepEqual(parseJsonc('{"url":"https://x.test/*a*/",//comment\n"v":1,}'), { url: 'https://x.test/*a*/', v: 1 }))
-test('publica hosting-only y comprueba el SHA', async () => assert.equal((await scenario()).result.state, 'deployed'))
+test('inyecta al paquete solo la app de producción y verifica el SHA', async () => {
+  const { result, calls, writes } = await scenario()
+  assert.equal(result.state, 'deployed')
+  assert.deepEqual(writes.get('amplify.jsonc'), { name: 'fixture-personal', deploy: { build: 'fixture' } })
+  assert.deepEqual(writes.get('public/deployment.json'), { commit: sha })
+  assert.ok(calls.some((c) => c[0] === 'mkdir' && c[1] === 'public' && c[2] === true))
+  assert.ok(calls.some((c) => c.includes('deploy') && c.includes('fixture-personal')))
+})
+test('rechaza una configuración con nombre de otro entorno', async () => {
+  const { result, calls, writes } = await scenario({ config: '{"name":"fixture-preview","deploy":{}}' })
+  assert.equal(result.state, 'failed')
+  assert.equal(writes.size, 0)
+  assert.equal(
+    calls.some((c) => c.includes('deploy')),
+    false,
+  )
+})
 test('rechaza un backend AWS inesperado', async () =>
   assert.equal((await scenario({ backend: true })).result.state, 'failed'))
 test('bloquea migraciones antes de desplegar', async () => {
