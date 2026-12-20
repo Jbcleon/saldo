@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { appendFileSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
@@ -66,13 +67,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (!r.ok) throw Error()
       return r.json()
     }
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+    if (!/^[a-f0-9]{40}$/.test(sha)) throw Error()
     const main = await get('branches/main')
     const rules = await get('rules/branches/main')
     const sets = await Promise.all([...new Set(rules.map((r) => r.ruleset_id))].map((id) => get(`rulesets/${id}`)))
-    const sha = main.commit.sha
     const data = await get(`actions/runs?head_sha=${sha}&event=push&per_page=100`)
     const ready =
-      main.protected === true && protectionReady(rules, sets) && eligible(event, repository, sha, data.workflow_runs)
+      main.commit.sha === sha &&
+      main.protected === true &&
+      protectionReady(rules, sets) &&
+      eligible(event, repository, sha, data.workflow_runs)
     appendFileSync(process.env.GITHUB_OUTPUT, `eligible=${ready}\nsha=${ready ? sha : ''}\n`)
   } catch {
     process.stderr.write('No se acreditaron los controles de publicación')
