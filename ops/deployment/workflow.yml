@@ -8,6 +8,7 @@ on:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 concurrency:
   group: saldo-production
   cancel-in-progress: false
@@ -37,6 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SALDO_PRODUCTION_DELIVERY: ${{ vars.SALDO_PRODUCTION_DELIVERY }}
+          SALDO_PRODUCTION_RULESETS: ${{ vars.SALDO_PRODUCTION_RULESETS }}
   deploy:
     needs: gate
     if: needs.gate.outputs.eligible == 'true'

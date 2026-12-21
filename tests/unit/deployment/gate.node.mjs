@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { deliveryReadiness, protectionReady } from '../../../ops/deployment/gate.mjs'
+import { deliveryReadiness, mergedThroughMain, protectionReady } from '../../../ops/deployment/gate.mjs'
 
 const sha = 'a'.repeat(40),
   repo = 'fixture/saldo'
@@ -56,8 +56,27 @@ const rules = [
     },
   },
 ]
-const sets = [{ id: 1, enforcement: 'active', bypass_actors: [] }]
-test('admite ruleset efectivo sin protección clásica', () => assert.equal(protectionReady(rules, sets), true))
-test('rechaza bypass de reglas', () =>
-  assert.equal(protectionReady(rules, [{ ...sets[0], bypass_actors: [{ actor_type: 'RepositoryRole' }] }]), false))
-test('rechaza regla sin checks estrictos', () => assert.equal(protectionReady(rules.slice(0, 3), sets), false))
+const revision = '2026-12-12T19:48:48Z'
+const audited = { 1: revision }
+const sets = [{ id: 1, enforcement: 'active', updated_at: revision }]
+test('admite ruleset activo revisado con token de solo lectura', () =>
+  assert.equal(protectionReady(rules, sets, audited), true))
+test('rechaza un ruleset modificado desde la revisión sin excepciones', () =>
+  assert.equal(protectionReady(rules, sets, {}), false))
+test('rechaza bypass de reglas cuando la API lo muestra', () =>
+  assert.equal(
+    protectionReady(rules, [{ ...sets[0], bypass_actors: [{ actor_type: 'RepositoryRole' }] }], audited),
+    false,
+  ))
+test('rechaza regla sin checks estrictos', () => assert.equal(protectionReady(rules.slice(0, 3), sets, audited), false))
+test('solo admite el SHA exacto de una PR integrada a main en el repositorio', () => {
+  const merged = {
+    merged_at: revision,
+    state: 'closed',
+    merge_commit_sha: sha,
+    base: { ref: 'main', repo: { full_name: repo } },
+  }
+  assert.equal(mergedThroughMain([merged], repo, sha), true)
+  assert.equal(mergedThroughMain([{ ...merged, merged_at: null }], repo, sha), false)
+  assert.equal(mergedThroughMain([merged], repo, 'b'.repeat(40)), false)
+})

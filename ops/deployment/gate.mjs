@@ -33,7 +33,7 @@ export function deliveryReadiness(event, repository, mainSha, runs) {
   if (controls.some((control) => control?.status === 'completed' && control.conclusion !== 'success')) return 'rejected'
   return controls.every((control) => control?.status === 'completed') ? 'ready' : 'waiting'
 }
-export function protectionReady(rules, sets) {
+export function protectionReady(rules, sets, auditedRevisions) {
   const types = new Set(rules.map((r) => r.type))
   const contexts = new Set(
     rules
@@ -52,9 +52,23 @@ export function protectionReady(rules, sets) {
     [...ids].every((id) =>
       sets.some(
         (s) =>
-          s.id === id && s.enforcement === 'active' && Array.isArray(s.bypass_actors) && s.bypass_actors.length === 0,
+          s.id === id &&
+          s.enforcement === 'active' &&
+          typeof s.updated_at === 'string' &&
+          auditedRevisions?.[id] === s.updated_at &&
+          (s.bypass_actors === undefined || (Array.isArray(s.bypass_actors) && s.bypass_actors.length === 0)),
       ),
     )
+  )
+}
+export function mergedThroughMain(pulls, repository, sha) {
+  return pulls.some(
+    (pull) =>
+      pull.merged_at &&
+      pull.state === 'closed' &&
+      pull.merge_commit_sha === sha &&
+      pull.base?.ref === 'main' &&
+      pull.base.repo?.full_name === repository,
   )
 }
 async function approveDelivery() {
@@ -78,9 +92,11 @@ async function approveDelivery() {
   }
   const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   if (!/^[a-f0-9]{40}$/.test(sha)) throw Error()
-  const rules = await get('rules/branches/main')
+  if (event.workflow_run?.head_sha !== sha) return
+  const [rules, pulls] = await Promise.all([get('rules/branches/main'), get(`commits/${sha}/pulls`)])
   const sets = await Promise.all([...new Set(rules.map((r) => r.ruleset_id))].map((id) => get(`rulesets/${id}`)))
-  if (!protectionReady(rules, sets)) throw Error()
+  const auditedRevisions = JSON.parse(process.env.SALDO_PRODUCTION_RULESETS ?? '{}')
+  if (!protectionReady(rules, sets, auditedRevisions) || !mergedThroughMain(pulls, repository, sha)) throw Error()
   // CI dispara una sola vez por ejecución. Security puede terminar después.
   for (let attempt = 0; attempt < 19; attempt++) {
     const [main, data] = await Promise.all([
