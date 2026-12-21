@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { ActionForm } from '@/components/forms/action-form'
+import { buttonStyles } from '@/components/ui/button'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { Notice } from '@/components/ui/states'
 import { deploymentOf } from '@/infrastructure/deployment'
@@ -12,7 +13,8 @@ import { EnrollmentForm } from './enrollment'
 
 export const metadata: Metadata = { title: 'Seguridad' }
 export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ continuar?: string }> }) {
-  const continueToPassword = (await searchParams).continuar === 'clave' && deploymentOf(process.env).accountLifecycle
+  const deployment = deploymentOf(process.env)
+  const continueToPassword = (await searchParams).continuar === 'clave' && deployment.accountLifecycle
   if (runtimeOf(process.env).mode !== 'private') notFound()
   const client = await authOnlyClient()
   const [{ data, error }, level] = await Promise.all([
@@ -21,14 +23,23 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
   ])
   if (error || level.error || !data || !level.data)
     return <Notice title="No fue posible consultar la seguridad">Recarga e inténtalo nuevamente.</Notice>
-  if (level.data.nextLevel === 'aal2' && level.data.currentLevel !== 'aal2') redirect('/verificar')
+  if (level.data.nextLevel === 'aal2' && level.data.currentLevel !== 'aal2')
+    redirect(continueToPassword ? '/verificar?continuar=clave' : '/verificar')
   return (
     <>
-      <PageHeader title="Seguridad" />
+      <PageHeader title="Seguridad">
+        {deployment.kind === 'candidate' ? (
+          <Link href="/comenzar" className={buttonStyles({ variant: 'secondary' })}>
+            Volver a mi acceso
+          </Link>
+        ) : null}
+      </PageHeader>
       <div className="space-y-8">
         <Section title="Autenticadores">
           <p className="mb-4 max-w-xl">
-            Protege el acceso con una aplicación autenticadora. Los espacios nuevos requieren este segundo factor.
+            {data.totp.some((factor) => factor.status === 'verified')
+              ? 'Tu autenticador está activo.'
+              : 'Agrega un autenticador para proteger tu acceso.'}
           </p>
           <EnrollmentForm enroll={enrollFactor} verify={verifyFactor} continueToPassword={continueToPassword} />
           {data.totp.length > 1 ? (
@@ -44,7 +55,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
             </ul>
           ) : null}
         </Section>
-        {deploymentOf(process.env).accountLifecycle && level.data.currentLevel === 'aal2' ? (
+        {deployment.accountLifecycle && level.data.currentLevel === 'aal2' ? (
           <Section title="Contraseña">
             <Link href="/seguridad/clave" className="text-brand underline underline-offset-4">
               Configurar o cambiar mi contraseña

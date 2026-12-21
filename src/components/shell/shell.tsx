@@ -6,9 +6,9 @@ import type { ReactNode } from 'react'
 import { ACCESS_ROUTES } from '@/contracts/access-routes'
 import { SidebarNav, TabBar } from './navigation'
 
-function Wordmark() {
+function Wordmark({ href = '/' }: { href?: string }) {
   return (
-    <Link href="/" translate="no" className="wordmark">
+    <Link href={href} translate="no" className="wordmark">
       saldo<span>.</span>
     </Link>
   )
@@ -18,19 +18,21 @@ export function Shell({
   banner,
   space,
   privateSpace = false,
+  candidate = false,
 }: {
   children: ReactNode
   banner?: ReactNode
   space: string
   privateSpace?: boolean
+  candidate?: boolean
 }) {
   const pathname = usePathname()
-  const accessOnly = privateSpace && (ACCESS_ROUTES as readonly string[]).includes(pathname)
+  const accessOnly = candidate || (privateSpace && (ACCESS_ROUTES as readonly string[]).includes(pathname))
   if (accessOnly)
     return (
       <div className="access-shell">
         <header className="access-header">
-          <Wordmark />
+          <Wordmark href={candidate ? '/comenzar' : '/'} />
         </header>
         <main id="contenido" tabIndex={-1} className="access-content">
           {banner}

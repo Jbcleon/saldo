@@ -49,9 +49,9 @@ export async function verifyFactor(_previous: FormState, form: FormData): Promis
       message: 'Se verificó el código, pero no fue posible guardar la protección. Inténtalo nuevamente.',
     }
   revalidatePath('/', 'layout')
-  redirect(
-    form.get('continueTo') === 'password' && deploymentOf(process.env).accountLifecycle ? '/seguridad/clave' : '/',
-  )
+  const deployment = deploymentOf(process.env)
+  if (form.get('continueTo') === 'password' && deployment.accountLifecycle) redirect('/seguridad/clave')
+  redirect(deployment.kind === 'candidate' ? '/comenzar' : '/')
 }
 
 export async function removeFactor(_previous: FormState, form: FormData): Promise<FormState> {

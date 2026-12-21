@@ -34,12 +34,14 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const theme = await readTheme()
   const mode = getMode()
   const local = mode === 'local'
-  const personal = deploymentOf(process.env).kind === 'production'
+  const deployment = deploymentOf(process.env)
+  const personal = deployment.kind === 'production'
   return (
     <html lang="es-CL" className={GeistSans.variable} data-theme={theme === 'system' ? undefined : theme}>
       <body className="font-sans antialiased">
         <ThemeColor />
         <Shell
+          candidate={deployment.kind === 'candidate'}
           privateSpace={mode === 'private'}
           space={
             personal
