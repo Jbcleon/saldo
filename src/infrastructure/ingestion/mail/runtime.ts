@@ -23,7 +23,7 @@ export function outlookRuntime(env: Environment) {
   const database = URL.canParse(env.SALDO_OUTLOOK_DATABASE_URL ?? '')
     ? new URL(env.SALDO_OUTLOOK_DATABASE_URL ?? '')
     : null
-  const ca = env.SALDO_OUTLOOK_DATABASE_CA ?? ''
+  const ca = env.SALDO_SUPABASE_DATABASE_CA ?? env.SALDO_OUTLOOK_DATABASE_CA ?? ''
   const clientId = env.SALDO_OUTLOOK_CLIENT_ID ?? '',
     clientSecret = env.SALDO_OUTLOOK_CLIENT_SECRET ?? ''
   if (

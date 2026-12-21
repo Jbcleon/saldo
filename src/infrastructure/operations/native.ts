@@ -28,7 +28,12 @@ export function nativeJobConfig(env: Readonly<Record<string, string | undefined>
     throw new Error('Job operacional no habilitado')
   const raw = env[kind === 'backup' ? 'SALDO_BACKUP_DATABASE_CONFIG' : 'SALDO_OUTLOOK_WORKER_DATABASE_CONFIG'] ?? ''
   if (raw.length > 24000) throw new Error('Configuración operacional inválida')
-  const parsed = (kind === 'backup' ? BackupHostedConfig : Config).parse(JSON.parse(raw || '{}'))
+  const schema = kind === 'backup' ? BackupHostedConfig : Config
+  const stored = schema.partial({ ca: true }).parse(JSON.parse(raw || '{}'))
+  const parsed = schema.parse({
+    ...stored,
+    ca: stored.ca ?? env.SALDO_SUPABASE_DATABASE_CA ?? env.SALDO_OUTLOOK_DATABASE_CA,
+  })
   const role = kind === 'backup' ? 'saldo_backup_runner' : 'saldo_mail_worker'
   if (
     parsed.user !== `${role}.${new URL(runtime.supabaseUrl).hostname.split('.')[0]}` ||
