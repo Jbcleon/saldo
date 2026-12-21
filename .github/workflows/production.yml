@@ -2,7 +2,7 @@
 name: Production delivery
 on:
   workflow_run:
-    workflows: [CI, Security]
+    workflows: [CI]
     types: [completed]
     branches: [main]
 permissions:
@@ -14,12 +14,12 @@ concurrency:
 jobs:
   gate:
     if: >-
-      vars.SALDO_PRODUCTION_DELIVERY == 'approved' &&
+      github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 5
     outputs:
       eligible: ${{ steps.gate.outputs.eligible }}
       sha: ${{ steps.gate.outputs.sha }}
@@ -36,6 +36,7 @@ jobs:
         run: node ops/deployment/gate.mjs
         env:
           GH_TOKEN: ${{ github.token }}
+          SALDO_PRODUCTION_DELIVERY: ${{ vars.SALDO_PRODUCTION_DELIVERY }}
   deploy:
     needs: gate
     if: needs.gate.outputs.eligible == 'true'

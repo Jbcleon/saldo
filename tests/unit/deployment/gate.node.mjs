@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { eligible, protectionReady } from '../../../ops/deployment/gate.mjs'
+import { deliveryReadiness, protectionReady } from '../../../ops/deployment/gate.mjs'
 
 const sha = 'a'.repeat(40),
   repo = 'fixture/saldo'
-const run = { head_sha: sha, event: 'push', head_branch: 'main', head_repository: { full_name: repo }, name: 'CI' }
+const run = {
+  head_sha: sha,
+  event: 'push',
+  head_branch: 'main',
+  head_repository: { full_name: repo },
+  name: 'CI',
+  conclusion: 'success',
+}
 const event = { workflow_run: run, repository: { full_name: repo } }
 const runs = ['ci', 'security'].map((n, i) => ({
   ...run,
@@ -14,20 +21,25 @@ const runs = ['ci', 'security'].map((n, i) => ({
   conclusion: 'success',
 }))
 test('solo main del mismo repositorio con ambos controles aprobados', () =>
-  assert.equal(eligible(event, repo, sha, runs), true))
+  assert.equal(deliveryReadiness(event, repo, sha, runs), 'ready'))
 for (const patch of [
   { event: 'pull_request' },
+  { name: 'Security' },
+  { conclusion: 'failure' },
   { head_branch: 'development' },
   { head_sha: 'b'.repeat(40) },
   { head_repository: { full_name: 'other/saldo' } },
 ])
   test(`rechaza contexto distinto ${JSON.stringify(patch)}`, () =>
-    assert.equal(eligible({ ...event, workflow_run: { ...run, ...patch } }, repo, sha, runs), false))
-test('no basta un control', () => assert.equal(eligible(event, repo, sha, runs.slice(0, 1)), false))
+    assert.equal(deliveryReadiness({ ...event, workflow_run: { ...run, ...patch } }, repo, sha, runs), 'rejected'))
+test('no basta un control', () => assert.equal(deliveryReadiness(event, repo, sha, runs.slice(0, 1)), 'waiting'))
 test('un reintento fallido invalida el éxito previo', () =>
-  assert.equal(eligible(event, repo, sha, [...runs, { ...runs[0], id: 99, conclusion: 'failure' }]), false))
+  assert.equal(
+    deliveryReadiness(event, repo, sha, [...runs, { ...runs[0], id: 99, conclusion: 'failure' }]),
+    'rejected',
+  ))
 test('no acepta un estado pendiente', () =>
-  assert.equal(eligible(event, repo, sha, [runs[0], { ...runs[1], status: 'in_progress' }]), false))
+  assert.equal(deliveryReadiness(event, repo, sha, [runs[0], { ...runs[1], status: 'in_progress' }]), 'waiting'))
 
 const rules = [
   { type: 'pull_request', ruleset_id: 1 },

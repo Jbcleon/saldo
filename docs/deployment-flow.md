@@ -41,8 +41,8 @@ El rollback cambia el hosting; no revierte SQL. Producción utiliza su propia ba
 
 - `main` requiere PR, revisiones y checks obligatorios de CI y Security. Prohibir pushes directos, force-push, borrado y bypass incluso administrativo. Las comprobaciones de un workflow no sustituyen las reglas del servidor GitHub.
 - Validar reglas y checks efectivos antes de activar; el gate exige además reglas efectivas de main y sus rulesets activos sin bypass. No presupone que exista protección clásica ni cambia el ruleset vigente. Configurar el entorno GitHub `production` exclusivamente para `main`; las aprobaciones operativas iniciales no se sustituyen con una variable.
-- El consumidor `workflow_run` solo acepta `push` del mismo repositorio y `main`. Consulta ambos workflows por ruta y SHA, exige sus ejecuciones más recientes exitosas y descarta commits superados. No descarga artefactos de PR ni usa `pull_request_target`.
-- Concurrencia única sin cancelar una publicación en curso; el SHA público del deployment evita la segunda publicación cuando termina el otro workflow. Acciones fijadas por commit y tokens con privilegios mínimos.
+- El consumidor `workflow_run` solo acepta `push` del mismo repositorio y `main`. Se dispara al completar CI y espera hasta tres minutos si Security sigue pendiente. Consulta ambos workflows por ruta y SHA, exige sus ejecuciones más recientes exitosas y descarta commits superados. No descarga artefactos de PR ni usa `pull_request_target`.
+- Concurrencia única sin cancelar una publicación en curso; el SHA público del deployment evita otra publicación si se vuelve a ejecutar CI. Acciones fijadas por commit y tokens con privilegios mínimos. La lista permitida del repositorio debe incluir el SHA exacto de la acción de credenciales de AWS.
 - AWS usa OIDC con confianza exacta al repositorio y entorno `production`; política limitada a la app personal. Sin claves AWS persistentes. El rol de preview no puede desplegar producción. La creación de IAM y la activación requieren autorización independiente.
 
 ## Preparación y activación
