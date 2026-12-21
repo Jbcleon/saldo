@@ -40,6 +40,7 @@ export async function deliver({
     if (body.length > 256) throw Error()
     return JSON.parse(body).commit
   }
+  const activeDeployment = () => aws(['env', 'get', '--env', 'production']).ActiveDeployment
   let old, current
   try {
     if (
@@ -58,8 +59,10 @@ export async function deliver({
     if (app.Backend !== null) throw Error() // Supabase permanece como backend independiente.
     const config = parseJsonc(read('amplify.jsonc', 'utf8'))
     if (config.backend || (config.name !== undefined && config.name !== env.SALDO_PRODUCTION_APP)) throw Error()
-    old = aws(['deployment', 'get', '--env', 'production'])
-    if (old.Status !== 'SUCCEEDED' || old.Active !== true) throw Error() // Bootstrap separado y autorizado.
+    const active = activeDeployment()
+    if (active?.Status !== 'SUCCEEDED' || !active.DeploymentId) throw Error()
+    old = aws(['deployment', 'get', '--env', 'production', '--id', active.DeploymentId])
+    if (old.Status !== 'SUCCEEDED' || old.DeploymentId !== active.DeploymentId) throw Error()
     const alias = old.Aliases?.find((a) => a.Type === 'ENVIRONMENT')?.Url
     if (!alias || new URL(alias).protocol !== 'https:') throw Error()
     const previousSha = await version(alias)
@@ -103,7 +106,7 @@ export async function deliver({
     let good = false
     for (let attempt = 0; attempt < 6 && !good; attempt++) {
       try {
-        good = (await version(alias)) === env.DELIVERY_SHA
+        good = (await version(alias)) === env.DELIVERY_SHA && activeDeployment()?.DeploymentId === current.DeploymentId
       } catch {}
       if (!good && attempt < 5) await pause(10000)
     }
@@ -119,8 +122,7 @@ export async function deliver({
     // El rollback conserva exactamente el deployment conocido; nunca revierte SQL ni imprime respuestas con política IAM.
     if (current?.DeploymentId && old?.DeploymentId && env.SALDO_PRODUCTION_ROLLBACK === 'approved') {
       try {
-        const live = aws(['deployment', 'get', '--env', 'production'])
-        if (live.DeploymentId === current.DeploymentId && live.Active === true)
+        if (activeDeployment()?.DeploymentId === current.DeploymentId)
           aws(['deployment', 'promote', '--id', old.DeploymentId, '--env', 'production'])
       } catch {
         process.stderr.write('La recuperación del hosting requiere intervención operativa.')

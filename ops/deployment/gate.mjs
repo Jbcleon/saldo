@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, readFileSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 
-export function eligible(event, repository, mainSha, runs) {
+export function deliveryReadiness(event, repository, mainSha, runs) {
   const run = event.workflow_run
   if (
     !/^[a-f0-9]{40}$/.test(mainSha) ||
@@ -12,10 +13,11 @@ export function eligible(event, repository, mainSha, runs) {
     run.head_branch !== 'main' ||
     run.head_repository?.full_name !== repository ||
     event.repository?.full_name !== repository ||
-    !['CI', 'Security'].includes(run.name)
+    run.name !== 'CI' ||
+    run.conclusion !== 'success'
   )
-    return false
-  return ['.github/workflows/ci.yml', '.github/workflows/security.yml'].every((path) => {
+    return 'rejected'
+  const controls = ['.github/workflows/ci.yml', '.github/workflows/security.yml'].map((path) => {
     const candidates = runs
       .filter(
         (r) =>
@@ -26,10 +28,12 @@ export function eligible(event, repository, mainSha, runs) {
           r.head_repository?.full_name === repository,
       )
       .sort((a, b) => b.id - a.id)
-    return candidates[0]?.status === 'completed' && candidates[0]?.conclusion === 'success'
+    return candidates[0]
   })
+  if (controls.some((control) => control?.status === 'completed' && control.conclusion !== 'success')) return 'rejected'
+  return controls.every((control) => control?.status === 'completed') ? 'ready' : 'waiting'
 }
-export function protectionReady(rules, sets) {
+export function protectionReady(rules, sets, auditedRevisions) {
   const types = new Set(rules.map((r) => r.type))
   const contexts = new Set(
     rules
@@ -48,37 +52,73 @@ export function protectionReady(rules, sets) {
     [...ids].every((id) =>
       sets.some(
         (s) =>
-          s.id === id && s.enforcement === 'active' && Array.isArray(s.bypass_actors) && s.bypass_actors.length === 0,
+          s.id === id &&
+          s.enforcement === 'active' &&
+          typeof s.updated_at === 'string' &&
+          auditedRevisions?.[id] === s.updated_at &&
+          (s.bypass_actors === undefined || (Array.isArray(s.bypass_actors) && s.bypass_actors.length === 0)),
       ),
     )
   )
 }
+export function mergedThroughMain(pulls, repository, sha) {
+  return pulls.some(
+    (pull) =>
+      pull.merged_at &&
+      pull.state === 'closed' &&
+      pull.merge_commit_sha === sha &&
+      pull.base?.ref === 'main' &&
+      pull.base.repo?.full_name === repository,
+  )
+}
+async function approveDelivery() {
+  const authorization = process.env.SALDO_PRODUCTION_DELIVERY
+  if (!authorization) {
+    process.stdout.write('La publicación en producción todavía no está autorizada.\n')
+    return
+  }
+  if (authorization !== 'approved') throw Error()
+  const repository = process.env.GITHUB_REPOSITORY
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repository ?? '')) throw Error()
+  const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'))
+  const get = async (path) => {
+    const r = await fetch(`https://api.github.com/repos/${repository}/${path}`, {
+      headers: { Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: 'application/vnd.github+json' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(20000),
+    })
+    if (!r.ok) throw Error()
+    return r.json()
+  }
+  const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw Error()
+  if (event.workflow_run?.head_sha !== sha) return
+  const [rules, pulls] = await Promise.all([get('rules/branches/main'), get(`commits/${sha}/pulls`)])
+  const sets = await Promise.all([...new Set(rules.map((r) => r.ruleset_id))].map((id) => get(`rulesets/${id}`)))
+  const auditedRevisions = JSON.parse(process.env.SALDO_PRODUCTION_RULESETS ?? '{}')
+  if (!protectionReady(rules, sets, auditedRevisions) || !mergedThroughMain(pulls, repository, sha)) throw Error()
+  // CI dispara una sola vez por ejecución. Security puede terminar después.
+  for (let attempt = 0; attempt < 19; attempt++) {
+    const [main, data] = await Promise.all([
+      get('branches/main'),
+      get(`actions/runs?head_sha=${sha}&event=push&per_page=100`),
+    ])
+    if (main.commit.sha !== sha || event.workflow_run?.head_sha !== sha) return
+    if (main.protected !== true) throw Error()
+    const readiness = deliveryReadiness(event, repository, sha, data.workflow_runs)
+    if (readiness === 'rejected') throw Error()
+    if (readiness === 'ready') {
+      appendFileSync(process.env.GITHUB_OUTPUT, `eligible=true\nsha=${sha}\n`)
+      return
+    }
+    if (attempt < 18) await delay(10_000)
+  }
+  throw Error()
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const repository = process.env.GITHUB_REPOSITORY
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repository ?? '')) throw Error()
-    const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'))
-    const get = async (path) => {
-      const r = await fetch(`https://api.github.com/repos/${repository}/${path}`, {
-        headers: { Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: 'application/vnd.github+json' },
-        redirect: 'error',
-        signal: AbortSignal.timeout(20000),
-      })
-      if (!r.ok) throw Error()
-      return r.json()
-    }
-    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-    if (!/^[a-f0-9]{40}$/.test(sha)) throw Error()
-    const main = await get('branches/main')
-    const rules = await get('rules/branches/main')
-    const sets = await Promise.all([...new Set(rules.map((r) => r.ruleset_id))].map((id) => get(`rulesets/${id}`)))
-    const data = await get(`actions/runs?head_sha=${sha}&event=push&per_page=100`)
-    const ready =
-      main.commit.sha === sha &&
-      main.protected === true &&
-      protectionReady(rules, sets) &&
-      eligible(event, repository, sha, data.workflow_runs)
-    appendFileSync(process.env.GITHUB_OUTPUT, `eligible=${ready}\nsha=${ready ? sha : ''}\n`)
+    await approveDelivery()
   } catch {
     process.stderr.write('No se acreditaron los controles de publicación')
     process.exitCode = 1
