@@ -9,6 +9,7 @@ import { SpaceSchema, UNIT_CODES, UNITS } from '@/contracts'
 import { deploymentOf, personalSetupAllowed } from '@/infrastructure/deployment'
 import { runtimeOf } from '@/infrastructure/runtime'
 import { authOnlyClient } from '../_auth/server'
+import { signOutCurrent } from '../entrar/actions'
 import { initializeSpace } from './actions'
 
 export const metadata: Metadata = { title: 'Comenzar' }
@@ -32,13 +33,20 @@ export default async function StartPage() {
   if (space.state === 'ready' && candidate)
     return (
       <>
-        <PageHeader title="Tu acceso está preparado" lead="El espacio está vacío y protegido con MFA." />
+        <PageHeader title="Tu acceso está preparado" />
         <p className="mb-6 max-w-xl text-ink-soft">
           La importación y las operaciones financieras siguen cerradas hasta completar la activación.
         </p>
-        <Link href="/seguridad" className={buttonStyles({ variant: 'secondary' })}>
-          Administrar mi acceso
-        </Link>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <Link href="/seguridad" className="text-brand underline underline-offset-4">
+            Ajustes de seguridad
+          </Link>
+          <form action={signOutCurrent}>
+            <button type="submit" className={buttonStyles({ variant: 'quiet' })}>
+              Cerrar sesión
+            </button>
+          </form>
+        </div>
       </>
     )
   if (space.state === 'ready')

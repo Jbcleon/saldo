@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation'
 import type { FormState } from '@/components/forms/state'
+import { deploymentOf } from '@/infrastructure/deployment'
 import { authActionClient, signedActionClient } from '../_auth/action-client'
 
 export async function signIn(_previous: FormState, form: FormData): Promise<FormState> {
@@ -20,7 +21,7 @@ export async function signIn(_previous: FormState, form: FormData): Promise<Form
   } catch {
     return failed
   }
-  redirect('/')
+  redirect(deploymentOf(process.env).kind === 'candidate' ? '/comenzar' : '/')
 }
 
 export async function signOut() {

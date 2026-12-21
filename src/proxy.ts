@@ -67,11 +67,23 @@ export async function proxy(request: NextRequest) {
     deployment.kind === 'candidate' &&
     !(ACCESS_ROUTES as readonly string[]).includes(request.nextUrl.pathname) &&
     !PUBLIC_ASSETS.has(request.nextUrl.pathname)
-  )
+  ) {
+    const path = request.nextUrl.pathname
+    if (
+      ['GET', 'HEAD'].includes(request.method) &&
+      !path.startsWith('/api/') &&
+      !path.startsWith('/fuentes/outlook/')
+    ) {
+      const preparing = NextResponse.redirect(new URL('/comenzar', runtime.appOrigin), 303)
+      for (const cookie of response.cookies.getAll()) preparing.cookies.set(cookie)
+      preparing.headers.set('Cache-Control', PRIVATE_CACHE_CONTROL)
+      return preparing
+    }
     return new NextResponse(
       'El entorno personal está en preparación. Su activación requiere la revisión operacional.',
       { status: 503, headers: { 'Cache-Control': PRIVATE_CACHE_CONTROL } },
     )
+  }
   // Los cookies refrescados deben llegar al renderizado de esta misma solicitud.
   const next = NextResponse.next({ request })
   for (const cookie of response.cookies.getAll()) next.cookies.set(cookie)

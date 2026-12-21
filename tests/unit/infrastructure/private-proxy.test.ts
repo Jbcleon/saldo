@@ -178,3 +178,29 @@ it('permite verificar el SHA exacto del candidato y mantiene privadas las rutas 
     303,
   )
 })
+
+describe('navegación del acceso personal antes de habilitar finanzas', () => {
+  beforeEach(() => {
+    vi.stubEnv('SALDO_DEPLOYMENT_KIND', 'candidate')
+    vi.stubEnv('SALDO_PREVIEW_SUPABASE_URL', 'https://syntheticpreview.supabase.co')
+    vi.stubEnv('SALDO_PREVIEW_APP_ORIGIN', 'https://preview.example.test')
+  })
+
+  it.each(['/', '/movimientos'])('lleva %s a la preparación cuando hay sesión', async (path) => {
+    auth.getUser.mockResolvedValue({ data: { user: { id: 'synthetic' } }, error: null })
+    auth.refresh = true
+    const response = await proxy(request(path))
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toBe('https://saldo.example.test/comenzar')
+    expect(response.headers.get('cache-control')).toBe(PRIVATE_CACHE_CONTROL)
+    expect(response.cookies.get('__Host-saldo-session')?.value).toBe('refreshed')
+  })
+
+  it('sigue exigiendo el segundo factor inscrito y bloquea envíos a finanzas', async () => {
+    auth.getUser.mockResolvedValue({ data: { user: { id: 'synthetic' } }, error: null })
+    auth.assurance.mockResolvedValueOnce({ data: { currentLevel: 'aal1', nextLevel: 'aal2' }, error: null })
+    expect((await proxy(request('/movimientos'))).headers.get('location')).toBe('https://saldo.example.test/verificar')
+    const post = new NextRequest('https://saldo.example.test/movimientos', { method: 'POST' })
+    expect((await proxy(post)).status).toBe(503)
+  })
+})
