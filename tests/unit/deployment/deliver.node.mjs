@@ -11,7 +11,6 @@ async function scenario(options = {}) {
   let stage = 0
   const old = {
     Status: 'SUCCEEDED',
-    Active: true,
     DeploymentId: 'old',
     Aliases: [{ Type: 'ENVIRONMENT', Url: 'https://fixture.example.test' }],
   }
@@ -41,6 +40,13 @@ async function scenario(options = {}) {
             : ''
       if (args[0] === 'amplifygen3' && args[1] === 'help') return ''
       if (args[1] === 'app') return JSON.stringify({ Backend: options.backend ? {} : null })
+      if (args[1] === 'env')
+        return JSON.stringify({
+          ActiveDeployment: {
+            DeploymentId: stage ? (options.replaced ? 'other' : 'new') : 'old',
+            Status: 'SUCCEEDED',
+          },
+        })
       if (args[1] === 'deploy') {
         stage = 1
         return JSON.stringify({ Status: 'SUCCEEDED', DeploymentId: 'new' })
@@ -99,6 +105,14 @@ test('sin autorización no promueve rollback', async () => {
   assert.equal(r.result.state, 'failed')
   assert.equal(
     r.calls.some((c) => c.includes('promote')),
+    false,
+  )
+})
+test('si otra versión quedó activa no declara éxito ni promueve rollback', async () => {
+  const { result, calls } = await scenario({ replaced: true, rollback: true })
+  assert.equal(result.state, 'failed')
+  assert.equal(
+    calls.some((call) => call.includes('promote')),
     false,
   )
 })
