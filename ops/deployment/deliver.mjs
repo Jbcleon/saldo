@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { parseJsonc } from './jsonc.mjs'
 
@@ -7,6 +7,7 @@ export async function deliver({
   env = process.env,
   exec = execFileSync,
   read = readFileSync,
+  mkdir = mkdirSync,
   write = writeFileSync,
   send = fetch,
   pause = (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -56,7 +57,7 @@ export async function deliver({
     const app = aws(['app', 'get'])
     if (app.Backend !== null) throw Error() // Supabase permanece como backend independiente.
     const config = parseJsonc(read('amplify.jsonc', 'utf8'))
-    if (config.backend) throw Error()
+    if (config.backend || (config.name !== undefined && config.name !== env.SALDO_PRODUCTION_APP)) throw Error()
     old = aws(['deployment', 'get', '--env', 'production'])
     if (old.Status !== 'SUCCEEDED' || old.Active !== true) throw Error() // Bootstrap separado y autorizado.
     const alias = old.Aliases?.find((a) => a.Type === 'ENVIRONMENT')?.Url
@@ -92,8 +93,11 @@ export async function deliver({
       },
     ).trim()
     if (changed) throw Error()
-    write('public/deployment.json', `${JSON.stringify({ commit: env.DELIVERY_SHA })}\n`)
     if ((await mainSha()) !== env.DELIVERY_SHA) throw Error()
+    // Amplify requiere name en el archivo subido, incluso cuando recibe --app.
+    write('amplify.jsonc', `${JSON.stringify({ ...config, name: env.SALDO_PRODUCTION_APP }, null, 2)}\n`)
+    mkdir('public', { recursive: true })
+    write('public/deployment.json', `${JSON.stringify({ commit: env.DELIVERY_SHA })}\n`)
     current = aws(['deploy', '--env', 'production'])
     if (current.Status !== 'SUCCEEDED' || !current.DeploymentId) throw Error()
     let good = false

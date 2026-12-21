@@ -1,8 +1,8 @@
 {
-  // El flujo de entrega elige la app con --app a partir de la configuración del entorno.
+  // El flujo de entrega inserta name desde la configuración privada y pasa el mismo valor a --app.
   "deploy": {
-    "install": "corepack pnpm install --frozen-lockfile",
-    "build": "corepack pnpm exec adapter-nextjs",
+    "install": "corepack pnpm@9.12.2 install --frozen-lockfile",
+    "build": "./node_modules/.bin/adapter-nextjs",
     "output_directory": ".amplify"
   }
 }
