@@ -55,7 +55,7 @@ export function protectionReady(rules, sets, auditedRevisions) {
           s.id === id &&
           s.enforcement === 'active' &&
           typeof s.updated_at === 'string' &&
-          auditedRevisions?.[id] === s.updated_at &&
+          Date.parse(auditedRevisions?.[id]) === Date.parse(s.updated_at) &&
           (s.bypass_actors === undefined || (Array.isArray(s.bypass_actors) && s.bypass_actors.length === 0)),
       ),
     )
@@ -87,7 +87,7 @@ async function approveDelivery() {
       redirect: 'error',
       signal: AbortSignal.timeout(20000),
     })
-    if (!r.ok) throw Error()
+    if (!r.ok) throw new Error(`GitHub rechazó la consulta ${path.split('/')[0]} (HTTP ${r.status})`)
     return r.json()
   }
   const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
@@ -96,7 +96,9 @@ async function approveDelivery() {
   const [rules, pulls] = await Promise.all([get('rules/branches/main'), get(`commits/${sha}/pulls`)])
   const sets = await Promise.all([...new Set(rules.map((r) => r.ruleset_id))].map((id) => get(`rulesets/${id}`)))
   const auditedRevisions = JSON.parse(process.env.SALDO_PRODUCTION_RULESETS ?? '{}')
-  if (!protectionReady(rules, sets, auditedRevisions) || !mergedThroughMain(pulls, repository, sha)) throw Error()
+  if (!protectionReady(rules, sets, auditedRevisions))
+    throw new Error('La revisión de reglas activas de main no coincide')
+  if (!mergedThroughMain(pulls, repository, sha)) throw new Error('GitHub no acredita una PR integrada con este SHA')
   // CI dispara una sola vez por ejecución. Security puede terminar después.
   for (let attempt = 0; attempt < 19; attempt++) {
     const [main, data] = await Promise.all([
@@ -104,23 +106,28 @@ async function approveDelivery() {
       get(`actions/runs?head_sha=${sha}&event=push&per_page=100`),
     ])
     if (main.commit.sha !== sha || event.workflow_run?.head_sha !== sha) return
-    if (main.protected !== true) throw Error()
+    if (main.protected !== true) throw new Error('GitHub no confirma la protección de main')
     const readiness = deliveryReadiness(event, repository, sha, data.workflow_runs)
-    if (readiness === 'rejected') throw Error()
+    if (readiness === 'rejected') throw new Error('CI o Security no acredita este SHA en main')
     if (readiness === 'ready') {
       appendFileSync(process.env.GITHUB_OUTPUT, `eligible=true\nsha=${sha}\n`)
       return
     }
     if (attempt < 18) await delay(10_000)
   }
-  throw Error()
+  throw new Error('Se agotó la espera de los controles de main')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     await approveDelivery()
-  } catch {
-    process.stderr.write('No se acreditaron los controles de publicación')
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : ''
+    const safe =
+      /^(GitHub rechazó la consulta [a-z_]+ \(HTTP [1-5][0-9]{2}\)|La revisión de reglas activas de main no coincide|GitHub no acredita una PR integrada con este SHA|GitHub no confirma la protección de main|CI o Security no acredita este SHA en main|Se agotó la espera de los controles de main)$/.test(
+        reason,
+      )
+    process.stderr.write(safe ? reason : 'No se acreditaron los controles de publicación')
     process.exitCode = 1
   }
 }

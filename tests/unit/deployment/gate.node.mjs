@@ -61,6 +61,8 @@ const audited = { 1: revision }
 const sets = [{ id: 1, enforcement: 'active', updated_at: revision }]
 test('admite ruleset activo revisado con token de solo lectura', () =>
   assert.equal(protectionReady(rules, sets, audited), true))
+test('acepta la misma revisión que GitHub expresa con otro huso horario', () =>
+  assert.equal(protectionReady(rules, [{ ...sets[0], updated_at: '2026-12-12T16:48:48-03:00' }], audited), true))
 test('rechaza un ruleset modificado desde la revisión sin excepciones', () =>
   assert.equal(protectionReady(rules, sets, {}), false))
 test('rechaza bypass de reglas cuando la API lo muestra', () =>
