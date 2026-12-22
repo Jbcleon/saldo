@@ -45,6 +45,33 @@ test('un fallo en modo local nunca muestra la demostración', async ({ page }) =
   }
 })
 
+test('el alta de cuenta solo pide el monto y la tasa cuando corresponden', async ({ page }) => {
+  await page.goto(`${base}/cuentas/nueva`)
+  const currency = page.getByLabel('Moneda', { exact: true })
+  const initialBalance = page.getByLabel('Saldo inicial')
+  const amount = page.getByLabel('Cuánto')
+  const rate = page.getByLabel('Tasa en pesos')
+
+  await expect(amount).toBeVisible()
+  await expect(rate).toHaveCount(0)
+  await currency.selectOption('USD')
+  await expect(rate).toBeVisible()
+  await rate.fill('950,50')
+
+  await initialBalance.selectOption('unknown')
+  await expect(amount).toHaveCount(0)
+  await expect(rate).toHaveCount(0)
+  await expect(page.getByLabel('Fecha de apertura')).toBeVisible()
+
+  await initialBalance.selectOption('known')
+  await expect(amount).toBeVisible()
+  await expect(rate).toHaveValue('')
+  await currency.selectOption('CLP')
+  await expect(rate).toHaveCount(0)
+  await currency.selectOption('CLF')
+  await expect(rate).toHaveCount(0)
+})
+
 test('el formulario de cuenta valida en el servidor y es accesible', async ({ page }) => {
   await page.goto(`${base}/cuentas/nueva`)
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
