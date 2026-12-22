@@ -244,6 +244,26 @@ export function Review(props: ReviewProps) {
   const { record, proposal, basis, accounts, chosen } = props
   const { content, state } = record
   const account = accounts.find(({ id }) => id === record.accountId)
+  const alternatives = basis.accounts.filter(
+    (item) =>
+      item.status === 'open' &&
+      item.unit === record.account.unit &&
+      record.account.products.includes(item.productKind) &&
+      item.accountId !== record.accountId,
+  )
+  const accountForm = (
+    <ActionForm action={actions.assignImport} submitLabel={account ? 'Guardar cuenta' : 'Asignar cuenta'}>
+      {hidden(record.id)}
+      <Select label="¿De qué cuenta es?" name="accountId" required>
+        <option value="">Elige una cuenta</option>
+        {alternatives.map(({ accountId }) => (
+          <option key={accountId} value={accountId}>
+            {accounts.find(({ id }) => id === accountId)?.name}
+          </option>
+        ))}
+      </Select>
+    </ActionForm>
+  )
   const header = (
     <div className="mb-6">
       <p className="text-ink-soft text-sm">
@@ -262,6 +282,12 @@ export function Review(props: ReviewProps) {
         className="font-semibold text-3xl"
       />
       <p className="text-ink-soft text-sm">{account?.name ?? `Cuenta ${record.account.ref ?? 'sin identificar'}`}</p>
+      {state === 'pending' && account && alternatives.length ? (
+        <details className="mt-3">
+          <summary className="disclosure-trigger">Cambiar cuenta de este registro</summary>
+          {accountForm}
+        </details>
+      ) : null}
     </div>
   )
 
@@ -284,26 +310,10 @@ export function Review(props: ReviewProps) {
   }
 
   if (!account) {
-    const eligible = basis.accounts.filter(
-      (item) =>
-        item.status === 'open' &&
-        item.unit === record.account.unit &&
-        record.account.products.includes(item.productKind),
-    )
     return (
       <>
         {header}
-        <ActionForm action={actions.assignImport} submitLabel="Asignar cuenta">
-          {hidden(record.id)}
-          <Select label="¿De qué cuenta es?" name="accountId" required>
-            <option value="">Elige una cuenta</option>
-            {eligible.map(({ accountId }) => (
-              <option key={accountId} value={accountId}>
-                {accounts.find(({ id }) => id === accountId)?.name}
-              </option>
-            ))}
-          </Select>
-        </ActionForm>
+        {accountForm}
         <Dismiss recordId={record.id} />
       </>
     )
