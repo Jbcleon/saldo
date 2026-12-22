@@ -19,6 +19,7 @@ export function ActionForm({
   variant = 'primary',
   reference,
   className,
+  onReset,
   children,
 }: {
   action: (previous: FormState, form: FormData) => Promise<FormState>
@@ -27,6 +28,7 @@ export function ActionForm({
   /** Clave inicial generada en el servidor. Se omite en comandos que no la usan. */
   reference?: string
   className?: string
+  onReset?: () => void
   children?: ReactNode
 }) {
   const [state, dispatch, pending] = useActionState(action, IDLE)
@@ -48,7 +50,7 @@ export function ActionForm({
 
   const Icon = state.status === 'idle' ? null : ICON[state.status]
   return (
-    <form ref={form} action={dispatch} onSubmit={onSubmit} className={cn('entry-form', className)}>
+    <form ref={form} action={dispatch} onSubmit={onSubmit} onReset={onReset} className={cn('entry-form', className)}>
       {key === undefined ? null : <input type="hidden" name="reference" value={key} />}
       {children}
       <div className="form-actions">
