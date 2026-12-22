@@ -42,6 +42,7 @@ export const answerClosingPayment: Action = async (_, form) => run(handlers.answ
 export const confirmImport: Action = async (_, form) => run(imports.confirmImport, form)
 export const linkImport: Action = async (_, form) => run(imports.linkImport, form)
 export const assignImport: Action = async (_, form) => run(imports.assignImport, form)
+export const changeSourceAccount: Action = async (_, form) => run(imports.changeSourceAccount, form)
 export const dismissImport: Action = async (_, form) => run(imports.dismissImport, form)
 export const reopenImport: Action = async (_, form) => run(imports.reopenImport, form)
 export const saveStatement: Action = async (_, form) => run(imports.saveStatement, form)

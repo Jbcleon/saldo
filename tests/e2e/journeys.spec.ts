@@ -346,6 +346,7 @@ test('planificar: recurrencia, omisión, meta con reserva y calendario de un cr�
 
 test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano', async ({ page }) => {
   test.slow()
+  await createAccount(page, 'Corriente para corregir', 'Cuenta corriente', '0')
   await register(page, 'gasto', { Cuenta: 'Recorrido corriente', Importe: '1.234', Descripción: 'Anotado recorrido' })
   await expect(page.getByText('Movimiento registrado.')).toBeVisible()
 
@@ -369,7 +370,21 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   await expect(page.getByText(/3 por confirmar\./)).toBeVisible()
 
   await closeConsultation(page)
+  const links = await disclose(page, 'Cuentas vinculadas')
+  await links.getByLabel('Nueva cuenta', { exact: true }).selectOption({ label: 'Corriente para corregir' })
+  await links.getByRole('button', { name: 'Guardar vínculo' }).click()
+  await expect(links.getByText('Cuenta actual: Corriente para corregir')).toBeVisible()
+  await closeConsultation(page)
+
   await page.getByRole('link', { name: /Importado recorrido/ }).click()
+  for (const account of ['Corriente para corregir', 'Recorrido corriente']) {
+    await page.getByText('Cambiar cuenta de este registro', { exact: true }).click()
+    await page.getByLabel('¿De qué cuenta es?').selectOption({ label: account })
+    await page.getByRole('button', { name: 'Guardar cuenta' }).click()
+    await expect(page.getByText(account, { exact: true }).first()).toBeVisible()
+    await page.reload()
+    await expect(page.getByText(account, { exact: true }).first()).toBeVisible()
+  }
   await page.getByRole('button', { name: 'Confirmar gasto' }).click()
   await expect(page.getByRole('link', { name: 'Ver el movimiento' })).toBeVisible()
   await openMovement(page, 'Importado recorrido')

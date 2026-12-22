@@ -14,6 +14,7 @@ import {
   CategoryIdSchema,
   EntryIdSchema,
   InstitutionIdSchema,
+  LinkSourceAccountRequestSchema,
   ObligationRefSchema,
   type ResolveImportRecordRequest,
   ResolveImportRecordRequestSchema,
@@ -171,7 +172,8 @@ export const assignImport: Handler = async (app, form) => {
   const detail = await app.imports.record(recordId)
   if (!detail.ok) return outcome(detail, () => NO_READ)
   const { record } = detail.value
-  if (record.account.ref === null) {
+  if (record.state !== 'pending') throw new Invalid('Solo puedes cambiar la cuenta de registros por confirmar.')
+  if (record.account.ref === null || record.accountId !== null) {
     return resolve(app, { action: 'assign', recordId, accountId: account.id }, 'Cuenta asignada.')
   }
   const { institutionId, account: source } = record
@@ -179,6 +181,25 @@ export const assignImport: Handler = async (app, form) => {
     await app.imports.linkAccount({ institutionId, ref: record.account.ref, unit: source.unit, accountId: account.id }),
     () => ({ status: 'done', message: 'Cuenta asignada. También regirá para lo que llegue.' }),
   )
+}
+
+export const changeSourceAccount: Handler = async (app, form) => {
+  const request = parsed(LinkSourceAccountRequestSchema, {
+    institutionId: text(form, 'institutionId'),
+    ref: text(form, 'ref'),
+    unit: text(form, 'unit'),
+    accountId: text(form, 'accountId'),
+  })
+  const basis = await app.imports.basis()
+  if (!basis.ok) return outcome(basis, () => NO_READ)
+  const existing = basis.value.links.some(
+    (link) => link.institutionId === request.institutionId && link.ref === request.ref && link.unit === request.unit,
+  )
+  if (!existing) throw new Invalid('No se encontró el vínculo. Recarga Automatización.')
+  return outcome(await app.imports.linkAccount(request), () => ({
+    status: 'done',
+    message: 'Vínculo actualizado.',
+  }))
 }
 
 export const saveStatement: Handler = async (app, form) =>

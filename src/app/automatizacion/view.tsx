@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { ActionForm } from '@/components/forms/action-form'
+import { Select } from '@/components/forms/fields'
 import { buttonStyles } from '@/components/ui/button'
 import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatFullDay } from '@/components/ui/format'
@@ -58,6 +59,57 @@ function List({ records, names }: { records: ImportedRecord[]; names: Map<string
         <Pending key={record.id} record={record} account={names.get(record.accountId ?? '')} />
       ))}
     </ul>
+  )
+}
+
+function SourceAccountLinks({
+  basis,
+  institutions,
+  names,
+}: Pick<Props, 'basis' | 'institutions'> & { names: Map<string, string> }) {
+  if (!basis.links.length) return null
+
+  return (
+    <DetailDialog className="disclosure-trigger" title="Cuentas vinculadas" trigger="Cuentas vinculadas">
+      <p className="text-ink-soft text-sm">
+        El vínculo se usa en las próximas importaciones. Puedes corregir un registro que ya está por confirmar desde su
+        revisión.
+      </p>
+      <ul className="divide-y divide-rule">
+        {basis.links.map((link) => {
+          const { institutionId, ref, unit, accountId } = link
+          const institution = institutions.find(({ id }) => id === institutionId)?.name ?? institutionId
+          const alternatives = basis.accounts.filter(
+            (account) => account.status === 'open' && account.unit === unit && account.accountId !== accountId,
+          )
+          return (
+            <li key={JSON.stringify([institutionId, ref, unit])} className="space-y-2 py-4">
+              <h3 className="font-medium">
+                {institution} · {ref} · {unit}
+              </h3>
+              <p className="text-ink-soft text-sm">Cuenta actual: {names.get(accountId) ?? 'Sin nombre disponible'}</p>
+              {alternatives.length ? (
+                <ActionForm action={actions.changeSourceAccount} submitLabel="Guardar vínculo" variant="secondary">
+                  <input type="hidden" name="institutionId" value={institutionId} />
+                  <input type="hidden" name="ref" value={ref} />
+                  <input type="hidden" name="unit" value={unit} />
+                  <Select label="Nueva cuenta" name="accountId" required>
+                    <option value="">Elige una cuenta</option>
+                    {alternatives.map(({ accountId }) => (
+                      <option key={accountId} value={accountId}>
+                        {names.get(accountId)}
+                      </option>
+                    ))}
+                  </Select>
+                </ActionForm>
+              ) : (
+                <p className="text-ink-soft text-sm">No hay otra cuenta abierta en esta moneda.</p>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </DetailDialog>
   )
 }
 
@@ -127,6 +179,8 @@ export function Automation({
           ) : null}
         </Section>
       ) : null}
+
+      <SourceAccountLinks basis={basis} institutions={institutions} names={names} />
 
       {basis.batches.length ? (
         <DetailDialog
