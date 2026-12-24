@@ -4,6 +4,7 @@ import { type InspectedDocument, inspectDocument } from '@/application/ingestion
 import { readWith } from '@/application/ingestion/registry'
 import { type InstitutionId, InstitutionProfileSchema, type ParsedSource, type SourceSection } from '@/contracts'
 import { CATALOG, INSTITUTION_PROFILES } from '@/infrastructure/ingestion/catalog'
+import { PUBLIC_BANK_NOTIFICATION_SENDERS } from '@/infrastructure/ingestion/mail/public-senders'
 import {
   type AccountStatement,
   accountPdf,
@@ -243,6 +244,42 @@ describe('avisos por correo', () => {
     const section = read(mail(subject, text)) as SourceSection
     const { ref, unit, products } = section.account
     expect([ref, unit, products[0], ...(summary(section)[0] ?? [])]).toEqual(expected)
+  })
+
+  it.each([
+    ['Cargo en cuenta', 'cargo a cuenta', 'checking'],
+    ['Compra con tarjeta de crédito', 'tarjeta de crédito', 'credit_card'],
+  ])('lee el aviso autenticado de Edwards %s', (subject, product, expected) => {
+    const text = `Se ha realizado una compra por $2.340 con ${product} ****0088 en TIENDA EJEMPLO el 10/03/2026 10:00.`
+    const from = PUBLIC_BANK_NOTIFICATION_SENDERS[0]
+    const section = read(mail(subject, text, { from })) as SourceSection
+    expect(section.account).toMatchObject({
+      ref: '0088',
+      unit: 'CLP',
+      products: expected === 'credit_card' ? ['credit_card'] : ['checking', 'demand'],
+    })
+    expect(section.movements[0]).toMatchObject({ amount: { minor: '2340' }, direction: 'out', nature: 'purchase' })
+    expect(read(mail(subject, text, { from, authenticated: false }))).toEqual({ code: 'format_unrecognized' })
+  })
+
+  it('toma el origen de una transferencia propia y conserva un único aviso', () => {
+    const from = PUBLIC_BANK_NOTIFICATION_SENDERS[1]
+    const text = [
+      'Comprobante de transferencia entre tus cuentas',
+      'Origen',
+      'Tipo de cuenta Cuenta Vista',
+      'Número de cuenta 00-000-00088-01',
+      'Destino',
+      'Tipo de cuenta Cuenta Corriente',
+      'Número de cuenta 00-000-00044-01',
+      'Monto $12.340',
+      'Fecha y hora:',
+      'Martes 10 de marzo de 2026 10:00',
+    ].join('\n')
+    const section = read(mail('Transferencia entre mis cuentas', text, { from })) as SourceSection
+    expect(section.account).toMatchObject({ ref: '8801', products: ['demand'] })
+    expect(section.movements).toHaveLength(1)
+    expect(section.movements[0]).toMatchObject({ direction: 'out', nature: 'transfer', amount: { minor: '12340' } })
   })
 
   it('una compra en cuotas informa el total, no la cuota', () => {
