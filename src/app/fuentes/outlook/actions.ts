@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { receiveDetections } from '@/application/ingestion/detections'
+import { receiveRecentOutlook } from '@/application/ingestion/detections'
 import { mailHistoryPeriod } from '@/application/ingestion/history-period'
 import type { FormState } from '@/components/forms/state'
 import { createDetectionStore } from '@/infrastructure/db/detections'
@@ -122,12 +122,22 @@ export async function reviewOutlookDetections(_previous: FormState): Promise<For
     await verifiedMailSession(client)
     const session = getSession()
     if (!session) throw new Error()
-    const result = await receiveDetections(createDetectionStore(client), session.imports)
+    const basis = await session.imports.basis()
+    if (!basis.ok) throw new Error()
+    const result = await receiveRecentOutlook(createDetectionStore(client), session.imports, basis.value)
     if (!result.ok) throw new Error()
     revalidatePath('/automatizacion')
     return {
       status: 'done',
-      message: `${result.value.received} movimientos preparados para revisar; ${result.value.known} ya recibidos. No se confirmaron asientos.`,
+      message: [
+        `${result.value.received} movimientos preparados para revisar.`,
+        result.value.historical
+          ? `${result.value.historical} avisos quedaron en el historial o siguen sin una cuenta compatible.`
+          : '',
+        result.value.hasMore ? 'La revisión no alcanzó a terminar en este turno.' : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
     }
   } catch {
     return { status: 'error', message: 'No se pudieron preparar las detecciones. Lo ya recibido se conserva.' }

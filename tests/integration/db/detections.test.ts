@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { receiveDetections } from '@/application/ingestion/detections'
-import { money, ReceiveImportRequestSchema } from '@/contracts'
+import { receiveDetections, receiveRecentOutlook } from '@/application/ingestion/detections'
+import { AccountIdSchema, CalendarDateSchema, money, ReceiveImportRequestSchema } from '@/contracts'
 import { exportData, restoreData } from '@/infrastructure/db/backup'
 import { createDetectionStore } from '@/infrastructure/db/detections'
 import { asSession, createDatabase, schemaVersion, type TestDatabase, unwrap, user } from './harness'
@@ -88,6 +88,35 @@ it('no permite recibir una detección con un lote de otro propietario ni con un 
     ok: false,
     error: { code: 'not_found' },
   })
+})
+it('deja en el historial los avisos cubiertos por el saldo inicial de la cuenta vinculada', async () => {
+  const ledger = db.ledger(user(subject))
+  const accountId = AccountIdSchema.parse(randomUUID())
+  const older = AccountIdSchema.parse(randomUUID())
+  const result = unwrap(
+    await receiveRecentOutlook(store(), ledger.imports, {
+      accounts: [
+        {
+          accountId: older,
+          status: 'open',
+          unit: 'CLP',
+          productKind: 'checking',
+          openedOn: CalendarDateSchema.parse('2026-01-01'),
+        },
+        {
+          accountId,
+          status: 'open',
+          unit: 'CLP',
+          productKind: 'checking',
+          openedOn: CalendarDateSchema.parse('2026-01-15'),
+        },
+      ],
+      links: [{ institutionId: request.institutionId, ref: '1234', unit: 'CLP', accountId }],
+    }),
+  )
+  expect(result).toEqual({ received: 0, known: 0, historical: 1, hasMore: false })
+  expect(unwrap(await store().read({ after: null, kind: 'ready' })).records.map((row) => row.id)).toEqual([id])
+  expect(unwrap(await ledger.imports.basis()).pendingCount).toBe(0)
 })
 it('reintenta una recepción sin ACK con idempotencia y no crea asientos ni duplicados', async () => {
   const ledger = db.ledger(user(subject))
