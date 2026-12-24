@@ -313,3 +313,68 @@ it('declara sus capacidades y en qué se basa cada formato', () => {
   // Nada de esto se comprobó con un documento del banco.
   expect(profile?.sources.some(({ evidence }) => evidence === 'issuer')).toBe(false)
 })
+
+describe('avisos adicionales de Outlook', () => {
+  const [edwards, chile] = PUBLIC_BANK_NOTIFICATION_SENDERS
+  const cases = [
+    [
+      chile,
+      'Transferencias de Fondos a Medio de Pago Fintoc',
+      'Desde su Cuenta Corriente 123456789.\nFecha 10/06/2026\nMonto $12.000',
+      'out',
+      'transfer',
+      '6789',
+    ],
+    [
+      chile,
+      'Pago de Tarjeta de Crédito Nacional',
+      'Origen\nTipo de cuenta Cuenta Vista\nN° de cuenta 10-000-01234-56\nDestino\nN° de tarjeta ********9876\nTotal $67.450\nMonto $12.000\nFecha y Hora:\nMiércoles 10 de junio de 2026 10:00',
+      'out',
+      'card_payment',
+      '3456',
+    ],
+    [
+      chile,
+      'Aviso de transferencia de fondos',
+      'Ha efectuado una transferencia de fondos a tu cuenta.\n  Fecha 10/06/2026\nCuenta destino Cuenta Corriente\n\n  1234-5678\nMonto $12.000',
+      'in',
+      'transfer',
+      '5678',
+    ],
+    [
+      chile,
+      'Comprobante de Retiro Depósito',
+      'Cuenta Destino *****5678\nTipo Cuenta Cuenta Corriente\nMonto 12.000\nFecha y Hora:\nMiércoles 10 de junio de 2026 10:00',
+      'in',
+      'transfer',
+      '5678',
+    ],
+    [
+      edwards,
+      'Giro con Tarjeta de Débito',
+      'Giro en Cajero por $12.000 con cargo a Cuenta ****5678 el 10/06/2026',
+      'out',
+      'withdrawal',
+      '5678',
+    ],
+  ] as const
+  it.each(cases)(
+    'lee el aviso %s %s con fecha, signo y cuenta del movimiento',
+    (from, subject, text, direction, nature, ref) => {
+      const message = {
+        from,
+        subject,
+        text,
+        receivedAt: '2026-06-10T17:00:00.000Z',
+        authenticated: true,
+      } as MailMessage
+      const sources = CATALOG.institutions.flatMap((institution) => institution.mails)
+      const adapter = sources.find((source) => source.recognizes(message))
+      expect(adapter?.recognizes({ ...message, authenticated: false })).toBeNull()
+      if (!adapter) throw new Error('lector no encontrado')
+      const section = only(expectOk(adapter.parse(message)))
+      expect(section.account.ref).toBe(ref)
+      expect(section.movements[0]).toMatchObject({ direction, nature, amount: { minor: '12000', unit: 'CLP' } })
+    },
+  )
+})
