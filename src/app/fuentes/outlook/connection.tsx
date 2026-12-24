@@ -92,16 +92,21 @@ export async function OutlookConnection({ result }: { result?: string | undefine
             {detections ? (
               <div className="space-y-3">
                 <p className="text-ink-soft text-sm">
-                  {detections.counts.ready} listas para revisar · {detections.counts.document} cartolas ·{' '}
+                  {detections.counts.ready} avisos de movimientos · {detections.counts.document} cartolas ·{' '}
                   {detections.counts.unrecognized} no reconocidas · {detections.counts.untrusted} sin autenticidad
                   acreditada
                 </p>
                 {detections.counts.ready ? (
                   <ActionForm
                     action={reviewOutlookDetections}
-                    submitLabel="Preparar movimientos para revisar"
+                    submitLabel="Preparar movimientos recientes"
                     variant="secondary"
                   />
+                ) : null}
+                {detections.counts.ready ? (
+                  <p className="field-hint">
+                    Saldo prepara en bloque los avisos posteriores al saldo inicial de una cuenta compatible.
+                  </p>
                 ) : null}
                 {detections.counts.document ? (
                   <p className="field-hint">
