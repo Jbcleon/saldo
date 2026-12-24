@@ -223,6 +223,19 @@ describe('normalización del mensaje y procedencia', () => {
     expect(graphMessage({ ...graph('a'), internetMessageHeaders: [] })?.value.authenticated).toBe(false)
   })
 
+  it('acepta el identificador de Outlook con versión y rechaza otros identificadores', () => {
+    const verified = {
+      name: 'Authentication-Results',
+      value: 'mx.microsoft.com 1; spf=pass; dmarc=pass header.from=bancochile.cl',
+    }
+    const original = graph('a')
+    expect(graphMessage({ ...original, internetMessageHeaders: [verified] })?.value.authenticated).toBe(true)
+    for (const value of ['mx.microsoft.com 2', 'mx.microsoft.com.example 1', 'mx.google.com 1']) {
+      const other = { ...verified, value: verified.value.replace('mx.microsoft.com 1', value) }
+      expect(graphMessage({ ...original, internetMessageHeaders: [other, verified] })?.value.authenticated).toBe(false)
+    }
+  })
+
   it('rechaza cuerpos excesivos y fechas fuera del rango representable', () => {
     expect(instantOf(9e15)).toBeNull()
     expect(instantOf('sin fecha')).toBeNull()

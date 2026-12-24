@@ -67,8 +67,10 @@ export function graphMessage(message: GraphMessage): FeedItem<MailMessage> | nul
   if (message['@removed'] || receivedAt === null || !message.body || message.body.content.length > 200_000) return null
   const from = addressOf(message.from?.emailAddress?.address ?? '')
   const subject = message.subject ?? ''
-  // Exchange Online no firma su resultado con un identificador: vale el primero (por comprobar con un mensaje real).
-  const authenticated = isAuthentic(message.internetMessageHeaders ?? [], from, { authservId: null })
+  // En Outlook personal se observaron resultados de Exchange sin identificador y con mx.microsoft.com.
+  const headers = message.internetMessageHeaders ?? []
+  const authenticated =
+    isAuthentic(headers, from, { authservId: null }) || isAuthentic(headers, from, { authservId: 'mx.microsoft.com' })
   const text = bodyText(message.body.content, message.body.contentType)
   return { key: message.id, name: subject, receivedAt, value: { from, authenticated, subject, receivedAt, text } }
 }

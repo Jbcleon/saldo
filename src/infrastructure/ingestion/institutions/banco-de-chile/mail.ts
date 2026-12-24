@@ -2,6 +2,7 @@ import { civilDate } from '@/application/dates'
 import type { MailMessage, SourceAdapter } from '@/application/ingestion/adapters'
 import { fail, type MovementNature, ok, type ProductKind, type SourceMovement, type SourceProfile } from '@/contracts'
 import { foldText } from '@/domain/ingestion/text'
+import { PUBLIC_BANK_NOTIFICATION_SENDERS } from '../../mail/public-senders'
 import { movementOf } from '../../rows'
 import { parseAmount, parseDate, parseLongDate } from '../../values'
 
@@ -89,13 +90,14 @@ function read({ text, receivedAt }: MailMessage, { text: pattern, direction, nat
 const mailAdapter = (
   profile: Pick<SourceProfile, 'id' | 'label' | 'evidence' | 'products' | 'provides'>,
   notices: readonly Notice[],
+  matchesSender: (from: string) => boolean = (from) => DOMAIN.test(from),
 ): SourceAdapter<MailMessage> => ({
   profile: { ...profile, channel: 'email', formats: [] },
   version: 1,
   // Sin autenticar, cualquiera puede escribir el dominio del banco: ese mensaje no se lee.
   recognizes: ({ from, authenticated, subject }) =>
     authenticated &&
-    DOMAIN.test(from.trim().toLowerCase()) &&
+    matchesSender(from.trim().toLowerCase()) &&
     notices.some((notice) => notice.subject.test(foldText(subject)))
       ? 'certain'
       : null,
@@ -111,7 +113,101 @@ const mailAdapter = (
   },
 })
 
+const EDWARDS_PURCHASES: readonly Notice[] = [
+  {
+    subject: /^(cargo en cuenta|compra con tarjeta de credito)[.\s]*$/,
+    text: new RegExp(
+      `compra por ${AMOUNT}(?: en (?<count>\\d{1,2}) cuotas)? con (?:cargo a )?(?<product>Cuenta|Tarjeta de Crédito) ${REF} en ${PLACE} el ${ON}`,
+      'i',
+    ),
+    direction: 'out',
+    nature: 'purchase',
+    describe: (place) => place,
+  },
+]
+
+const OWN_TRANSFER: SourceAdapter<MailMessage> = {
+  profile: {
+    id: 'banco-de-chile.transferencias-propias' as SourceProfile['id'],
+    label: 'Transferencias entre tus cuentas',
+    evidence: 'third_party',
+    channel: 'email',
+    formats: [],
+    products: ['checking', 'demand', 'savings'],
+    provides: ['movements'],
+  },
+  version: 1,
+  recognizes: ({ from, authenticated, subject }) =>
+    authenticated &&
+    from.trim().toLowerCase() === PUBLIC_BANK_NOTIFICATION_SENDERS[1] &&
+    /^transferencia entre mis cuentas[.\s]*$/.test(foldText(subject))
+      ? 'certain'
+      : null,
+  parse: ({ text, receivedAt }) => {
+    const body = text.slice(0, MAX_TEXT).replace(/[^\S\n]+/g, ' ')
+    const origin = body.match(/^origen\s*\n([\s\S]{1,300}?)^destino[ \t]*$/im)?.[1] ?? ''
+    const accountNumber = origin.match(/(?:n[uú]mero|n[°º]) de cuenta[ :]+([0-9-]+)/i)?.[1]?.replace(/-/g, '')
+    const product = foldText(origin.match(/tipo de cuenta[ :]+([^\n]+)/i)?.[1] ?? '')
+    const products: ProductKind[] = /cuenta corriente/.test(product)
+      ? ['checking']
+      : /cuenta (vista|a la vista)/.test(product)
+        ? ['demand']
+        : /cuenta (de )?ahorro/.test(product)
+          ? ['savings']
+          : []
+    const amount = /^monto[ :]+(\$ ?[\d.]+)[ \t]*$/im.exec(body)?.[1] ?? ''
+    const minor = parseAmount(amount, 'CLP', 'es')
+    const dateLine = body.match(/^fecha[^\n]*\n([^\n]+)/im)?.[1] ?? ''
+    const occurredOn = parseLongDate(dateLine)
+    if (
+      !accountNumber ||
+      accountNumber.length < 4 ||
+      !products.length ||
+      minor === null ||
+      minor <= 0n ||
+      occurredOn === null ||
+      occurredOn > civilDate(new Date(receivedAt))
+    )
+      return fail('format_unrecognized', 'notice')
+    const movement = movementOf({
+      unit: 'CLP',
+      minor: -minor,
+      occurredOn,
+      nature: 'transfer',
+      description: 'Transferencia entre tus cuentas',
+      locator: 'Mensaje',
+    })
+    if (!movement) return fail('format_unrecognized', 'notice')
+    return ok({
+      issuedOn: null,
+      sections: [
+        {
+          account: { ref: accountNumber.slice(-4), unit: 'CLP', products },
+          period: null,
+          opening: null,
+          closing: null,
+          statement: null,
+          movements: [movement],
+        },
+      ],
+      notices: [],
+    })
+  },
+}
+
 export const MAILS: readonly SourceAdapter<MailMessage>[] = [
+  mailAdapter(
+    {
+      id: 'banco-de-chile.avisos-edwards' as SourceProfile['id'],
+      label: 'Compras y cargos de Banco Edwards',
+      evidence: 'third_party',
+      products: ['checking', 'demand', 'credit_card'],
+      provides: ['movements', 'installments', 'foreign_currency'],
+    },
+    EDWARDS_PURCHASES,
+    (from) => from === PUBLIC_BANK_NOTIFICATION_SENDERS[0],
+  ),
+  OWN_TRANSFER,
   mailAdapter(
     {
       ...{ id: 'banco-de-chile.avisos' as SourceProfile['id'], label: 'Avisos de compras, giros y transferencias' },

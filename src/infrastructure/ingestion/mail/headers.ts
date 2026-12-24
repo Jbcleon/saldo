@@ -39,7 +39,7 @@ export function isAuthentic(headers: readonly MailHeader[], from: string, trust:
   const [first = '', ...rest] = text.split(';').map((part) => part.trim())
   const signed = !first.includes('=')
   if (signed !== (trust.authservId !== null)) return false
-  if (signed && first.split(/\s+/)[0] !== trust.authservId) return false
+  if (signed && first !== trust.authservId && first !== `${trust.authservId} 1`) return false
   const dmarc = (signed ? rest : [first, ...rest]).filter((part) => part.startsWith('dmarc='))
   if (dmarc.length !== 1) return false
   const [result, ...properties] = (dmarc[0] ?? '').split(/\s+/)

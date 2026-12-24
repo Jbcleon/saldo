@@ -126,6 +126,13 @@ export class GraphMailboxClient {
     )
       throw new GraphReadError(400)
     const allowed = new Set(['$skiptoken', '$deltatoken', '$top', '$select', '$filter', '$orderby', 'changeType'])
+    // Graph pagina la lista histórica con un desplazamiento numérico, además de los tokens opacos.
+    if (
+      !delta &&
+      /^\d{1,10}$/.test(url.searchParams.get('$skip') ?? '') &&
+      url.searchParams.getAll('$skip').length === 1
+    )
+      allowed.add('$skip')
     if ([...url.searchParams.keys()].some((key) => !allowed.has(key))) throw new GraphReadError(400)
     return url
   }
