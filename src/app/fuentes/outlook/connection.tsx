@@ -41,7 +41,7 @@ export async function OutlookConnection({ result }: { result?: string | undefine
   }
   return (
     <Section title="Outlook">
-      <div className="max-w-2xl space-y-4">
+      <div className="max-w-2xl space-y-4 pb-6">
         {result === 'error' ? (
           <Notice title="No se completó la conexión">
             Vuelve a conectar Outlook desde aquí. No se importaron movimientos.
