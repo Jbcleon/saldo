@@ -20,6 +20,7 @@ export function ActionForm({
   reference,
   className,
   onReset,
+  successDurationMs,
   children,
 }: {
   action: (previous: FormState, form: FormData) => Promise<FormState>
@@ -29,10 +30,12 @@ export function ActionForm({
   reference?: string
   className?: string
   onReset?: () => void
+  successDurationMs?: number
   children?: ReactNode
 }) {
   const [state, dispatch, pending] = useActionState(action, IDLE)
   const [key, setKey] = useState(reference)
+  const [expiredSuccess, setExpiredSuccess] = useState<FormState | null>(null)
   const form = useRef<HTMLFormElement>(null)
 
   useEffect(() => {
@@ -40,6 +43,12 @@ export function ActionForm({
     form.current?.reset()
     setKey((current) => (current === undefined ? current : crypto.randomUUID()))
   }, [state])
+
+  useEffect(() => {
+    if (state.status !== 'done' || state.href || successDurationMs === undefined) return
+    const timeout = setTimeout(() => setExpiredSuccess(state), successDurationMs)
+    return () => clearTimeout(timeout)
+  }, [state, successDurationMs])
 
   // Enviado así, React no vacía el formulario cuando la acción responde con un error.
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -59,7 +68,7 @@ export function ActionForm({
         </button>
       </div>
       <div aria-live="polite" className="form-result">
-        {state.status !== 'idle' && Icon && !pending ? (
+        {state.status !== 'idle' && state !== expiredSuccess && Icon && !pending ? (
           <p className={cn('notice', state.status !== 'done' && 'notice-warning')}>
             <Icon aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
             <span className="min-w-0">

@@ -4,30 +4,21 @@ import { Section } from '@/components/ui/page-header'
 import { Notice } from '@/components/ui/states'
 import type { DetectionPage } from '@/contracts'
 import { createDetectionStore } from '@/infrastructure/db/detections'
-import { PostgresMailSources } from '@/infrastructure/ingestion/mail/jobs'
-import { outlookEnabled, withOutlookStore } from '@/infrastructure/ingestion/mail/runtime'
-import { verifiedMailSession } from '@/infrastructure/ingestion/mail/session'
+import { outlookEnabled } from '@/infrastructure/ingestion/mail/runtime'
 import { authenticatedClient } from '../../_auth/server'
 import { connectOutlook, disconnectOutlook, reviewOutlookDetections, syncOutlookNow } from './actions'
 import { OutlookHistoryForm } from './history-form'
+import { formatOutlookRevision, readOutlookStatus } from './status'
 
 /** No muestra controles de una integración que el despliegue aún no ha habilitado. */
 export async function OutlookConnection({ result }: { result?: string | undefined }) {
   if (!outlookEnabled(process.env)) return null
   const client = await authenticatedClient()
   let connected: boolean
-  let source: Awaited<ReturnType<PostgresMailSources['status']>> | null = null
+  let source: Awaited<ReturnType<typeof readOutlookStatus>>['source']
   let detections: DetectionPage | null = null
   try {
-    const session = await verifiedMailSession(client)
-    const connection = await withOutlookStore(process.env, session, async (store, _config, db) => {
-      const { connected } = await store.status()
-      const source =
-        connected && process.env.SALDO_MAIL_JOBS_ENABLED === 'approved'
-          ? await new PostgresMailSources(db, session).status().catch(() => null)
-          : null
-      return { connected, source }
-    })
+    const connection = await readOutlookStatus(client)
     connected = connection.connected
     source = connection.source
     if (source?.enabled) {
@@ -60,14 +51,7 @@ export async function OutlookConnection({ result }: { result?: string | undefine
                   · {source.job.detected} detectados
                 </p>
                 {source.job.lastSyncedAt ? (
-                  <p className="field-hint">
-                    Última revisión:{' '}
-                    {new Intl.DateTimeFormat('es-CL', {
-                      timeZone: 'America/Santiago',
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    }).format(new Date(source.job.lastSyncedAt))}
-                  </p>
+                  <p className="field-hint">Última revisión: {formatOutlookRevision(source.job.lastSyncedAt)}</p>
                 ) : null}
                 {source.job.error === 'unauthorized' ? (
                   <Notice title="Vuelve a conectar Outlook">
@@ -78,7 +62,12 @@ export async function OutlookConnection({ result }: { result?: string | undefine
                     {source.job.error ? (
                       <Notice title="La última revisión falló">Saldo reintentará automáticamente.</Notice>
                     ) : null}
-                    <ActionForm action={syncOutlookNow} submitLabel="Revisar ahora" variant="secondary" />
+                    <ActionForm
+                      action={syncOutlookNow}
+                      submitLabel="Revisar ahora"
+                      variant="secondary"
+                      successDurationMs={6000}
+                    />
                   </>
                 )}
               </>
