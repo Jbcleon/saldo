@@ -7,6 +7,7 @@ import { buttonStyles } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
 import { type MovementQuery, MovementQuerySchema } from '@/contracts'
+import { outlookEnabled } from '@/infrastructure/ingestion/mail/runtime'
 import { first, getMode, getReader, type SearchParams } from '../_data/reader'
 import { readMovementPage } from './read-page'
 
@@ -30,7 +31,10 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
   const reader = getReader(params)
   const query = parseQuery(params)
   const flow = flowOf(first(params.flujo))
-  const local = getMode() !== 'demo'
+  const mode = getMode()
+  const local = mode !== 'demo'
+  const showOutlook =
+    mode === 'private' && outlookEnabled(process.env) && process.env.SALDO_MAIL_JOBS_ENABLED === 'approved'
   const [page, accounts] = await Promise.all([readMovementPage(query, flow, reader), reader.accounts()])
 
   if (!page.ok || !accounts.ok) {
@@ -60,6 +64,13 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
           </Link>
         ) : null}
       </PageHeader>
+      {showOutlook ? (
+        <div className="pb-4">
+          <Link href="/movimientos/historial-outlook" className={buttonStyles()}>
+            Historial de Outlook
+          </Link>
+        </div>
+      ) : null}
       <MovementFilters key={next.toString()} query={query} flow={flow} accounts={accounts.value} filtered={filtered} />
 
       {query.status === 'needs_review' && page.value.items.length > 0 ? (
