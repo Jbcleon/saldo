@@ -20,6 +20,22 @@ describe('Graph de solo lectura y carpeta delimitada', () => {
     expect(new URL(String(url)).searchParams.get('$select')).not.toContain('body')
     expect(options).toMatchObject({ method: 'GET', redirect: 'error', credentials: 'omit' })
   })
+  it('sigue un desplazamiento de Graph solo en el historial de la misma carpeta', async () => {
+    const url = "https://graph.microsoft.com/v1.0/me/mailFolders('bank-folder')/messages"
+    const next = `${url}?$skip=25`
+    const send = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ value: [item], '@odata.nextLink': next }))
+      .mockResolvedValueOnce(Response.json({ value: [item] }))
+    const client = new GraphMailboxClient('bank-folder', async () => 'synthetic-token', send)
+    expect((await client.history(period)).next).toBe(next)
+    expect((await client.history(period, next)).items).toHaveLength(1)
+    await expect(client.history(period, `${url}?$skip=25&$skip=26`)).rejects.toThrow()
+    await expect(client.history(period, `${url}?$skip=invalid`)).rejects.toThrow()
+    await expect(client.changes(`${url}/delta?$skip=25`)).rejects.toThrow()
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
   it('rechaza enlaces de otra carpeta o servicio antes de enviar el token', async () => {
     const send = vi.fn<typeof fetch>()
     const client = new GraphMailboxClient('bank-folder', async () => 'synthetic-token', send)
