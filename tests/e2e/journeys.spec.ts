@@ -250,6 +250,17 @@ test('saldo inicial posterior y cierre piden confirmación', async ({ page }) =>
   await expect(closedAccount).toBeHidden()
   await page.getByText(/^Cuentas cerradas \(/).click()
   await expect(closedAccount).toBeVisible()
+  await page.goto(`${base}/cuentas/nueva`)
+  await page.getByLabel('Nombre').fill('Recorrido cuenta duplicada')
+  await page.getByLabel('Saldo inicial en la cuenta', { exact: true }).fill('0')
+  await page.getByRole('button', { name: 'Crear cuenta' }).click()
+  await page.getByRole('link', { name: 'Ver la cuenta' }).click()
+  await page.getByRole('button', { name: 'Eliminar cuenta', exact: true }).click()
+  const deletion = page.getByRole('dialog', { name: 'Eliminar cuenta' })
+  await deletion.getByLabel('Confirmo que quiero eliminar esta cuenta.').check()
+  await deletion.getByRole('button', { name: 'Eliminar definitivamente' }).click()
+  await expect(page).toHaveURL(`${base}/cuentas`)
+  await expect(page.getByRole('link', { name: /Recorrido cuenta duplicada/ })).toHaveCount(0)
 })
 
 async function closeConsultation(page: Page) {

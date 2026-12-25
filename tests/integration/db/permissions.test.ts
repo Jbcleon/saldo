@@ -62,9 +62,10 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
   },
   saldo_ledger: {
     'private.commands': 'SELECT, INSERT',
+    'private.deleted_accounts': 'SELECT, INSERT',
     'private.identity_links': 'SELECT, INSERT',
     // Solo la fecha de cierre, y el trigger impide cambiarla después.
-    'public.accounts': 'SELECT, INSERT, UPDATE (closed_on)',
+    'public.accounts': 'SELECT, INSERT, UPDATE (closed_on), DELETE',
     'public.audit_events': 'SELECT, INSERT',
     'public.card_statements': 'SELECT, INSERT',
     'public.card_terms': 'SELECT, INSERT',
@@ -119,6 +120,7 @@ const COMMANDS = [
   'archive_category',
   'classify_entry',
   'close_account',
+  'delete_unused_account',
   'create_category',
   'end_recurrence',
   'enqueue_review',

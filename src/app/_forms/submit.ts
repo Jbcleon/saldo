@@ -42,6 +42,7 @@ import {
   ClassifyEntryRequestSchema,
   CloseAccountRequestSchema,
   CreateCategoryRequestSchema,
+  DeleteUnusedAccountRequestSchema,
   EndRecurrenceRequestSchema,
   type FxQuote,
   type IdempotencyKey,
@@ -350,6 +351,18 @@ export const recordBalanceCut: Handler = async (app, form) => {
   return outcome(await recordBalanceCutCase(command, { ledger: app.ledger }), () => ({
     status: 'done',
     message: 'Saldo de corte registrado.',
+  }))
+}
+
+export const deleteUnusedAccount: Handler = async (app, form) => {
+  if (text(form, 'confirm') !== 'on') throw new Invalid('Confirma antes de eliminar la cuenta.')
+  const command = parsed(DeleteUnusedAccountRequestSchema, {
+    idempotency: keyOf(form),
+    accountId: text(form, 'accountId'),
+  })
+  return outcome(await app.ledger.deleteUnusedAccount(command), () => ({
+    status: 'done',
+    message: 'Cuenta eliminada.',
   }))
 }
 

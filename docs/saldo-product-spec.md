@@ -95,7 +95,7 @@ Escritorio: sidebar Inicio, Movimientos, Cuentas/Patrimonio, Tarjetas/Financiami
 |---|---|
 | Inicio | Liquidez, dinero libre y patrimonio; ingresos/gastos, proyección, obligaciones, estado de sincronización, acceso a revisión. |
 | Movimientos | Búsqueda, filtros, categorías/etiquetas, vistas guardadas, gráficos bajo demanda, detalle y evidencia, edición, división, vínculos, exportación. |
-| Cuentas/patrimonio | Vista híbrida, activos/pasivos, moneda base, valorizaciones y fechas, detalle de cada producto, alta/archivo con saldo inicial. |
+| Cuentas/patrimonio | Vista híbrida, activos/pasivos, moneda base, valorizaciones y fechas, detalle de cada producto, alta con saldo inicial, cierre con historial y eliminación de cuentas sin actividad ni vínculos. |
 | Tarjetas/financiamiento | Cupos, deuda, factura confirmada/estimada, calendarios de cuotas, tasas/comisiones, pagos y conciliación; detalle de préstamos. |
 | Planificación | Calendario diario, flujo y saldo mínimo, presupuestos, compromisos, simulador, escenarios guardados con comparación. |
 | Metas/inversiones | Reservas, aportes, progreso, valorizaciones, rendimiento e historial, activos y préstamos relacionados. |

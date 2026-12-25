@@ -15,6 +15,7 @@ export const ERROR_CODES = [
   /** También cuando la cuenta o el asiento existe pero es de otro propietario. */
   'not_found',
   'account_closed',
+  'account_in_use',
   /** Solo se cierra una cuenta con saldo cero: primero hay que transferirlo, pagarlo o registrar su destino. */
   'balance_not_zero',
   /** Solo se cierra una cuenta con apertura conocida: sin ella no se sabe si queda saldo. */

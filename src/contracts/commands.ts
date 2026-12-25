@@ -197,6 +197,9 @@ export const CloseAccountRequestSchema = z.strictObject({
 })
 export type CloseAccountRequest = z.infer<typeof CloseAccountRequestSchema>
 
+export const DeleteUnusedAccountRequestSchema = CloseAccountRequestSchema.omit({ closedOn: true })
+export type DeleteUnusedAccountRequest = z.infer<typeof DeleteUnusedAccountRequestSchema>
+
 export const SplitSchema = z.strictObject({ categoryId: CategoryIdSchema, amount: PositiveMoneySchema })
 export type Split = z.infer<typeof SplitSchema>
 
@@ -240,5 +243,6 @@ export const LEDGER_RPC = {
   open_account: { request: OpenAccountRequestSchema, response: OpenedAccountSchema },
   record_opening: { request: RecordOpeningRequestSchema, response: OpenedAccountSchema },
   record_balance_cut: { request: RecordBalanceCutSchema, response: RecordedBalanceCutSchema },
+  delete_unused_account: { request: DeleteUnusedAccountRequestSchema, response: ClosedAccountSchema },
   close_account: { request: CloseAccountRequestSchema, response: ClosedAccountSchema },
 } as const

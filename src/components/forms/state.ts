@@ -20,6 +20,8 @@ export const ERROR_MESSAGE: Record<ErrorCode, string> = {
   split_mismatch: 'La división debe sumar exactamente el importe del movimiento.',
   not_found: 'No encontramos ese registro.',
   account_closed: 'La cuenta está cerrada.',
+  account_in_use:
+    'Esta cuenta tiene movimientos, un saldo de corte o vínculos. Puedes conservar su historial al cerrarla.',
   balance_not_zero: 'Solo se puede cerrar una cuenta con saldo cero. Transfiere o paga el saldo primero.',
   balance_unknown: 'Primero registra el saldo inicial: sin él no se sabe si queda saldo.',
   already_opened: 'La cuenta ya tiene un saldo inicial.',
