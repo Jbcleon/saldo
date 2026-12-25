@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { civilDate } from '@/application/dates'
 import { ActionForm } from '@/components/forms/action-form'
 import { Section } from '@/components/ui/page-header'
@@ -81,17 +82,25 @@ export async function OutlookConnection({ result }: { result?: string | undefine
               <p className="field-hint">La importación aún no está disponible.</p>
             )}
             {(detections?.counts.ready ?? 0) > 0 && !needsReconnect ? (
-              <ActionForm
-                action={reviewOutlookDetections}
-                submitLabel="Buscar movimientos para confirmar"
-                variant="secondary"
-                successDurationMs={7000}
-              >
-                <p className="text-ink-soft text-sm">
-                  Prepara los avisos posteriores al saldo inicial de una cuenta compatible. Los resultados aparecen en
-                  Por confirmar.
-                </p>
-              </ActionForm>
+              <div className="space-y-3">
+                <ActionForm
+                  action={reviewOutlookDetections}
+                  submitLabel="Preparar avisos recientes"
+                  variant="secondary"
+                  successDurationMs={7000}
+                >
+                  <p className="text-ink-soft text-sm">
+                    Prepara los avisos posteriores al saldo inicial de una cuenta compatible. Los resultados aparecen en
+                    Por confirmar.
+                  </p>
+                </ActionForm>
+                <Link
+                  href="/movimientos/historial-outlook"
+                  className="inline-flex min-h-11 items-center text-brand text-sm underline underline-offset-4"
+                >
+                  Ver historial de Outlook
+                </Link>
+              </div>
             ) : null}
             {!needsReconnect ? (
               <details className="border-rule border-t pt-3">
