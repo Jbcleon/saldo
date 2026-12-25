@@ -393,6 +393,7 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   await page.getByRole('button', { name: 'Confirmar gasto' }).click()
   await expect(page.getByRole('link', { name: 'Ver el movimiento' })).toBeVisible()
   await openMovement(page, 'Importado recorrido')
+  await page.getByRole('button', { name: 'Ver origen', exact: true }).click()
   await expect(page.getByText('Se importó desde aquí.')).toBeVisible()
 
   await page.goto(`${base}/automatizacion`)
@@ -400,6 +401,7 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   await page.getByRole('button', { name: 'Es el mismo' }).click()
   await expect(page.getByRole('button', { name: 'Volver a revisar' })).toBeVisible()
   await openMovement(page, 'Anotado recorrido')
+  await page.getByRole('button', { name: 'Ver origen', exact: true }).click()
   await expect(page.getByText('Se vinculó como respaldo.')).toBeVisible()
 
   await page.goto(`${base}/automatizacion`)
@@ -414,6 +416,7 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   await page.getByRole('button', { name: 'Confirmar devolución' }).click()
   await expect(page.getByRole('link', { name: 'Ver el movimiento' })).toBeVisible()
   await openMovement(page, 'Devolución importada')
+  await page.getByRole('button', { name: 'Ver origen', exact: true }).click()
   await expect(page.getByText('Se importó desde aquí.')).toBeVisible()
   await expectBalance(page, 'Recorrido corriente', '$1.932')
   await page.goto(`${base}/automatizacion`)
