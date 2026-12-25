@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { PageHeader } from '@/components/ui/page-header'
+import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError } from '@/components/ui/states'
 import { Unavailable } from '@/components/ui/unavailable'
 import { deploymentOf } from '@/infrastructure/deployment'
@@ -33,23 +33,24 @@ export default async function AutomationPage({ searchParams }: { searchParams: P
   ])
   return (
     <>
-      <PageHeader title="Automatización">
-        {basis.ok && accounts.ok && categories.ok ? (
-          <DocumentImport
-            institutions={INSTITUTION_PROFILES}
-            samples={getMode() === 'private' && deploymentOf(process.env).kind === 'synthetic'}
-          />
-        ) : null}
-      </PageHeader>
+      <PageHeader title="Automatización" />
       <OutlookConnection result={outlook} />
       {basis.ok && accounts.ok && categories.ok ? (
-        <Automation
-          samples={deploymentOf(process.env).kind === 'synthetic'}
-          basis={basis.value}
-          institutions={INSTITUTION_PROFILES}
-          accounts={accounts.value}
-          categories={categories.value}
-        />
+        <>
+          <Automation
+            samples={deploymentOf(process.env).kind === 'synthetic'}
+            basis={basis.value}
+            institutions={INSTITUTION_PROFILES}
+            accounts={accounts.value}
+            categories={categories.value}
+          />
+          <Section title="Importación manual">
+            <DocumentImport
+              institutions={INSTITUTION_PROFILES}
+              samples={getMode() === 'private' && deploymentOf(process.env).kind === 'synthetic'}
+            />
+          </Section>
+        </>
       ) : (
         <LoadError />
       )}
