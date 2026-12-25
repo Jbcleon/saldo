@@ -119,7 +119,8 @@ export function Automation({
   accounts,
   categories,
   samples = true,
-}: Props & { samples?: boolean }) {
+  showDocumentSample = false,
+}: Props & { samples?: boolean; showDocumentSample?: boolean }) {
   const names = new Map(accounts.map(({ id, name }) => [id, name]))
   const email = basis.connections.find(({ channel }) => channel === 'email')
   return (
@@ -183,90 +184,97 @@ export function Automation({
         </Section>
       ) : null}
 
-      <details className="border-rule border-t pt-4">
-        <summary className="disclosure-trigger">Más opciones de importación</summary>
-        <div className="mt-4 flex flex-wrap gap-3">
-          <SourceAccountLinks basis={basis} institutions={institutions} names={names} />
+      <Section title="Importación manual">
+        <DocumentImport institutions={institutions} samples={showDocumentSample} />
+        <details className="mt-3">
+          <summary className="disclosure-trigger">Más opciones de importación</summary>
+          <div className="mt-2 flex flex-wrap gap-3">
+            <SourceAccountLinks basis={basis} institutions={institutions} names={names} />
 
-          {basis.batches.length ? (
-            <DetailDialog
-              className="disclosure-trigger"
-              title={<>Documentos recibidos ({basis.batches.length})</>}
-              trigger={<>Documentos recibidos ({basis.batches.length})</>}
-            >
-              <ul className="mt-2 divide-y divide-rule">
-                {basis.batches.map((batch) => (
-                  <li key={batch.id} className="py-3 text-sm">
-                    <p className="break-words font-medium">{batch.name}</p>
-                    <p className="text-ink-soft">
-                      {CHANNEL_LABEL[basis.connections.find(({ id }) => id === batch.connectionId)?.channel ?? 'file']},{' '}
-                      {formatFullDay(batch.receivedAt.slice(0, 10))}: {batch.records.pending} por confirmar,{' '}
-                      {batch.records.confirmed} importados, {batch.records.linked} conciliados,{' '}
-                      {batch.records.dismissed} descartados.
-                    </p>
-                    {batch.notices.map((notice) => (
-                      <p key={`${notice.code}${notice.locator}`} className="text-negative">
-                        {NOTICE_LABEL[notice.code]}
-                        {notice.locator ? ` (${notice.locator})` : ''}
+            {basis.batches.length ? (
+              <DetailDialog
+                className="disclosure-trigger"
+                title={<>Documentos recibidos ({basis.batches.length})</>}
+                trigger={<>Documentos recibidos ({basis.batches.length})</>}
+              >
+                <ul className="mt-2 divide-y divide-rule">
+                  {basis.batches.map((batch) => (
+                    <li key={batch.id} className="py-3 text-sm">
+                      <p className="break-words font-medium">{batch.name}</p>
+                      <p className="text-ink-soft">
+                        {
+                          CHANNEL_LABEL[
+                            basis.connections.find(({ id }) => id === batch.connectionId)?.channel ?? 'file'
+                          ]
+                        }
+                        , {formatFullDay(batch.receivedAt.slice(0, 10))}: {batch.records.pending} por confirmar,{' '}
+                        {batch.records.confirmed} importados, {batch.records.linked} conciliados,{' '}
+                        {batch.records.dismissed} descartados.
                       </p>
-                    ))}
-                  </li>
-                ))}
-              </ul>
-            </DetailDialog>
-          ) : null}
-
-          {basis.rules.length ? (
-            <DetailDialog
-              className="disclosure-trigger"
-              title={<>Reglas de categoría ({basis.rules.length})</>}
-              trigger={<>Reglas de categoría ({basis.rules.length})</>}
-            >
-              <ul className="mt-2 divide-y divide-rule">
-                {basis.rules.map((rule) => (
-                  <li key={rule.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                    <span>
-                      «{rule.contains}»: {categories.find(({ id }) => id === rule.categoryId)?.name ?? 'Categoría'}
-                      {rule.enabled ? '' : ' (desactivada)'}
-                    </span>
-                    <ActionForm
-                      action={actions.toggleRule}
-                      reference={randomUUID()}
-                      submitLabel={rule.enabled ? 'Desactivar' : 'Activar'}
-                      variant="secondary"
-                    >
-                      <input type="hidden" name="ruleId" value={rule.id} />
-                    </ActionForm>
-                  </li>
-                ))}
-              </ul>
-            </DetailDialog>
-          ) : null}
-
-          <DetailDialog
-            className="disclosure-trigger"
-            title={<>Formatos que se reconocen</>}
-            trigger={<>Formatos que se reconocen</>}
-          >
-            {institutions.map((institution) => (
-              <div key={institution.id}>
-                <h3 className="mt-3 font-medium">{institution.name}</h3>
-                <ul className="divide-y divide-rule">
-                  {institution.sources.map((source) => (
-                    <li key={source.id} className="py-2 text-sm">
-                      <p>
-                        {source.label}
-                        {source.formats.length ? ` (${source.formats.join(', ').toUpperCase()})` : ' (correo)'}
-                      </p>
-                      <p className="text-ink-soft">{EVIDENCE_LABEL[source.evidence]}</p>
+                      {batch.notices.map((notice) => (
+                        <p key={`${notice.code}${notice.locator}`} className="text-negative">
+                          {NOTICE_LABEL[notice.code]}
+                          {notice.locator ? ` (${notice.locator})` : ''}
+                        </p>
+                      ))}
                     </li>
                   ))}
                 </ul>
-              </div>
-            ))}
-          </DetailDialog>
-        </div>
-      </details>
+              </DetailDialog>
+            ) : null}
+
+            {basis.rules.length ? (
+              <DetailDialog
+                className="disclosure-trigger"
+                title={<>Reglas de categoría ({basis.rules.length})</>}
+                trigger={<>Reglas de categoría ({basis.rules.length})</>}
+              >
+                <ul className="mt-2 divide-y divide-rule">
+                  {basis.rules.map((rule) => (
+                    <li key={rule.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                      <span>
+                        «{rule.contains}»: {categories.find(({ id }) => id === rule.categoryId)?.name ?? 'Categoría'}
+                        {rule.enabled ? '' : ' (desactivada)'}
+                      </span>
+                      <ActionForm
+                        action={actions.toggleRule}
+                        reference={randomUUID()}
+                        submitLabel={rule.enabled ? 'Desactivar' : 'Activar'}
+                        variant="secondary"
+                      >
+                        <input type="hidden" name="ruleId" value={rule.id} />
+                      </ActionForm>
+                    </li>
+                  ))}
+                </ul>
+              </DetailDialog>
+            ) : null}
+
+            <DetailDialog
+              className="disclosure-trigger"
+              title={<>Formatos que se reconocen</>}
+              trigger={<>Formatos que se reconocen</>}
+            >
+              {institutions.map((institution) => (
+                <div key={institution.id}>
+                  <h3 className="mt-3 font-medium">{institution.name}</h3>
+                  <ul className="divide-y divide-rule">
+                    {institution.sources.map((source) => (
+                      <li key={source.id} className="py-2 text-sm">
+                        <p>
+                          {source.label}
+                          {source.formats.length ? ` (${source.formats.join(', ').toUpperCase()})` : ' (correo)'}
+                        </p>
+                        <p className="text-ink-soft">{EVIDENCE_LABEL[source.evidence]}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </DetailDialog>
+          </div>
+        </details>
+      </Section>
     </>
   )
 }

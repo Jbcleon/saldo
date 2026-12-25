@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { civilDate } from '@/application/dates'
 import { ActionForm } from '@/components/forms/action-form'
+import { DetailDialog } from '@/components/ui/detail-dialog'
 import { Section } from '@/components/ui/page-header'
 import { Notice } from '@/components/ui/states'
 import type { DetectionPage } from '@/contracts'
@@ -35,7 +36,44 @@ export async function OutlookConnection({ result }: { result?: string | undefine
   const needsReconnect = job?.error === 'unauthorized'
 
   return (
-    <Section title="Outlook">
+    <Section
+      title="Outlook"
+      action={
+        connected && !needsReconnect ? (
+          <DetailDialog title="Configuración de Outlook" trigger="Configurar Outlook">
+            <div className="space-y-5">
+              {job ? (
+                <details>
+                  <summary className="disclosure-trigger">Cambiar carpeta y fechas</summary>
+                  <div className="mt-4">
+                    <OutlookHistoryForm today={civilDate(new Date())} />
+                  </div>
+                </details>
+              ) : null}
+              {detections ? (
+                <div className="space-y-2 text-ink-soft text-sm">
+                  <p>
+                    {detections.counts.ready} avisos · {detections.counts.document} cartolas ·{' '}
+                    {detections.counts.unrecognized} correos no reconocidos · {detections.counts.untrusted} sin
+                    autenticidad acreditada
+                  </p>
+                  {detections.counts.document ? (
+                    <p>Para cargar una cartola, descárgala de Outlook y usa Importar documento.</p>
+                  ) : null}
+                </div>
+              ) : source?.enabled && job ? (
+                <p className="field-hint">El recuento de correos no está disponible en este momento.</p>
+              ) : null}
+              <ActionForm action={disconnectOutlook} submitLabel="Desconectar Outlook" variant="secondary">
+                <p className="text-ink-soft text-sm">
+                  Acceso de solo lectura. Al desconectar se conservan los movimientos confirmados.
+                </p>
+              </ActionForm>
+            </div>
+          </DetailDialog>
+        ) : null
+      }
+    >
       <div className="max-w-2xl space-y-5">
         {result === 'error' ? (
           <Notice title="No se completó la conexión">Intenta conectar Outlook de nuevo.</Notice>
@@ -82,7 +120,8 @@ export async function OutlookConnection({ result }: { result?: string | undefine
               <p className="field-hint">La importación aún no está disponible.</p>
             )}
             {(detections?.counts.ready ?? 0) > 0 && !needsReconnect ? (
-              <div className="space-y-3">
+              <div className="space-y-3 rounded-xl bg-paper p-4 sm:p-5">
+                <h3 className="font-medium">Avisos bancarios</h3>
                 <ActionForm
                   action={reviewOutlookDetections}
                   submitLabel="Preparar avisos recientes"
@@ -90,8 +129,7 @@ export async function OutlookConnection({ result }: { result?: string | undefine
                   successDurationMs={7000}
                 >
                   <p className="text-ink-soft text-sm">
-                    Prepara los avisos posteriores al saldo inicial de una cuenta compatible. Los resultados aparecen en
-                    Por confirmar.
+                    Envía los avisos recientes de cuentas compatibles a Por confirmar.
                   </p>
                 </ActionForm>
                 <Link
@@ -101,40 +139,6 @@ export async function OutlookConnection({ result }: { result?: string | undefine
                   Ver historial de Outlook
                 </Link>
               </div>
-            ) : null}
-            {!needsReconnect ? (
-              <details className="border-rule border-t pt-3">
-                <summary className="disclosure-trigger">Opciones de Outlook</summary>
-                <div className="mt-4 space-y-5">
-                  {job ? (
-                    <details>
-                      <summary className="disclosure-trigger">Cambiar carpeta y fechas</summary>
-                      <div className="mt-4">
-                        <OutlookHistoryForm today={civilDate(new Date())} />
-                      </div>
-                    </details>
-                  ) : null}
-                  {detections ? (
-                    <div className="space-y-2 text-ink-soft text-sm">
-                      <p>
-                        {detections.counts.ready} avisos · {detections.counts.document} cartolas ·{' '}
-                        {detections.counts.unrecognized} correos no reconocidos · {detections.counts.untrusted} sin
-                        autenticidad acreditada
-                      </p>
-                      {detections.counts.document ? (
-                        <p>Para cargar una cartola, descárgala de Outlook y usa Importar documento.</p>
-                      ) : null}
-                    </div>
-                  ) : source?.enabled && job ? (
-                    <p className="field-hint">El recuento de correos no está disponible en este momento.</p>
-                  ) : null}
-                  <ActionForm action={disconnectOutlook} submitLabel="Desconectar Outlook" variant="secondary">
-                    <p className="text-ink-soft text-sm">
-                      Acceso de solo lectura. Al desconectar se conservan los movimientos confirmados.
-                    </p>
-                  </ActionForm>
-                </div>
-              </details>
             ) : null}
           </>
         ) : (

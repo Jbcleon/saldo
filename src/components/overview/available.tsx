@@ -90,6 +90,7 @@ export function Available({
   detailed = true,
   summaryAction,
   planned,
+  summaryAvailability,
   horizonControl,
   reviewAction,
 }: {
@@ -97,14 +98,16 @@ export function Available({
   detailed?: boolean
   summaryAction?: ReactNode
   planned?: Planned
+  summaryAvailability?: Availability
   horizonControl?: ReactNode
   reviewAction?: ReactNode
 }) {
-  const figures = planned?.availability ?? overview
+  const projection = planned?.availability ?? summaryAvailability
+  const figures = projection ?? overview
   const widths = detailed ? shares(figures) : null
   const overdrawn = figures.free.state !== 'unknown' && figures.free.value.minor.startsWith('-')
-  const unconfirmed = planned?.availability.unconfirmed.length ?? 0
-  const possiblyPaid = planned?.availability.possiblyPaid.length ?? 0
+  const unconfirmed = projection?.unconfirmed.length ?? 0
+  const possiblyPaid = projection?.possiblyPaid.length ?? 0
   const lines = planned && detailed ? linesOf(planned) : null
   return (
     <section aria-labelledby="disponible" className={cn('availability', !detailed && 'availability-summary')}>
@@ -113,9 +116,7 @@ export function Available({
           Puedes gastar
         </h2>
         <Measured value={figures.free} className="available-amount" />
-        {planned ? (
-          <p className="mt-2 text-ink-soft text-sm">Hasta el {formatFullDay(planned.availability.until)}.</p>
-        ) : null}
+        {projection ? <p className="mt-2 text-ink-soft text-sm">Hasta el {formatFullDay(projection.until)}.</p> : null}
         {overdrawn ? <p className="mt-3 text-negative">Lo comprometido y reservado supera tu dinero líquido.</p> : null}
         <div className="available-alerts">
           {reviewAction}
