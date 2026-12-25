@@ -4,6 +4,8 @@ import { expect, test } from '@playwright/test'
 test('los desgloses abren un diálogo sin mover la página y devuelven el foco', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('link', { name: 'Ver desglose', exact: true }).click()
+  await expect(page).toHaveURL(/\/desglose$/)
+  await expect(page.getByRole('heading', { name: 'Ingresos y gastos por mes' })).toBeVisible()
   const trigger = page.locator('button.figure-summary').filter({ hasText: 'Tu dinero líquido' })
   const before = await trigger.boundingBox()
   await trigger.focus()
