@@ -145,6 +145,15 @@ button:active {
 .availability {
   padding: 4px 0 28px;
 }
+/* Inicio concentra la decisión principal en una sola superficie. */
+.availability.availability-summary {
+  display: block;
+  padding: clamp(20px, 4vw, 36px);
+  margin-bottom: clamp(20px, 4vw, 36px);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--paper);
+}
 .available-amount {
   margin-top: 10px;
   font-size: clamp(40px, 11vw, 72px);

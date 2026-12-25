@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 
 test('los desgloses abren un diálogo sin mover la página y devuelven el foco', async ({ page }) => {
   await page.goto('/')
+  await page.getByRole('link', { name: 'Ver desglose', exact: true }).click()
   const trigger = page.locator('button.figure-summary').filter({ hasText: 'Tu dinero líquido' })
   const before = await trigger.boundingBox()
   await trigger.focus()
@@ -26,6 +27,7 @@ test('los desgloses abren un diálogo sin mover la página y devuelven el foco',
 
 test('el diálogo cabe en claro y oscuro y cierra al tocar fuera', async ({ page }) => {
   await page.goto('/')
+  await page.getByRole('link', { name: 'Ver desglose', exact: true }).click()
   for (const theme of ['light', 'dark']) {
     await page.evaluate((value) => {
       document.documentElement.dataset.theme = value

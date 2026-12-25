@@ -19,15 +19,16 @@ import { HorizonNav } from './horizon-nav'
 
 export default async function HomePage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams
+  const detailed = first(params.vista) === 'detalle'
   const reader = getReader(params)
   const planning = planningOf(getSession())
   const horizon = HORIZONS.find((value) => String(value) === first(params.meses)) ?? 1
   const [overview, recent, commitments, planned, accounts] = await Promise.all([
     reader.overview(),
     reader.movements({ accountId: null, status: null, from: null, to: null, search: null, cursor: null, limit: 5 }),
-    getCommitments(horizon),
+    detailed ? getCommitments(horizon) : null,
     planning ? readPlanning(horizon, { planning }) : null,
-    planning ? reader.accounts() : null,
+    detailed && planning ? reader.accounts() : null,
   ])
 
   if (!overview.ok || !recent.ok || (planned && !planned.ok) || (accounts && !accounts.ok)) {
@@ -70,7 +71,16 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
       </PageHeader>
       <Available
         overview={data}
-        horizonControl={planned ? <HorizonNav path="/" horizon={horizon} /> : null}
+        detailed={detailed}
+        summaryAction={
+          <Link
+            href={detailed ? '/' : `/?vista=detalle&meses=${horizon}`}
+            className={buttonStyles({ variant: 'quiet' })}
+          >
+            {detailed ? 'Volver al resumen' : 'Ver desglose'}
+          </Link>
+        }
+        horizonControl={planned ? <HorizonNav path="/" horizon={horizon} detail /> : null}
         reviewAction={
           data.reviewCount > 0 ? (
             <Link href={local ? '/revision' : '/movimientos?status=needs_review'}>
@@ -78,17 +88,17 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
             </Link>
           ) : null
         }
-        {...(planned && accounts
+        {...(planned
           ? {
               planned: {
                 availability: planned.value.availability,
-                accountNames: new Map(accounts.value.map(({ id, name }) => [id, name])),
+                accountNames: new Map(accounts?.value.map(({ id, name }) => [id, name])),
                 goalNames: new Map(planned.value.basis.goals.map(({ id, name }) => [id, name])),
               },
             }
           : {})}
       />
-      <div className="overview-columns">
+      <div className={detailed ? 'overview-columns' : 'min-w-0'}>
         <div className="min-w-0">
           <Section
             title="Últimos movimientos"
@@ -101,74 +111,78 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
             <MovementList items={recent.value.items} headingLevel={3} linked={local} />
           </Section>
         </div>
-        <aside className="overview-aside">
-          <Section title={`En ${formatMonth(data.month.from)}`}>
-            <MonthFlow month={data.month} />
-          </Section>
+        {detailed ? (
+          <aside className="overview-aside">
+            <Section title={`En ${formatMonth(data.month.from)}`}>
+              <MonthFlow month={data.month} />
+            </Section>
+            <Section
+              title="Patrimonio"
+              action={
+                <Link href="/cuentas" aria-label="Ver cuentas y patrimonio" className="icon-link">
+                  <ArrowUpRight aria-hidden="true" className="size-4" />
+                </Link>
+              }
+            >
+              <Measured value={data.netWorth} className="font-medium text-3xl tracking-tight" />
+              <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-3 text-sm">
+                <div>
+                  <dt className="text-ink-soft">Lo que tienes</dt>
+                  <dd className="mt-1">
+                    <Measured value={data.assets} />
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-ink-soft">Lo que debes</dt>
+                  <dd className="mt-1">
+                    <Measured value={data.liabilities} />
+                  </dd>
+                </div>
+              </dl>
+              <Detail label="Ver detalle">
+                <p>El patrimonio es lo que tienes menos lo que debes.</p>
+                <dl className="mt-3">
+                  <dt className="text-ink-soft">Diferencia de cambio sin realizar</dt>
+                  <dd className="mt-1">
+                    <Measured value={data.fxUnrealized} />
+                  </dd>
+                  {isKnownZero(data.ufUnrealized) ? null : (
+                    <>
+                      <dt className="mt-3 text-ink-soft">Reajuste UF sin realizar</dt>
+                      <dd className="mt-1">
+                        <Measured value={data.ufUnrealized} />
+                      </dd>
+                    </>
+                  )}
+                </dl>
+              </Detail>
+            </Section>
+          </aside>
+        ) : null}
+      </div>
+      <div className={detailed ? 'overview-footnotes' : 'mt-6'}>
+        {detailed ? (
           <Section
-            title="Patrimonio"
+            title="Lo que viene"
             action={
-              <Link href="/cuentas" aria-label="Ver cuentas y patrimonio" className="icon-link">
-                <ArrowUpRight aria-hidden="true" className="size-4" />
-              </Link>
+              commitments ? (
+                <Link href="/planificacion" aria-label="Ver la planificación" className="icon-link">
+                  <ArrowUpRight aria-hidden="true" className="size-4" />
+                </Link>
+              ) : undefined
             }
           >
-            <Measured value={data.netWorth} className="font-medium text-3xl tracking-tight" />
-            <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-3 text-sm">
-              <div>
-                <dt className="text-ink-soft">Lo que tienes</dt>
-                <dd className="mt-1">
-                  <Measured value={data.assets} />
-                </dd>
-              </div>
-              <div>
-                <dt className="text-ink-soft">Lo que debes</dt>
-                <dd className="mt-1">
-                  <Measured value={data.liabilities} />
-                </dd>
-              </div>
-            </dl>
-            <Detail label="Ver detalle">
-              <p>El patrimonio es lo que tienes menos lo que debes.</p>
-              <dl className="mt-3">
-                <dt className="text-ink-soft">Diferencia de cambio sin realizar</dt>
-                <dd className="mt-1">
-                  <Measured value={data.fxUnrealized} />
-                </dd>
-                {isKnownZero(data.ufUnrealized) ? null : (
-                  <>
-                    <dt className="mt-3 text-ink-soft">Reajuste UF sin realizar</dt>
-                    <dd className="mt-1">
-                      <Measured value={data.ufUnrealized} />
-                    </dd>
-                  </>
-                )}
-              </dl>
-            </Detail>
+            {commitments === null ? (
+              <Notice title="Proyección y obligaciones aún no disponibles">
+                Todavía no calculamos vencimientos ni saldo proyectado.
+              </Notice>
+            ) : commitments.ok ? (
+              <Upcoming commitments={commitments.value} />
+            ) : (
+              <LoadError />
+            )}
           </Section>
-        </aside>
-      </div>
-      <div className="overview-footnotes">
-        <Section
-          title="Lo que viene"
-          action={
-            commitments ? (
-              <Link href="/planificacion" aria-label="Ver la planificación" className="icon-link">
-                <ArrowUpRight aria-hidden="true" className="size-4" />
-              </Link>
-            ) : undefined
-          }
-        >
-          {commitments === null ? (
-            <Notice title="Proyección y obligaciones aún no disponibles">
-              Todavía no calculamos vencimientos ni saldo proyectado.
-            </Notice>
-          ) : commitments.ok ? (
-            <Upcoming commitments={commitments.value} />
-          ) : (
-            <LoadError />
-          )}
-        </Section>
+        ) : null}
         <SyncSummary />
       </div>
     </>

@@ -4,13 +4,14 @@ import { AccountList, type Grouping, groupAccounts, largestBalance } from '@/com
 import { Valuations } from '@/components/accounts/valuations'
 import { buttonStyles } from '@/components/ui/button'
 import { cn } from '@/components/ui/cn'
+import { DetailDialog } from '@/components/ui/detail-dialog'
 import { isKnownZero, Measured } from '@/components/ui/money'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
 import { type AccountSummary, PRODUCT_CLASS } from '@/contracts'
 import { first, getMode, getReader, type SearchParams } from '../_data/reader'
 
-export const metadata: Metadata = { title: 'Cuentas y patrimonio' }
+export const metadata: Metadata = { title: 'Cuentas' }
 
 type SideProps = { title: string; accounts: AccountSummary[]; grouping: Grouping; detailed: boolean }
 
@@ -41,7 +42,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
   if (!accounts.ok || !overview.ok) {
     return (
       <>
-        <PageHeader title="Cuentas y patrimonio" />
+        <PageHeader title="Cuentas" />
         <LoadError />
       </>
     )
@@ -51,29 +52,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
 
   return (
     <>
-      <PageHeader title="Cuentas y patrimonio">
-        {accounts.value.length > 0 ? (
-          <nav aria-label="Agrupar cuentas" className="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-paper p-1">
-            {(
-              [
-                ['institucion', 'Por institución'],
-                ['producto', 'Por producto'],
-              ] as const
-            ).map(([value, label]) => (
-              <Link
-                key={value}
-                href={`/cuentas?agrupar=${value}`}
-                aria-current={grouping === value ? 'true' : undefined}
-                className={cn(
-                  'flex min-h-11 items-center rounded-md px-4 text-sm',
-                  grouping === value ? 'bg-surface font-medium text-brand' : 'hover:bg-tint',
-                )}
-              >
-                {label}
-              </Link>
-            ))}
-          </nav>
-        ) : null}
+      <PageHeader title="Cuentas">
         {local ? (
           <Link href="/cuentas/nueva" className={buttonStyles({ variant: 'primary' })}>
             Agregar cuenta
@@ -83,47 +62,75 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
 
       {accounts.value.length === 0 ? (
         <Notice title="Todavía no tienes cuentas">
-          {local ? 'Agrega una: partirá' : 'Cuando puedas agregar una, partirá'} desde su saldo inicial. Si no lo
-          conoces, quedará como desconocido, no como cero.
+          {local ? 'Agrega una cuenta para ver su saldo.' : 'Aquí aparecerán tus cuentas y sus saldos.'}
         </Notice>
       ) : (
         <div className="space-y-10">
-          <div className="portfolio-heading">
-            <p className="mb-2 text-ink-soft">Patrimonio</p>
-            <Measured value={overview.value.netWorth} className="portfolio-amount" />
-            <dl className="portfolio-notes">
-              <div>
-                <dt>Lo que tienes</dt>
-                <dd>
-                  <Measured value={overview.value.assets} />
-                </dd>
-              </div>
-              <div>
-                <dt>Lo que debes</dt>
-                <dd>
-                  <Measured value={overview.value.liabilities} />
-                </dd>
-              </div>
-              <div>
-                <dt>Diferencia de cambio sin realizar</dt>
-                <dd>
-                  <Measured value={overview.value.fxUnrealized} />
-                </dd>
-              </div>
-              {isKnownZero(overview.value.ufUnrealized) ? null : (
+          <div className="flex flex-wrap items-center justify-between gap-4 border-rule border-b pb-4">
+            <div>
+              <p className="text-ink-soft text-sm">Patrimonio</p>
+              <Measured value={overview.value.netWorth} className="font-medium text-2xl tracking-tight" />
+            </div>
+            <DetailDialog title="Patrimonio" trigger="Ver patrimonio" className="disclosure-trigger">
+              <dl className="portfolio-notes">
                 <div>
-                  <dt>Reajuste UF sin realizar</dt>
+                  <dt>Lo que tienes</dt>
                   <dd>
-                    <Measured value={overview.value.ufUnrealized} />
+                    <Measured value={overview.value.assets} />
                   </dd>
                 </div>
-              )}
-            </dl>
+                <div>
+                  <dt>Lo que debes</dt>
+                  <dd>
+                    <Measured value={overview.value.liabilities} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>Diferencia de cambio sin realizar</dt>
+                  <dd>
+                    <Measured value={overview.value.fxUnrealized} />
+                  </dd>
+                </div>
+                {isKnownZero(overview.value.ufUnrealized) ? null : (
+                  <div>
+                    <dt>Reajuste UF sin realizar</dt>
+                    <dd>
+                      <Measured value={overview.value.ufUnrealized} />
+                    </dd>
+                  </div>
+                )}
+              </dl>
+              {overview.value.valuations.length > 0 ? (
+                <Section title="En otra moneda">
+                  <Valuations valuations={overview.value.valuations} accounts={accounts.value} />
+                </Section>
+              ) : null}
+            </DetailDialog>
           </div>
-          {overview.value.valuations.length > 0 ? (
-            <Section title="En otra moneda">
-              <Valuations valuations={overview.value.valuations} accounts={accounts.value} />
-            </Section>
+          {accounts.value.length > 1 ? (
+            <nav
+              aria-label="Agrupar cuentas"
+              className="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-paper p-1"
+            >
+              {(
+                [
+                  ['institucion', 'Por institución'],
+                  ['producto', 'Por producto'],
+                ] as const
+              ).map(([value, label]) => (
+                <Link
+                  key={value}
+                  href={`/cuentas?agrupar=${value}`}
+                  aria-current={grouping === value ? 'true' : undefined}
+                  className={cn(
+                    'flex min-h-11 items-center rounded-md px-4 text-sm',
+                    grouping === value ? 'bg-surface font-medium text-brand' : 'hover:bg-tint',
+                  )}
+                >
+                  {label}
+                </Link>
+              ))}
+            </nav>
           ) : null}
           <div className="grid gap-10 lg:grid-cols-2">
             <Side
