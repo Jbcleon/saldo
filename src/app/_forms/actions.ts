@@ -1,6 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
 import type { FormState } from '@/components/forms/state'
 import { getSession } from '../_data/reader'
 import * as imports from './imports'
@@ -19,6 +20,11 @@ export const createOperation: Action = async (_, form) => run(handlers.createOpe
 export const openAccount: Action = async (_, form) => run(handlers.openAccount, form)
 export const recordBalanceCut: Action = async (_, form) => run(handlers.recordBalanceCut, form)
 export const recordOpening: Action = async (_, form) => run(handlers.recordOpening, form)
+export const deleteUnusedAccount: Action = async (_, form) => {
+  const state = await run(handlers.deleteUnusedAccount, form)
+  if (state.status === 'done') redirect('/cuentas')
+  return state
+}
 export const closeAccount: Action = async (_, form) => run(handlers.closeAccount, form)
 export const reverseEntry: Action = async (_, form) => run(handlers.reverseEntry, form)
 export const classifyEntry: Action = async (_, form) => run(handlers.classifyEntry, form)

@@ -13,6 +13,7 @@ import type {
   CloseAccountRequest,
   ClosedAccount,
   CreateCategoryRequest,
+  DeleteUnusedAccountRequest,
   EndRecurrenceRequest,
   EntryDetail,
   FinishedSync,
@@ -91,6 +92,7 @@ export interface LedgerWriter {
   openAccount(request: OpenAccountRequest): Promise<Result<OpenedAccount>>
   recordOpening(request: RecordOpeningRequest): Promise<Result<OpenedAccount>>
   recordBalanceCut(request: RecordBalanceCut): Promise<Result<RecordedBalanceCut>>
+  deleteUnusedAccount(request: DeleteUnusedAccountRequest): Promise<Result<ClosedAccount>>
   closeAccount(request: CloseAccountRequest): Promise<Result<ClosedAccount>>
 }
 

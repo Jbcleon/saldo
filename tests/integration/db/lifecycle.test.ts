@@ -347,3 +347,31 @@ describe('saldo de corte', () => {
     expect(await count('journal_entries')).toBe(3)
   })
 })
+
+describe('eliminación de cuentas sin uso', () => {
+  it('elimina una cuenta vacía ya cerrada y conserva el resultado al reintentar', async () => {
+    const id = unwrap(
+      await ledger.openAccount({
+        idempotency: manual(),
+        account: { name: 'Duplicada', institution: null, productKind: 'checking', unit: 'CLP', openedOn: DAY },
+        opening: null,
+        openingKnown: true,
+      }),
+    ).accountId
+    unwrap(await ledger.closeAccount({ accountId: id, closedOn: DAY, idempotency: manual() }))
+    const request = { accountId: id, idempotency: manual() }
+    const other = randomUUID()
+    await db.provision(other)
+    expect(await db.ledger(user(other)).deleteUnusedAccount(request)).toEqual(code('not_found'))
+    expect(unwrap(await ledger.deleteUnusedAccount(request))).toEqual({ outcome: 'created', accountId: id })
+    expect(unwrap(await ledger.deleteUnusedAccount(request))).toEqual({ outcome: 'replayed', accountId: id })
+    expect(await ledger.account(id)).toEqual(code('not_found'))
+  })
+
+  it('protege una cuenta desde su primer asiento', async () => {
+    const id = await unopened('checking', 'CLP')
+    unwrap(await ledger.recordOpening(openingOf(id, 'checking', clp(1000n))))
+    expect(await ledger.deleteUnusedAccount({ accountId: id, idempotency: manual() })).toEqual(code('account_in_use'))
+    expect((await detail(id)).account.lastPostedOn).toBe(DAY)
+  })
+})
