@@ -245,6 +245,11 @@ test('saldo inicial posterior y cierre piden confirmación', async ({ page }) =>
   await page.getByLabel(/Confirmo que quiero cerrarla/).check()
   await page.getByRole('button', { name: 'Cerrar cuenta' }).click()
   await expect(page.getByText(/cerrada el/)).toBeVisible()
+  await page.goto(`${base}/cuentas`)
+  const closedAccount = page.getByRole('link', { name: /Recorrido sin saldo/ })
+  await expect(closedAccount).toBeHidden()
+  await page.getByText(/^Cuentas cerradas \(/).click()
+  await expect(closedAccount).toBeVisible()
 })
 
 async function closeConsultation(page: Page) {
