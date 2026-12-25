@@ -112,7 +112,7 @@ export async function syncOutlookNow(_previous: FormState): Promise<FormState> {
     return { status: 'error', message: 'No se pudo programar la revisión. Comprueba tu conexión con Outlook.' }
   }
   revalidatePath('/automatizacion')
-  return { status: 'done', message: 'Revisión solicitada. Continuará en la nube sin mantener esta página abierta.' }
+  return { status: 'done', message: 'La revisión seguirá aunque cierres esta página.' }
 }
 
 export async function reviewOutlookDetections(_previous: FormState): Promise<FormState> {
@@ -130,11 +130,12 @@ export async function reviewOutlookDetections(_previous: FormState): Promise<For
     return {
       status: 'done',
       message: [
-        `${result.value.received} movimientos preparados para revisar.`,
-        result.value.historical
-          ? `${result.value.historical} avisos quedaron en el historial o siguen sin una cuenta compatible.`
-          : '',
-        result.value.hasMore ? 'La revisión no alcanzó a terminar en este turno.' : '',
+        result.value.received === 0
+          ? 'No hay movimientos nuevos por confirmar.'
+          : result.value.received === 1
+            ? 'Hay un movimiento listo en Por confirmar.'
+            : `Hay ${result.value.received} movimientos listos en Por confirmar.`,
+        result.value.hasMore ? 'Vuelve a buscar para seguir revisando los avisos.' : '',
       ]
         .filter(Boolean)
         .join(' '),

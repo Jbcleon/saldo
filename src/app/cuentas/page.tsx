@@ -48,6 +48,8 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
     )
   }
 
+  const activeAccounts = accounts.value.filter((account) => account.status === 'open')
+  const closedAccounts = accounts.value.filter((account) => account.status === 'closed')
   const isDebt = (account: AccountSummary) => PRODUCT_CLASS[account.productKind] === 'liability'
 
   return (
@@ -107,7 +109,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
               ) : null}
             </DetailDialog>
           </div>
-          {accounts.value.length > 1 ? (
+          {activeAccounts.length > 1 ? (
             <nav
               aria-label="Agrupar cuentas"
               className="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-paper p-1"
@@ -132,15 +134,32 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
               ))}
             </nav>
           ) : null}
-          <div className="grid gap-10 lg:grid-cols-2">
-            <Side
-              title="Lo que tienes"
-              accounts={accounts.value.filter((a) => !isDebt(a))}
-              grouping={grouping}
-              detailed={local}
-            />
-            <Side title="Lo que debes" accounts={accounts.value.filter(isDebt)} grouping={grouping} detailed={local} />
-          </div>
+          {activeAccounts.length > 0 ? (
+            <div className="grid gap-10 lg:grid-cols-2">
+              <Side
+                title="Lo que tienes"
+                accounts={activeAccounts.filter((account) => !isDebt(account))}
+                grouping={grouping}
+                detailed={local}
+              />
+              <Side
+                title="Lo que debes"
+                accounts={activeAccounts.filter(isDebt)}
+                grouping={grouping}
+                detailed={local}
+              />
+            </div>
+          ) : (
+            <Notice title="No tienes cuentas activas">Puedes consultar el historial en Cuentas cerradas.</Notice>
+          )}
+          {closedAccounts.length > 0 ? (
+            <details className="border-rule border-t pt-4">
+              <summary className="disclosure-trigger">Cuentas cerradas ({closedAccounts.length})</summary>
+              <div className="mt-4">
+                <AccountList accounts={closedAccounts} detailed={local} />
+              </div>
+            </details>
+          ) : null}
         </div>
       )}
     </>

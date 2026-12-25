@@ -245,6 +245,11 @@ test('saldo inicial posterior y cierre piden confirmación', async ({ page }) =>
   await page.getByLabel(/Confirmo que quiero cerrarla/).check()
   await page.getByRole('button', { name: 'Cerrar cuenta' }).click()
   await expect(page.getByText(/cerrada el/)).toBeVisible()
+  await page.goto(`${base}/cuentas`)
+  const closedAccount = page.getByRole('link', { name: /Recorrido sin saldo/ })
+  await expect(closedAccount).toBeHidden()
+  await page.getByText(/^Cuentas cerradas \(/).click()
+  await expect(closedAccount).toBeVisible()
 })
 
 async function closeConsultation(page: Page) {
@@ -375,6 +380,7 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   await expect(page.getByText(/3 por confirmar\./)).toBeVisible()
 
   await closeConsultation(page)
+  await page.getByText('Más opciones de importación', { exact: true }).click()
   const links = await disclose(page, 'Cuentas vinculadas')
   await links.getByLabel('Nueva cuenta', { exact: true }).selectOption({ label: 'Corriente para corregir' })
   await links.getByRole('button', { name: 'Guardar vínculo' }).click()
@@ -425,6 +431,7 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
 
 test('los documentos recibidos se consultan en un diálogo con desplazamiento propio', async ({ page }) => {
   await page.goto(`${base}/automatizacion`)
+  await page.getByText('Más opciones de importación', { exact: true }).click()
   const trigger = page.getByRole('button', { name: /^Documentos recibidos/ })
   await trigger.click()
   const dialog = page.getByRole('dialog', { name: /^Documentos recibidos/ })
