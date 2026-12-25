@@ -293,6 +293,9 @@ button:active {
   font-weight: 450;
   letter-spacing: -0.05em;
 }
+.portfolio-amount.account-overview-amount {
+  font-size: clamp(24px, 5vw, 32px);
+}
 .debt-layout {
   display: grid;
   gap: 32px;

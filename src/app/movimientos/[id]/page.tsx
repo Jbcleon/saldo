@@ -7,6 +7,7 @@ import { entryOptions } from '@/application/entries'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field, Select } from '@/components/forms/fields'
 import { AccountOptions, categoryLabel } from '@/components/forms/operation-form'
+import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatFullDay } from '@/components/ui/format'
 import { Amount } from '@/components/ui/money'
 import { PageHeader, Section } from '@/components/ui/page-header'
@@ -53,28 +54,48 @@ function Classification({ detail, categories, amount }: Classifying) {
   return (
     <ActionForm action={actions.classifyEntry} reference={randomUUID()} submitLabel="Guardar categoría">
       <input type="hidden" name="entryId" value={entry.id} />
-      <p className="field-wide text-ink-soft text-sm">
-        Para dividir <Amount value={amount} />, escribe el importe de cada parte. Con una sola categoría puedes dejarlo
-        vacío.
-      </p>
-      {Array.from({ length: rows }, (_, i) => (
-        <fieldset key={splits[i]?.categoryId ?? `nueva-${i}`} className="split-row">
-          <legend className="sr-only">Parte {i + 1}</legend>
-          <Select label={`Categoría ${i + 1}`} name="categoryId" defaultValue={splits[i]?.categoryId ?? ''}>
-            <option value="">Ninguna</option>
-            {active.map((category) => (
-              <option key={category.id} value={category.id}>
-                {categoryLabel(category, categories)}
-              </option>
-            ))}
-          </Select>
+      <Select label="Categoría" name="categoryId" defaultValue={splits[0]?.categoryId ?? ''}>
+        <option value="">Sin categoría</option>
+        {active.map((category) => (
+          <option key={category.id} value={category.id}>
+            {categoryLabel(category, categories)}
+          </option>
+        ))}
+      </Select>
+      <details className="field-wide" open={splits.length > 1 || undefined}>
+        <summary className="disclosure-trigger">Dividir entre categorías</summary>
+        <div className="mt-3 space-y-4">
+          <p className="text-ink-soft text-sm">
+            Los montos deben sumar <Amount value={amount} />.
+          </p>
           <AmountField
-            label={`Importe ${i + 1}`}
+            label="Monto de la primera categoría"
             name="splitAmount"
-            defaultValue={splits[i] ? editable(splits[i].amount) : ''}
+            defaultValue={splits.length > 1 && splits[0] ? editable(splits[0].amount) : ''}
           />
-        </fieldset>
-      ))}
+          {Array.from({ length: rows - 1 }, (_, index) => {
+            const i = index + 1
+            return (
+              <fieldset key={splits[i]?.categoryId ?? `nueva-${i}`} className="split-row">
+                <legend className="sr-only">Parte {i + 1}</legend>
+                <Select label={`Categoría ${i + 1}`} name="categoryId" defaultValue={splits[i]?.categoryId ?? ''}>
+                  <option value="">Ninguna</option>
+                  {active.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {categoryLabel(category, categories)}
+                    </option>
+                  ))}
+                </Select>
+                <AmountField
+                  label={`Monto ${i + 1}`}
+                  name="splitAmount"
+                  defaultValue={splits[i] ? editable(splits[i].amount) : ''}
+                />
+              </fieldset>
+            )
+          })}
+        </div>
+      </details>
     </ActionForm>
   )
 }
@@ -135,7 +156,7 @@ function Refund({ entry, accounts, amount }: Refunding) {
 /** De dónde salió: a mano, o los documentos y avisos que lo respaldan. */
 function Origin({ evidence }: { evidence: EntryDetail['evidence'] }) {
   return (
-    <Section title="Origen">
+    <div>
       {evidence.length === 0 ? (
         <p className="text-ink-soft text-sm">Registrado a mano, sin documento que lo respalde.</p>
       ) : (
@@ -157,7 +178,7 @@ function Origin({ evidence }: { evidence: EntryDetail['evidence'] }) {
           ))}
         </ul>
       )}
-    </Section>
+    </div>
   )
 }
 
@@ -223,61 +244,67 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
             </p>
           ) : null}
         </Section>
-        {entry.reversedBy === null && entry.reverses === null ? <Origin evidence={detail.value.evidence} /> : null}
-        {classifiable && entry.reversedBy === null ? (
-          <Section title="Categoría">
-            <Classification detail={detail.value} categories={categories.value} amount={classifiable} />
-          </Section>
-        ) : null}
-        {entry.kind === 'expense' && entry.reversedBy === null && onCard ? (
-          <Section title="Cuotas">
-            <p className="mb-4 max-w-prose text-ink-soft text-sm">
-              Solo cuotas sin interés. No crea gastos nuevos. Reemplaza el plan anterior; 1 cuota lo quita.
-            </p>
-            <ActionForm action={actions.setInstallmentPlan} reference={randomUUID()} submitLabel="Guardar cuotas">
-              <input type="hidden" name="entryId" value={entry.id} />
-              <Field label="Número de cuotas" name="installments" inputMode="numeric" required />
-              <Field label="Primer cierre" name="firstClosingOn" type="date" min={entry.postedOn} required />
-            </ActionForm>
-          </Section>
-        ) : null}
-        {refundable ? (
-          <Section title="Devolución">
-            <Refund
-              entry={entry}
-              accounts={accounts.value.filter((account) => account.status === 'open')}
-              amount={refundable}
-            />
-          </Section>
-        ) : null}
-        {reversible ? (
-          <Section title="Revertir">
-            <p className="mb-4 max-w-prose text-ink-soft text-sm">
-              Se crea un movimiento contrario. El original no se borra.
-            </p>
-            <ActionForm
-              action={actions.reverseEntry}
-              reference={randomUUID()}
-              submitLabel="Revertir movimiento"
-              variant="secondary"
-            >
-              <input type="hidden" name="entryId" value={entry.id} />
-              <Field label="Motivo" name="reason" maxLength={120} required />
-              <Field
-                label="Fecha de la reversión"
-                name="reversedOn"
-                type="date"
-                defaultValue={civilDate(new Date())}
-                max={civilDate(new Date())}
-                required
+        <div className="flex flex-wrap gap-3">
+          {entry.reversedBy === null && entry.reverses === null ? (
+            <DetailDialog title="Origen" trigger="Ver origen" className="disclosure-trigger">
+              <Origin evidence={detail.value.evidence} />
+            </DetailDialog>
+          ) : null}
+          {classifiable && entry.reversedBy === null ? (
+            <DetailDialog title="Categoría" trigger="Editar categoría" className="disclosure-trigger">
+              <Classification detail={detail.value} categories={categories.value} amount={classifiable} />
+            </DetailDialog>
+          ) : null}
+          {entry.kind === 'expense' && entry.reversedBy === null && onCard ? (
+            <DetailDialog title="Cuotas" trigger="Editar cuotas" className="disclosure-trigger">
+              <p className="mb-4 max-w-prose text-ink-soft text-sm">
+                Solo cuotas sin interés. No crea gastos nuevos. Reemplaza el plan anterior; 1 cuota lo quita.
+              </p>
+              <ActionForm action={actions.setInstallmentPlan} reference={randomUUID()} submitLabel="Guardar cuotas">
+                <input type="hidden" name="entryId" value={entry.id} />
+                <Field label="Número de cuotas" name="installments" inputMode="numeric" required />
+                <Field label="Primer cierre" name="firstClosingOn" type="date" min={entry.postedOn} required />
+              </ActionForm>
+            </DetailDialog>
+          ) : null}
+          {refundable ? (
+            <DetailDialog title="Devolución" trigger="Registrar devolución" className="disclosure-trigger">
+              <Refund
+                entry={entry}
+                accounts={accounts.value.filter((account) => account.status === 'open')}
+                amount={refundable}
               />
-              <label className="check-row field-wide">
-                <input type="checkbox" name="confirm" required />
-                Confirmo que quiero revertirlo
-              </label>
-            </ActionForm>
-          </Section>
-        ) : null}
+            </DetailDialog>
+          ) : null}
+          {reversible ? (
+            <DetailDialog title="Revertir movimiento" trigger="Revertir" className="disclosure-trigger">
+              <p className="mb-4 max-w-prose text-ink-soft text-sm">
+                Se crea un movimiento contrario. El original no se borra.
+              </p>
+              <ActionForm
+                action={actions.reverseEntry}
+                reference={randomUUID()}
+                submitLabel="Revertir movimiento"
+                variant="secondary"
+              >
+                <input type="hidden" name="entryId" value={entry.id} />
+                <Field label="Motivo" name="reason" maxLength={120} required />
+                <Field
+                  label="Fecha de la reversión"
+                  name="reversedOn"
+                  type="date"
+                  defaultValue={civilDate(new Date())}
+                  max={civilDate(new Date())}
+                  required
+                />
+                <label className="check-row field-wide">
+                  <input type="checkbox" name="confirm" required />
+                  Confirmo que quiero revertirlo
+                </label>
+              </ActionForm>
+            </DetailDialog>
+          ) : null}
+        </div>
       </div>
     </>
   )

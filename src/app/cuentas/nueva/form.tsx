@@ -8,10 +8,13 @@ import { PRODUCT_KINDS, UNIT_CODES } from '@/contracts'
 import { openAccount } from '../../_forms/actions'
 
 export function NewAccountForm({ reference, today }: { reference: string; today: string }) {
+  const [product, setProduct] = useState<string>(PRODUCT_KINDS[0])
+  const card = product === 'credit_card'
   const [currency, setCurrency] = useState('CLP')
   const [knowsBalance, setKnowsBalance] = useState(true)
 
   function resetFields() {
+    setProduct(PRODUCT_KINDS[0])
     setCurrency('CLP')
     setKnowsBalance(true)
   }
@@ -20,7 +23,7 @@ export function NewAccountForm({ reference, today }: { reference: string; today:
     <ActionForm action={openAccount} reference={reference} submitLabel="Crear cuenta" onReset={resetFields}>
       <Field label="Nombre" name="name" maxLength={120} required />
       <Field label="Institución" name="institution" maxLength={120} hint="Opcional." />
-      <Select label="Tipo" name="productKind" required>
+      <Select label="Tipo" name="productKind" onChange={(event) => setProduct(event.target.value)} required>
         {PRODUCT_KINDS.map((kind) => (
           <option key={kind} value={kind}>
             {PRODUCT_LABEL[kind]}
@@ -41,7 +44,7 @@ export function NewAccountForm({ reference, today }: { reference: string; today:
         ))}
       </Select>
       <Select
-        label="Saldo inicial"
+        label={card ? 'Cupo usado al inicio' : 'Saldo inicial'}
         name="balanceState"
         defaultValue="known"
         onChange={(event) => setKnowsBalance(event.target.value === 'known')}
@@ -50,7 +53,13 @@ export function NewAccountForm({ reference, today }: { reference: string; today:
         <option value="unknown">No lo conozco todavía</option>
       </Select>
       {knowsBalance && (
-        <AmountField label="Cuánto" name="openingBalance" hint="Lo que tienes o lo que debes. Cero es válido." />
+        <AmountField
+          label={card ? 'Cupo usado' : 'Saldo inicial en la cuenta'}
+          name="openingBalance"
+          hint={
+            card ? 'Es lo que ya debes. Escribe cero si aún no la has usado.' : 'El saldo de esa fecha. Cero es válido.'
+          }
+        />
       )}
       <Field
         label="Fecha de apertura"
@@ -61,6 +70,9 @@ export function NewAccountForm({ reference, today }: { reference: string; today:
         {...(knowsBalance ? { hint: 'Fecha a la que corresponde el saldo inicial.' } : {})}
         required
       />
+      {card ? (
+        <p className="field-wide text-ink-soft text-sm">Después de crear la tarjeta podrás registrar su cupo total.</p>
+      ) : null}
       {knowsBalance && currency !== 'CLP' && currency !== 'CLF' && (
         <AmountField
           label="Tasa en pesos"

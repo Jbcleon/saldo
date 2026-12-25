@@ -44,7 +44,9 @@ async function createAccount(page: Page, name: string, kind: string, balance: st
   await page.goto(`${base}/cuentas/nueva`)
   await page.getByLabel('Nombre').fill(name)
   await page.getByLabel('Tipo').selectOption({ label: kind })
-  await page.getByLabel('Cuánto').fill(balance)
+  await page
+    .getByLabel(kind === 'Tarjeta de crédito' ? 'Cupo usado' : 'Saldo inicial en la cuenta', { exact: true })
+    .fill(balance)
   await page.getByRole('button', { name: 'Crear cuenta' }).click()
   await expect(page.getByText('Cuenta creada.')).toBeVisible()
 }
@@ -74,6 +76,7 @@ async function openMovement(page: Page, description: string) {
 }
 
 async function refund(page: Page, description: string, portion: string) {
+  await page.getByRole('button', { name: 'Registrar devolución', exact: true }).click()
   await page.getByLabel('Cuenta que la recibe').selectOption(optionFor('Recorrido corriente'))
   await page.getByLabel('Importe recibido').fill('4.000')
   await page.getByLabel('Descripción').fill(description)
@@ -123,6 +126,7 @@ test('devolver y revertir corrigen sin borrar', async ({ page }) => {
   await register(page, 'gasto', { Cuenta: 'Recorrido corriente', Monto: '5.000', Descripción: 'Error recorrido' })
   await expect(page.getByText('Movimiento registrado.')).toBeVisible()
   await openMovement(page, 'Error recorrido')
+  await page.getByRole('button', { name: 'Revertir', exact: true }).click()
   await page.getByLabel('Motivo').fill('Se registró dos veces')
   await page.getByLabel('Confirmo que quiero revertirlo').check()
   await page.getByRole('button', { name: 'Revertir movimiento' }).click()

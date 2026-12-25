@@ -14,7 +14,6 @@ import { LoadError, Notice } from '@/components/ui/states'
 import { HORIZONS } from '@/contracts'
 import { planningOf } from './_data/planning'
 import { first, getCommitments, getMode, getReader, getSession, type SearchParams } from './_data/reader'
-import { SyncSummary } from './fuentes/outlook/sync-summary'
 import { HorizonNav } from './horizon-nav'
 
 export default async function HomePage({ searchParams }: { searchParams: SearchParams }) {
@@ -41,8 +40,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   }
 
   const data = overview.value
-  const mode = getMode()
-  const local = mode !== 'demo'
+  const local = getMode() !== 'demo'
   if (recent.value.items.length === 0 && data.liquid.state === 'unknown') {
     return (
       <>
@@ -55,7 +53,6 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
             </Link>
           </span>
         </Notice>
-        {mode === 'private' ? <SyncSummary /> : null}
       </>
     )
   }
@@ -160,31 +157,28 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
           </aside>
         ) : null}
       </div>
-      <div className={detailed ? 'overview-footnotes' : 'mt-6'}>
-        {detailed ? (
-          <Section
-            title="Lo que viene"
-            action={
-              commitments ? (
-                <Link href="/planificacion" aria-label="Ver la planificación" className="icon-link">
-                  <ArrowUpRight aria-hidden="true" className="size-4" />
-                </Link>
-              ) : undefined
-            }
-          >
-            {commitments === null ? (
-              <Notice title="Proyección y obligaciones aún no disponibles">
-                Todavía no calculamos vencimientos ni saldo proyectado.
-              </Notice>
-            ) : commitments.ok ? (
-              <Upcoming commitments={commitments.value} />
-            ) : (
-              <LoadError />
-            )}
-          </Section>
-        ) : null}
-        <SyncSummary />
-      </div>
+      {detailed ? (
+        <Section
+          title="Lo que viene"
+          action={
+            commitments ? (
+              <Link href="/planificacion" aria-label="Ver la planificación" className="icon-link">
+                <ArrowUpRight aria-hidden="true" className="size-4" />
+              </Link>
+            ) : undefined
+          }
+        >
+          {commitments === null ? (
+            <Notice title="Proyección y obligaciones aún no disponibles">
+              Todavía no calculamos vencimientos ni saldo proyectado.
+            </Notice>
+          ) : commitments.ok ? (
+            <Upcoming commitments={commitments.value} />
+          ) : (
+            <LoadError />
+          )}
+        </Section>
+      ) : null}
     </>
   )
 }

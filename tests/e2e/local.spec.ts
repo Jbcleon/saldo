@@ -49,7 +49,7 @@ test('el alta de cuenta solo pide el monto y la tasa cuando corresponden', async
   await page.goto(`${base}/cuentas/nueva`)
   const currency = page.getByLabel('Moneda', { exact: true })
   const initialBalance = page.getByLabel('Saldo inicial')
-  const amount = page.getByLabel('Cuánto')
+  const amount = page.getByLabel('Saldo inicial en la cuenta')
   const rate = page.getByLabel('Tasa en pesos')
 
   await expect(amount).toBeVisible()
@@ -77,12 +77,12 @@ test('el formulario de cuenta valida en el servidor y es accesible', async ({ pa
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await page.getByLabel('Nombre').fill('Cuenta de prueba')
-  await page.getByLabel('Cuánto').fill('10,5')
+  await page.getByLabel('Saldo inicial en la cuenta').fill('10,5')
   await page.getByRole('button', { name: 'Crear cuenta' }).click()
   await expect(page.getByText(/Escribe el saldo/)).toBeVisible()
   // Lo escrito se conserva tras un error.
   await expect(page.getByLabel('Nombre')).toHaveValue('Cuenta de prueba')
-  await page.getByLabel('Cuánto').fill('10.500')
+  await page.getByLabel('Saldo inicial en la cuenta').fill('10.500')
   await page.getByRole('button', { name: 'Crear cuenta' }).click()
   await expect(page.getByText(/No sabemos si se guardó/)).toBeVisible()
 })

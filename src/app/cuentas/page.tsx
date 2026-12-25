@@ -67,9 +67,9 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
       ) : (
         <div className="space-y-10">
           <div className="flex flex-wrap items-center justify-between gap-4 border-rule border-b pb-4">
-            <div>
+            <div className="min-w-0 max-w-full">
               <p className="text-ink-soft text-sm">Patrimonio</p>
-              <Measured value={overview.value.netWorth} className="font-medium text-2xl tracking-tight" />
+              <Measured value={overview.value.netWorth} className="portfolio-amount account-overview-amount" />
             </div>
             <DetailDialog title="Patrimonio" trigger="Ver patrimonio" className="disclosure-trigger">
               <dl className="portfolio-notes">

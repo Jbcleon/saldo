@@ -27,7 +27,7 @@ describe('horizonte coordinado de Inicio', () => {
   ] as const)('usa el mismo horizonte para planificación y compromisos: %j', async (params, expected) => {
     vi.mocked(readPlanning).mockClear()
     vi.mocked(getCommitments).mockClear()
-    await HomePage({ searchParams: Promise.resolve(params) })
+    await HomePage({ searchParams: Promise.resolve({ ...params, vista: 'detalle' }) })
     expect(readPlanning).toHaveBeenCalledWith(expected, expect.any(Object))
     expect(getCommitments).toHaveBeenCalledWith(expected)
     const overview = await demoReader().overview()

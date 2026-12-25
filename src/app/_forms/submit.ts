@@ -308,8 +308,11 @@ export const openAccount: Handler = async (app, form) => {
   return outcome(await openAccountCase(command, { reader: app.reader, ledger: app.ledger }), (value) => ({
     status: 'done',
     message: value.outcome === 'replayed' ? 'La cuenta ya existía; no se duplicó.' : 'Cuenta creada.',
-    href: `/cuentas/${value.accountId}`,
-    linkLabel: 'Ver la cuenta',
+    href:
+      command.productKind === 'credit_card'
+        ? `/tarjetas/${value.accountId}?editar=cupo`
+        : `/cuentas/${value.accountId}`,
+    linkLabel: command.productKind === 'credit_card' ? 'Configurar cupo total' : 'Ver la cuenta',
   }))
 }
 

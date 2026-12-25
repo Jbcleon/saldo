@@ -14,7 +14,7 @@ import { Amount } from '@/components/ui/money'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
 import { AccountIdSchema, type CardSummary } from '@/contracts'
-import { getSession } from '../../_data/reader'
+import { first, getSession, type SearchParams } from '../../_data/reader'
 import * as actions from '../../_forms/actions'
 import { ClosingPayments } from './closing-payments'
 
@@ -51,7 +51,14 @@ function Upcoming({ upcoming }: { upcoming: CardSummary['upcoming'] }) {
   )
 }
 
-export default async function CardPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function CardPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>
+  searchParams: SearchParams
+}) {
+  const configuringLimit = first((await searchParams).editar) === 'cupo'
   const session = getSession()
   const id = AccountIdSchema.safeParse((await params).id)
   if (!session || !id.success) notFound()
@@ -118,7 +125,12 @@ export default async function CardPage({ params }: { params: Promise<{ id: strin
                 <AmountField label="Pago mínimo" name="minimum" hint="Opcional." />
               </ActionForm>
             </DetailDialog>
-            <DetailDialog title="Cupo y fechas" trigger="Cupo y fechas" className="disclosure-trigger">
+            <DetailDialog
+              title="Cupo y fechas"
+              trigger="Cupo y fechas"
+              className="disclosure-trigger"
+              defaultOpen={configuringLimit}
+            >
               <p className="mb-4 max-w-prose text-ink-soft text-sm">
                 Lo que dejes vacío queda como desconocido. Los cambios anteriores se conservan.
               </p>
