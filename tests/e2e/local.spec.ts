@@ -48,7 +48,7 @@ test('un fallo en modo local nunca muestra la demostración', async ({ page }) =
 test('el alta de cuenta solo pide el monto y la tasa cuando corresponden', async ({ page }) => {
   await page.goto(`${base}/cuentas/nueva`)
   const currency = page.getByLabel('Moneda', { exact: true })
-  const initialBalance = page.getByLabel('Saldo inicial')
+  const initialBalance = page.getByLabel('Saldo inicial', { exact: true })
   const amount = page.getByLabel('Saldo inicial en la cuenta')
   const rate = page.getByLabel('Tasa en pesos')
 

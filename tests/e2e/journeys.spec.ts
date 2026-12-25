@@ -232,7 +232,7 @@ test('la evolución mensual sale de lo registrado', async ({ page }) => {
 test('saldo inicial posterior y cierre piden confirmación', async ({ page }) => {
   await page.goto(`${base}/cuentas/nueva`)
   await page.getByLabel('Nombre').fill('Recorrido sin saldo')
-  await page.getByLabel('Saldo inicial').selectOption('unknown')
+  await page.getByLabel('Saldo inicial', { exact: true }).selectOption('unknown')
   await page.getByRole('button', { name: 'Crear cuenta' }).click()
   await page.getByRole('link', { name: 'Ver la cuenta' }).click()
   await page.getByLabel(/^Saldo al/).fill('0')
