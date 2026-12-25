@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { demoReader } from '@/app/_data/demo-reader'
 import { getCommitments } from '@/app/_data/reader'
-import HomePage from '@/app/page'
+import BreakdownPage from '@/app/desglose/page'
 import { readPlanning } from '@/application/planning'
 import { fail } from '@/contracts'
 
@@ -18,7 +18,7 @@ vi.mock('@/app/_data/reader', async () => {
   }
 })
 
-describe('horizonte coordinado de Inicio', () => {
+describe('horizonte coordinado del desglose', () => {
   it.each([
     [{}, 1],
     [{ meses: '3' }, 3],
@@ -27,7 +27,7 @@ describe('horizonte coordinado de Inicio', () => {
   ] as const)('usa el mismo horizonte para planificación y compromisos: %j', async (params, expected) => {
     vi.mocked(readPlanning).mockClear()
     vi.mocked(getCommitments).mockClear()
-    await HomePage({ searchParams: Promise.resolve({ ...params, vista: 'detalle' }) })
+    await BreakdownPage({ searchParams: Promise.resolve(params) })
     expect(readPlanning).toHaveBeenCalledWith(expected, expect.any(Object))
     expect(getCommitments).toHaveBeenCalledWith(expected)
     const overview = await demoReader().overview()
