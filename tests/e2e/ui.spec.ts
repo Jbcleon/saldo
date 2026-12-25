@@ -62,6 +62,7 @@ test('estado de carga', async ({ page }) => {
 test('una cotización de referencia muestra su fecha y procedencia', async ({ page }) => {
   for (const path of ['/', '/cuentas']) {
     await page.goto(path)
+    if (path === '/') await page.getByRole('link', { name: 'Ver desglose', exact: true }).click()
     const note = page.getByText(/Cotización de referencia del 11 de diciembre de 2026: 1 USD/)
     await expect(note).toBeHidden()
     // El diálogo abre con teclado y explica fecha y procedencia.

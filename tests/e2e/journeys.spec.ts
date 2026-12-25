@@ -44,7 +44,9 @@ async function createAccount(page: Page, name: string, kind: string, balance: st
   await page.goto(`${base}/cuentas/nueva`)
   await page.getByLabel('Nombre').fill(name)
   await page.getByLabel('Tipo').selectOption({ label: kind })
-  await page.getByLabel('Cuánto').fill(balance)
+  await page
+    .getByLabel(kind === 'Tarjeta de crédito' ? 'Cupo usado' : 'Saldo inicial en la cuenta', { exact: true })
+    .fill(balance)
   await page.getByRole('button', { name: 'Crear cuenta' }).click()
   await expect(page.getByText('Cuenta creada.')).toBeVisible()
 }
@@ -74,6 +76,7 @@ async function openMovement(page: Page, description: string) {
 }
 
 async function refund(page: Page, description: string, portion: string) {
+  await page.getByRole('button', { name: 'Registrar devolución', exact: true }).click()
   await page.getByLabel('Cuenta que la recibe').selectOption(optionFor('Recorrido corriente'))
   await page.getByLabel('Importe recibido').fill('4.000')
   await page.getByLabel('Descripción').fill(description)
@@ -89,22 +92,22 @@ test('crear cuentas, gastar, transferir y pagar la tarjeta deja los saldos corre
   await createAccount(page, 'Recorrido ahorro', 'Ahorro', '0')
   await createAccount(page, 'Recorrido tarjeta', 'Tarjeta de crédito', '0')
 
-  await register(page, 'gasto', { Cuenta: 'Recorrido corriente', Importe: '10.000', Descripción: 'Compra recorrido' })
+  await register(page, 'gasto', { Cuenta: 'Recorrido corriente', Monto: '10.000', Descripción: 'Compra recorrido' })
   await expect(page.getByText('Movimiento registrado.')).toBeVisible()
   await register(page, 'transferencia', {
     Desde: 'Recorrido corriente',
     Hacia: 'Recorrido ahorro',
-    'Importe que sale': '20.000',
+    'Monto que sale': '20.000',
     Descripción: 'Ahorro recorrido',
   })
   await expect(page.getByText('Movimiento registrado.')).toBeVisible()
-  await register(page, 'gasto', { Cuenta: 'Recorrido tarjeta', Importe: '30.000', Descripción: 'Tarjeta recorrido' })
+  await register(page, 'gasto', { Cuenta: 'Recorrido tarjeta', Monto: '30.000', Descripción: 'Tarjeta recorrido' })
   await expect(page.getByText('Movimiento registrado.')).toBeVisible()
   await expectBalance(page, 'Recorrido tarjeta', '$30.000')
   await register(page, 'pago', {
     Desde: 'Recorrido corriente',
     'Deuda que pagas': 'Recorrido tarjeta',
-    'Importe que sale': '30.000',
+    'Monto que sale': '30.000',
     Descripción: 'Pago recorrido',
   })
   await expect(page.getByText('Movimiento registrado.')).toBeVisible()
@@ -120,9 +123,10 @@ test('devolver y revertir corrigen sin borrar', async ({ page }) => {
   await expect(page.getByText('Movimiento registrado.')).toBeVisible()
   await expectBalance(page, 'Recorrido corriente', '$44.000')
 
-  await register(page, 'gasto', { Cuenta: 'Recorrido corriente', Importe: '5.000', Descripción: 'Error recorrido' })
+  await register(page, 'gasto', { Cuenta: 'Recorrido corriente', Monto: '5.000', Descripción: 'Error recorrido' })
   await expect(page.getByText('Movimiento registrado.')).toBeVisible()
   await openMovement(page, 'Error recorrido')
+  await page.getByRole('button', { name: 'Revertir', exact: true }).click()
   await page.getByLabel('Motivo').fill('Se registró dos veces')
   await page.getByLabel('Confirmo que quiero revertirlo').check()
   await page.getByRole('button', { name: 'Revertir movimiento' }).click()
@@ -163,7 +167,7 @@ test('tarjeta: cupo, compra en cuotas, estado de cuenta y pago', async ({ page }
 
   await page.goto(`${base}/registrar`)
   await page.getByLabel('Cuenta', { exact: true }).selectOption(optionFor('Recorrido crédito'))
-  await page.getByLabel('Importe', { exact: true }).fill('100.000')
+  await page.getByLabel('Monto', { exact: true }).fill('100.000')
   await page.getByLabel('Cuotas sin interés').fill('3')
   await page.getByLabel('Descripción').fill('Cuotas recorrido')
   await page.getByRole('button', { name: 'Registrar gasto' }).click()
@@ -193,7 +197,7 @@ test('tarjeta: cupo, compra en cuotas, estado de cuenta y pago', async ({ page }
   await register(page, 'pago', {
     Desde: 'Recorrido corriente',
     'Deuda que pagas': 'Recorrido crédito',
-    'Importe que sale': '33.334',
+    'Monto que sale': '33.334',
     Descripción: 'Pago de cuota',
   })
   await expect(page.getByText('Movimiento registrado.')).toBeVisible()
@@ -211,7 +215,7 @@ test('lo que viene reúne las cuotas por fecha de vencimiento', async ({ page })
   const due = page.locator('section', { has: page.getByRole('heading', { name: /^Calendario hasta el/ }) })
   await expect(due.getByRole('link', { name: 'Pago de Recorrido crédito' }).first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Por mes' })).toBeVisible()
-  await page.goto(base)
+  await page.goto(`${base}?vista=detalle`)
   await expect(page.getByRole('link', { name: 'Ver la planificación' })).toBeVisible()
 })
 
@@ -228,7 +232,7 @@ test('la evolución mensual sale de lo registrado', async ({ page }) => {
 test('saldo inicial posterior y cierre piden confirmación', async ({ page }) => {
   await page.goto(`${base}/cuentas/nueva`)
   await page.getByLabel('Nombre').fill('Recorrido sin saldo')
-  await page.getByLabel('Saldo inicial').selectOption('unknown')
+  await page.getByLabel('Saldo inicial', { exact: true }).selectOption('unknown')
   await page.getByRole('button', { name: 'Crear cuenta' }).click()
   await page.getByRole('link', { name: 'Ver la cuenta' }).click()
   await page.getByLabel(/^Saldo al/).fill('0')
@@ -237,6 +241,7 @@ test('saldo inicial posterior y cierre piden confirmación', async ({ page }) =>
   await page.getByLabel(/Si el saldo era cero/).check()
   await page.getByRole('button', { name: 'Guardar saldo inicial' }).click()
   await expect(page.getByRole('button', { name: 'Guardar saldo inicial' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Administrar cuenta' }).click()
   await page.getByLabel(/Confirmo que quiero cerrarla/).check()
   await page.getByRole('button', { name: 'Cerrar cuenta' }).click()
   await expect(page.getByText(/cerrada el/)).toBeVisible()
@@ -347,7 +352,7 @@ test('planificar: recurrencia, omisión, meta con reserva y calendario de un cr�
 test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano', async ({ page }) => {
   test.slow()
   await createAccount(page, 'Corriente para corregir', 'Cuenta corriente', '0')
-  await register(page, 'gasto', { Cuenta: 'Recorrido corriente', Importe: '1.234', Descripción: 'Anotado recorrido' })
+  await register(page, 'gasto', { Cuenta: 'Recorrido corriente', Monto: '1.234', Descripción: 'Anotado recorrido' })
   await expect(page.getByText('Movimiento registrado.')).toBeVisible()
 
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date())
@@ -388,6 +393,7 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   await page.getByRole('button', { name: 'Confirmar gasto' }).click()
   await expect(page.getByRole('link', { name: 'Ver el movimiento' })).toBeVisible()
   await openMovement(page, 'Importado recorrido')
+  await page.getByRole('button', { name: 'Ver origen', exact: true }).click()
   await expect(page.getByText('Se importó desde aquí.')).toBeVisible()
 
   await page.goto(`${base}/automatizacion`)
@@ -395,6 +401,7 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   await page.getByRole('button', { name: 'Es el mismo' }).click()
   await expect(page.getByRole('button', { name: 'Volver a revisar' })).toBeVisible()
   await openMovement(page, 'Anotado recorrido')
+  await page.getByRole('button', { name: 'Ver origen', exact: true }).click()
   await expect(page.getByText('Se vinculó como respaldo.')).toBeVisible()
 
   await page.goto(`${base}/automatizacion`)
@@ -409,6 +416,7 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
   await page.getByRole('button', { name: 'Confirmar devolución' }).click()
   await expect(page.getByRole('link', { name: 'Ver el movimiento' })).toBeVisible()
   await openMovement(page, 'Devolución importada')
+  await page.getByRole('button', { name: 'Ver origen', exact: true }).click()
   await expect(page.getByText('Se importó desde aquí.')).toBeVisible()
   await expectBalance(page, 'Recorrido corriente', '$1.932')
   await page.goto(`${base}/automatizacion`)

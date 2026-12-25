@@ -6,6 +6,7 @@ import { civilDate } from '@/application/dates'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field } from '@/components/forms/fields'
 import { buttonStyles } from '@/components/ui/button'
+import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatFullDay, PRODUCT_LABEL } from '@/components/ui/format'
 import { Measured } from '@/components/ui/money'
 import { PageHeader, Section } from '@/components/ui/page-header'
@@ -51,12 +52,15 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
         </Link>
       </PageHeader>
       <div className="stack">
-        <div>
+        <div className="rounded-xl border border-rule bg-paper p-5 sm:p-8">
           <p className="mb-2 text-ink-soft">Saldo</p>
           <Measured value={account.balance} className="portfolio-amount" />
           <p className="mt-3 text-ink-soft text-sm">
-            Abierta el {formatFullDay(openedOn)}
-            {closedOn ? `, cerrada el ${formatFullDay(closedOn)}` : ''}.
+            {closedOn
+              ? `Cuenta cerrada el ${formatFullDay(closedOn)}.`
+              : cut
+                ? `Último corte: ${formatFullDay(cut.through)}.`
+                : `Abierta el ${formatFullDay(openedOn)}.`}
           </p>
         </div>
         {open && !openingKnown ? (
@@ -81,7 +85,7 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
           </Section>
         ) : null}
         {supportsCut && cuts?.ok ? (
-          <Section title="Saldo de corte">
+          <DetailDialog title="Saldo de corte" trigger="Ajustar saldo" className="disclosure-trigger">
             <ActionForm
               action={actions.recordBalanceCut}
               reference={randomUUID()}
@@ -103,14 +107,12 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
                 El saldo incluye todos los cargos y abonos hasta el final de ese día.
               </label>
             </ActionForm>
-            {cut ? <p className="mt-4 text-ink-soft text-sm">Último corte: {formatFullDay(cut.through)}.</p> : null}
-          </Section>
+          </DetailDialog>
         ) : null}
         {open ? (
-          <Section title="Cerrar cuenta">
+          <DetailDialog title="Cerrar cuenta" trigger="Administrar cuenta" className="disclosure-trigger">
             <p className="mb-4 max-w-prose text-ink-soft text-sm">
-              Solo se puede cerrar con saldo conocido y en cero. Su historial se conserva y no admite movimientos
-              nuevos.
+              Para cerrar la cuenta, su saldo debe estar en cero. El historial queda disponible.
             </p>
             <ActionForm
               action={actions.closeAccount}
@@ -119,20 +121,13 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
               variant="secondary"
             >
               <input type="hidden" name="accountId" value={account.id} />
-              <Field
-                label="Fecha de cierre"
-                name="closedOn"
-                type="date"
-                defaultValue={civilDate(new Date())}
-                max={civilDate(new Date())}
-                required
-              />
+              <Field label="Fecha de cierre" name="closedOn" type="date" defaultValue={today} max={today} required />
               <label className="check-row field-wide">
                 <input type="checkbox" name="confirm" required />
                 Confirmo que quiero cerrarla: no se puede reabrir
               </label>
             </ActionForm>
-          </Section>
+          </DetailDialog>
         ) : null}
       </div>
     </>

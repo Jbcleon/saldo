@@ -67,8 +67,8 @@ export function OperationForm({
           >
             <AccountOptions accounts={type === 'debt_payment' ? accounts.filter(isDebt) : assets} />
           </Select>
-          <AmountField label="Importe que sale" name="amountOut" required />
-          <AmountField label="Importe que llega" name="amountIn" hint="Solo si las cuentas tienen monedas distintas." />
+          <AmountField label="Monto que sale" name="amountOut" required />
+          <AmountField label="Monto que llega" name="amountIn" hint="Solo si las cuentas tienen monedas distintas." />
           <AmountField label="Comisión" name="fee" hint="Opcional, en la moneda de origen." />
         </>
       ) : (
@@ -76,7 +76,7 @@ export function OperationForm({
           <Select label="Cuenta" name="accountId" required>
             <AccountOptions accounts={accounts} />
           </Select>
-          <AmountField label="Importe" name="amount" required />
+          <AmountField label="Monto" name="amount" required />
           <Select label="Categoría" name="category" hint="Opcional.">
             <option value="">Sin categoría</option>
             {categories
@@ -107,33 +107,42 @@ export function OperationForm({
       ) : null}
       <Field label="Descripción" name="description" maxLength={120} required />
       <Field label="Fecha" name="occurredOn" type="date" defaultValue={today} max={today} required />
-      <Field
-        label="Fecha contable"
-        name="postedOn"
-        type="date"
-        max={today}
-        hint="Opcional. Si la omites, es la misma."
-      />
-      {foreign ? (
-        moves ? (
-          <>
-            <AmountField
-              label="Tasa de origen en pesos"
-              name="rateFrom"
-              hint="Opcional. Solo si tienes la tasa real."
-            />
-            <AmountField label="Tasa de destino en pesos" name="rateTo" hint="Opcional. Solo si tienes la tasa real." />
-            <Field
-              label="Comprobante del cambio"
-              name="receipt"
-              maxLength={120}
-              hint="Opcional, entre pesos y otra moneda: fija la tasa con los dos importes."
-            />
-          </>
-        ) : (
-          <AmountField label="Tasa en pesos" name="rate" hint="Opcional. Solo si tienes la tasa real." />
-        )
-      ) : null}
+      <details className="field-wide">
+        <summary className="disclosure-trigger">Opciones adicionales</summary>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+          <Field
+            label="Fecha contable"
+            name="postedOn"
+            type="date"
+            max={today}
+            hint="Opcional. Si la omites, es la misma."
+          />
+          {foreign ? (
+            moves ? (
+              <>
+                <AmountField
+                  label="Tasa de origen en pesos"
+                  name="rateFrom"
+                  hint="Opcional. Solo si tienes la tasa real."
+                />
+                <AmountField
+                  label="Tasa de destino en pesos"
+                  name="rateTo"
+                  hint="Opcional. Solo si tienes la tasa real."
+                />
+                <Field
+                  label="Comprobante del cambio"
+                  name="receipt"
+                  maxLength={120}
+                  hint="Opcional, entre pesos y otra moneda: fija la tasa con los dos importes."
+                />
+              </>
+            ) : (
+              <AmountField label="Tasa en pesos" name="rate" hint="Opcional. Solo si tienes la tasa real." />
+            )
+          ) : null}
+        </div>
+      </details>
     </ActionForm>
   )
 }

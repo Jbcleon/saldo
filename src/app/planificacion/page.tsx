@@ -27,15 +27,17 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
   const horizon = chosen ?? 3
   const [commitments, trend] = await Promise.all([getCommitments(horizon), getReader(params).trend({ months: 6 })])
   const evolution = (
-    <Section title="Evolución de los últimos meses">
-      {!trend.ok ? (
-        <Notice title="Evolución no disponible">No pudimos calcularla. Tus registros no cambiaron.</Notice>
-      ) : trend.value.length === 0 ? (
-        <p className="text-ink-soft text-sm">Aparecerá cuando agregues una cuenta.</p>
-      ) : (
-        <Trend months={trend.value} />
-      )}
-    </Section>
+    <div id="evolucion">
+      <Section title="Evolución de los últimos meses">
+        {!trend.ok ? (
+          <Notice title="Evolución no disponible">No pudimos calcularla. Tus registros no cambiaron.</Notice>
+        ) : trend.value.length === 0 ? (
+          <p className="text-ink-soft text-sm">Aparecerá cuando agregues una cuenta.</p>
+        ) : (
+          <Trend months={trend.value} />
+        )}
+      </Section>
+    </div>
   )
   const byMonth =
     commitments?.ok && commitments.value.months.length > 0 ? (

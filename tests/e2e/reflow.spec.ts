@@ -91,7 +91,7 @@ for (const theme of ['light', 'dark'] as const) {
         (node, html) => {
           node.outerHTML = html
         },
-        renderToStaticMarkup(createElement(Available, { overview: data })),
+        renderToStaticMarkup(createElement(Available, { overview: data, detailed: false })),
       )
       const amount = page.locator('.available-amount .amount')
       const initialSize = await amount.evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize))

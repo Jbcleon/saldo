@@ -12,8 +12,10 @@ export function DetailDialog({
   className,
   children,
   presentation = 'dialog',
+  defaultOpen = false,
 }: {
   presentation?: 'dialog' | 'popover'
+  defaultOpen?: boolean
   title: ReactNode
   trigger: ReactNode
   className?: string
@@ -22,7 +24,7 @@ export function DetailDialog({
   const titleId = useId()
   if (presentation === 'popover')
     return (
-      <Popover.Root>
+      <Popover.Root defaultOpen={defaultOpen}>
         <Popover.Trigger asChild>
           <button type="button" className={cn('detail-dialog-trigger', className)}>
             {trigger}
@@ -52,7 +54,7 @@ export function DetailDialog({
       </Popover.Root>
     )
   return (
-    <Dialog.Root>
+    <Dialog.Root defaultOpen={defaultOpen}>
       <Dialog.Trigger asChild>
         <button type="button" className={cn('detail-dialog-trigger', className)}>
           {trigger}

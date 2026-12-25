@@ -6,13 +6,13 @@ import { parseTheme, THEME_COOKIE } from '@/components/shell/theme'
 import { ThemeSwitch } from '@/components/shell/theme-switch'
 import { buttonStyles } from '@/components/ui/button'
 import { PageHeader, Section } from '@/components/ui/page-header'
-import { Notice } from '@/components/ui/states'
 import { getMode } from '../_data/reader'
 import { signOut, signOutCurrent, signOutOthers } from '../entrar/actions'
 
 export const metadata: Metadata = { title: 'Configuración' }
 
 export default async function SettingsPage() {
+  const mode = getMode()
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value)
   return (
     <>
@@ -26,14 +26,21 @@ export default async function SettingsPage() {
             <ThemeSwitch initial={theme} />
           </div>
         </Section>
-        {getMode() !== 'demo' ? (
+        {mode !== 'demo' ? (
           <Section title="Categorías">
             <Link href="/configuracion/categorias" className={buttonStyles()}>
               Administrar categorías
             </Link>
           </Section>
         ) : null}
-        {getMode() === 'private' ? (
+        {mode === 'private' ? (
+          <Section title="Sincronización">
+            <Link href="/automatizacion" className={buttonStyles()}>
+              Ver estado de Outlook
+            </Link>
+          </Section>
+        ) : null}
+        {mode === 'private' ? (
           <Section title="Sesión">
             <div className="mb-6 flex flex-wrap gap-4">
               <Link href="/seguridad" className={buttonStyles({ variant: 'secondary' })}>
@@ -56,7 +63,7 @@ export default async function SettingsPage() {
             </form>
           </Section>
         ) : null}
-        {getMode() === 'private' ? (
+        {mode === 'private' ? (
           <Section title="Exportar mis datos">
             <p className="mb-4 max-w-xl">
               Descarga tus datos en JSON, sin contraseñas ni identidades de acceso. El archivo contiene información
@@ -69,10 +76,6 @@ export default async function SettingsPage() {
             </form>
           </Section>
         ) : null}
-        <Notice title="El resto de los ajustes aún no está disponible">
-          La eliminación de datos, la recuperación administrada y el respaldo diario externo siguen en preparación. Este
-          entorno admite únicamente datos sintéticos.
-        </Notice>
       </div>
     </>
   )
