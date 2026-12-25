@@ -35,12 +35,20 @@ export default async function OutlookHistory({ searchParams }: { searchParams: S
     <>
       <PageHeader
         title="Historial de Outlook"
-        lead="Consulta los avisos reconocidos, incluidos los anteriores al saldo inicial. Los movimientos confirmados aparecen en Movimientos."
+        lead="Consulta avisos reconocidos, incluidos los anteriores al saldo inicial. Aquí puedes ver su fecha e importe sin afectar tu saldo."
       >
         <Link href="/movimientos" className={buttonStyles()}>
           Volver a Movimientos
         </Link>
       </PageHeader>
+
+      <p className="pb-4 text-ink-soft text-sm">
+        Los avisos preparados pasan a{' '}
+        <Link href="/automatizacion" className="text-brand underline underline-offset-4">
+          Fuentes
+        </Link>
+        . Al confirmarlos, aparecen en Movimientos.
+      </p>
 
       {page.ok ? (
         <>

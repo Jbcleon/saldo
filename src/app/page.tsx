@@ -1,4 +1,4 @@
-import { ArrowUpRight, RefreshCwOff } from 'lucide-react'
+import { ArrowUpRight } from 'lucide-react'
 import Link from 'next/link'
 import { readPlanning } from '@/application/planning'
 import { MovementList } from '@/components/movements/movement-list'
@@ -14,6 +14,7 @@ import { LoadError, Notice } from '@/components/ui/states'
 import { HORIZONS } from '@/contracts'
 import { planningOf } from './_data/planning'
 import { first, getCommitments, getMode, getReader, getSession, type SearchParams } from './_data/reader'
+import { SyncSummary } from './fuentes/outlook/sync-summary'
 import { HorizonNav } from './horizon-nav'
 
 export default async function HomePage({ searchParams }: { searchParams: SearchParams }) {
@@ -39,7 +40,8 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   }
 
   const data = overview.value
-  const local = getMode() !== 'demo'
+  const mode = getMode()
+  const local = mode !== 'demo'
   if (recent.value.items.length === 0 && data.liquid.state === 'unknown') {
     return (
       <>
@@ -52,6 +54,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
             </Link>
           </span>
         </Notice>
+        {mode === 'private' ? <SyncSummary /> : null}
       </>
     )
   }
@@ -166,13 +169,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
             <LoadError />
           )}
         </Section>
-        <Section title="Sincronización">
-          <Notice icon={RefreshCwOff} title="Ninguna fuente real conectada">
-            <Link href="/automatizacion" className="text-brand underline underline-offset-4">
-              Ver fuentes
-            </Link>
-          </Notice>
-        </Section>
+        <SyncSummary />
       </div>
     </>
   )
