@@ -6,6 +6,9 @@ import {
   type OpenAccount,
   OpenAccountSchema,
   type OpenedAccount,
+  type RecordBalanceCut,
+  RecordBalanceCutSchema,
+  type RecordedBalanceCut,
   type RecordOpening,
   RecordOpeningSchema,
   type Result,
@@ -62,6 +65,17 @@ export async function recordOpening(
   // No se comprueba aquí si ya está abierta: sería un error falso al repetir una apertura que sí se registró.
   const request = buildLaterOpening({ ...parsed.data, fxQuotes: quotes.value }, detail.value, bookUnit, officialQuotes)
   return request.ok ? ledger.recordOpening(request.value) : withoutReview(request)
+}
+
+/** Establece un saldo observado al corte sin sustituir ningún asiento previo. */
+export async function recordBalanceCut(
+  command: RecordBalanceCut,
+  { ledger }: { ledger: Pick<LedgerWriter, 'recordBalanceCut'> },
+  now: Clock = () => new Date(),
+): Promise<Result<RecordedBalanceCut>> {
+  const parsed = RecordBalanceCutSchema.safeParse(command)
+  if (!parsed.success) return fail('invalid_input')
+  return rejectFuture([parsed.data.through], now) ?? ledger.recordBalanceCut(parsed.data)
 }
 
 /** Cierra una cuenta con saldo conocido y en cero. Lo comprueba la base, con la cuenta bloqueada. */

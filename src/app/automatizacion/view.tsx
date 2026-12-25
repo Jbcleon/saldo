@@ -129,6 +129,9 @@ export function Automation({
           <Notice title="Nada por revisar">Lo que cargues esperará aquí. Nada se registra sin tu confirmación.</Notice>
         ) : (
           <>
+            <Link href="/automatizacion/confirmar-lote" className={buttonStyles({ variant: 'secondary' })}>
+              Revisar para confirmar en lote
+            </Link>
             <List records={basis.pending.slice(0, VISIBLE)} names={names} />
             {basis.pending.length > VISIBLE ? (
               <DetailDialog

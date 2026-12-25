@@ -324,3 +324,26 @@ it('actualizar una base con datos agrega la cuenta de seguros y conserva la hist
   expect(unwrap(await ana.account(loan)).account.balance).toEqual({ state: 'known', value: pesos(-175n) })
   await old.drop()
 })
+
+describe('saldo de corte', () => {
+  it('concilia la cuenta y conserva sus movimientos', async () => {
+    const accountId = await openAccount(ledger, 'checking', 'CLP')
+    unwrap(await post(ledger, clpSingle('income', accountId, 20_000n)))
+    unwrap(await post(ledger, clpSingle('expense', accountId, 3_000n)))
+    const through = '2026-01-16'
+    const request = {
+      accountId,
+      idempotency: manual(),
+      through,
+      balance: { ...clp(12_000n), unit: 'CLP' as const },
+    }
+
+    const cut = unwrap(await ledger.recordBalanceCut(request))
+    expect(cut).toMatchObject({ accountId, through, outcome: 'created' })
+    expect(cut.entryId).not.toBeNull()
+    expect(unwrap(await ledger.recordBalanceCut(request))).toMatchObject({ entryId: cut.entryId, outcome: 'replayed' })
+    expect(await detail(accountId)).toMatchObject({ account: { balance: { state: 'known', value: request.balance } } })
+    expect(unwrap(await ledger.balanceCuts())).toEqual([{ accountId, through }])
+    expect(await count('journal_entries')).toBe(3)
+  })
+})

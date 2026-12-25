@@ -14,6 +14,7 @@ import {
   AccountDetailSchema,
   AccountIdSchema,
   AccountSummarySchema,
+  BalanceCutSchema,
   CARD_RPC,
   CATEGORY_RPC,
   CardBasisQuerySchema,
@@ -66,6 +67,7 @@ export interface RpcClient {
 
 /** Lecturas del ledger. Reciben un `jsonb` llamado `request`, igual que los comandos. */
 const READ_RPC = {
+  list_balance_cuts: { request: z.strictObject({}), response: z.array(BalanceCutSchema) },
   list_accounts: { request: z.strictObject({}), response: z.array(AccountSummarySchema) },
   get_entry: { request: z.strictObject({ entryId: EntryIdSchema }), response: JournalEntrySchema },
   operation_basis: { request: OperationBasisQuerySchema, response: OperationBasisSchema },
@@ -80,7 +82,7 @@ const READ_RPC = {
   get_review: { request: z.strictObject({ reviewId: z.uuid() }), response: ReviewItemSchema },
   card_basis: { request: CardBasisQuerySchema, response: z.array(CardBasisSchema) },
   list_categories: { request: z.strictObject({}), response: z.array(CategorySchema) },
-  import_basis: { request: z.strictObject({}), response: ImportBasisSchema },
+  import_basis: { request: z.strictObject({ balanceCuts: z.literal(true).optional() }), response: ImportBasisSchema },
   get_import_record: { request: z.strictObject({ recordId: z.uuid() }), response: ImportRecordDetailSchema },
   planning_basis: { request: z.strictObject({}), response: PlanningBasisSchema },
 } as const
@@ -153,6 +155,8 @@ export function createLedger(client: RpcClient | (() => Promise<RpcClient>)): Le
     classify: (request) => call('classify_entry', request),
     openAccount: (request) => call('open_account', request),
     recordOpening: (request) => call('record_opening', request),
+    recordBalanceCut: (request) => call('record_balance_cut', request),
+    balanceCuts: () => call('list_balance_cuts', {}),
     closeAccount: (request) => call('close_account', request),
     accounts: () => call('list_accounts', {}),
     account: (accountId) => call('get_account', { accountId }),
@@ -189,7 +193,7 @@ export function createLedger(client: RpcClient | (() => Promise<RpcClient>)): Le
       setHorizon: (request) => call('set_planning_horizon', request),
     },
     imports: {
-      basis: () => call('import_basis', {}),
+      basis: () => call('import_basis', { balanceCuts: true }),
       record: (recordId) => call('get_import_record', { recordId }),
       receive: (request) => call('receive_import', request),
       resolve: (request) => call('resolve_import_record', request),

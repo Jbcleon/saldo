@@ -126,6 +126,7 @@ export function demoReader(scenario: Scenario = 'normal'): LedgerReader {
 
   return {
     accounts: () => answer(accounts.map(summary)),
+    balanceCuts: () => answer([]),
     account: async (id) => {
       const account = accounts.find((candidate) => candidate.id === id)
       if (account === undefined) return fail('not_found')

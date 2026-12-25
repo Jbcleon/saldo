@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { parseJsonc } from './jsonc.mjs'
@@ -95,7 +96,30 @@ export async function deliver({
         encoding: 'utf8',
       },
     ).trim()
-    if (changed) throw Error()
+    if (changed) {
+      const paths = changed.split('\n')
+      if (paths.some((path) => !/^db\/migrations\/\d{14}_[a-z0-9_]+\.sql$/.test(path))) throw Error()
+      const statuses = exec(
+        'git',
+        ['diff', '--name-status', '--no-renames', previousSha, env.DELIVERY_SHA, '--', ...paths],
+        {
+          encoding: 'utf8',
+        },
+      ).trim()
+      if (statuses !== paths.map((path) => `A\t${path}`).join('\n')) throw Error()
+      const patch = exec('git', [
+        'diff',
+        '--binary',
+        '--no-ext-diff',
+        '--no-color',
+        previousSha,
+        env.DELIVERY_SHA,
+        '--',
+        'db/migrations',
+      ])
+      const digest = createHash('sha256').update(patch).digest('hex')
+      if (env.SALDO_PRODUCTION_SCHEMA_APPROVAL !== `${previousSha}:${env.DELIVERY_SHA}:${digest}`) throw Error()
+    }
     if ((await mainSha()) !== env.DELIVERY_SHA) throw Error()
     // Amplify requiere name en el archivo subido, incluso cuando recibe --app.
     write('amplify.jsonc', `${JSON.stringify({ ...config, name: env.SALDO_PRODUCTION_APP }, null, 2)}\n`)
