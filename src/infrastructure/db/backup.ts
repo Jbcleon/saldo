@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 
 /** Última migración admitida por el snapshot publicado; CI comprueba su correspondencia. */
-export const BACKUP_SCHEMA_VERSION = '20261220010000_detected_imports.sql'
+export const BACKUP_SCHEMA_VERSION = '20261225010000_balance_cuts.sql'
 
 /** Conexión administrativa a PostgreSQL. `pg` la cumple; nunca es la sesión de un usuario. */
 export interface SqlClient {

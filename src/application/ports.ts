@@ -5,6 +5,7 @@ import type {
   AnswerClosingPaymentRequest,
   AnsweredClosingPayment,
   ArchiveCategoryRequest,
+  BalanceCut,
   CardBasis,
   CardBasisQuery,
   Category,
@@ -38,6 +39,8 @@ import type {
   QuoteBasisQuery,
   ReceivedImport,
   ReceiveImportRequest,
+  RecordBalanceCut,
+  RecordedBalanceCut,
   RecordedQuery,
   RecordedStatement,
   RecordOpeningRequest,
@@ -87,12 +90,14 @@ export interface LedgerWriter {
   classify(request: ClassifyEntryRequest): Promise<Result<PostedEntry>>
   openAccount(request: OpenAccountRequest): Promise<Result<OpenedAccount>>
   recordOpening(request: RecordOpeningRequest): Promise<Result<OpenedAccount>>
+  recordBalanceCut(request: RecordBalanceCut): Promise<Result<RecordedBalanceCut>>
   closeAccount(request: CloseAccountRequest): Promise<Result<ClosedAccount>>
 }
 
 export interface LedgerReader {
   accounts(): Promise<Result<AccountSummary[]>>
   account(id: AccountId): Promise<Result<AccountDetail>>
+  balanceCuts(): Promise<Result<BalanceCut[]>>
   entry(id: JournalEntry['id']): Promise<Result<JournalEntry>>
   entryDetail(id: JournalEntry['id']): Promise<Result<EntryDetail>>
   /** `not_found` si falta alguna cuenta o el asiento, o si son de otro propietario. */

@@ -127,6 +127,7 @@ const COMMANDS = [
   'open_account',
   'post_journal_entry',
   'receive_import',
+  'record_balance_cut',
   'record_opening',
   'record_statement',
   'recorded_entry',
@@ -149,7 +150,7 @@ const COMMANDS = [
 ]
 
 /** Lecturas que necesitan ver claves o vínculos que la app no puede leer. Solo entregan lo del propietario. */
-const STATES = ['current_owner', 'entry_records', 'import_states', 'review_states']
+const STATES = ['current_owner', 'entry_records', 'import_states', 'list_balance_cuts', 'review_states']
 
 describe('matriz de permisos', () => {
   it.each(Object.entries(TABLE_PRIVILEGES))('tablas de %s', async (role, expected) => {
@@ -186,6 +187,7 @@ describe('matriz de permisos', () => {
     'get_review',
     'import_basis',
     'list_accounts',
+    'list_balance_cuts',
     'list_categories',
     'list_movements',
     'list_reviews',

@@ -22,7 +22,10 @@ type ReceiptCounts = { received: number; known: number }
 type RecentReceipts = ReceiptCounts & { historical: number; hasMore: boolean }
 
 /** La fecha inicial de una cuenta es un saldo de referencia y puede incluir todos los cargos de ese día. */
-export function isAfterOpening(request: ReceiveImportRequest, basis: Pick<ImportBasis, 'accounts' | 'links'>): boolean {
+export function isAfterOpening(
+  request: ReceiveImportRequest,
+  basis: Pick<ImportBasis, 'accounts' | 'links' | 'balanceCuts'>,
+): boolean {
   return request.sections.every(({ account, records }) => {
     const linked = basis.links.find(
       (link) => link.institutionId === request.institutionId && link.ref === account.ref && link.unit === account.unit,
@@ -34,13 +37,25 @@ export function isAfterOpening(request: ReceiveImportRequest, basis: Pick<Import
         account.products.includes(item.productKind) &&
         (!linked || item.accountId === linked.accountId),
     )
-    // Sin cuenta compatible se conserva en el historial hasta que la persona la pueda identificar.
+    // Si todavía no hay vínculo, un corte de cualquiera de las cuentas posibles protege lo que podría estar incluido.
+    const cutoff = basis.balanceCuts
+      ?.filter(({ accountId }) => eligible.some((item) => item.accountId === accountId))
+      .reduce<CalendarDate | null>(
+        (latest, { through }) => (latest === null || through > latest ? through : latest),
+        null,
+      )
     const first = eligible.reduce<CalendarDate | null>(
       (earliest, item) => (earliest === null || item.openedOn < earliest ? item.openedOn : earliest),
       null,
     )
     return (
-      first !== null && records.every(({ content }) => content.type === 'movement' && content.movement.postedOn > first)
+      first !== null &&
+      records.every(
+        ({ content }) =>
+          content.type === 'movement' &&
+          content.movement.postedOn > first &&
+          (!cutoff || content.movement.postedOn > cutoff),
+      )
     )
   })
 }
@@ -99,7 +114,7 @@ export async function receiveDetections(
 export function receiveRecentOutlook(
   detections: DetectionStore,
   imports: Pick<ImportStore, 'receive'>,
-  basis: Pick<ImportBasis, 'accounts' | 'links'>,
+  basis: Pick<ImportBasis, 'accounts' | 'links' | 'balanceCuts'>,
 ): Promise<Result<RecentReceipts>> {
   return receiveVisible(
     detections,

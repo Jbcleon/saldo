@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { StatementSchema } from './cards'
-import { IdempotencyKeySchema } from './commands'
+import { BalanceCutSchema, IdempotencyKeySchema } from './commands'
 import { IMPORT_CHANNELS, InstitutionIdSchema, SLUG, SourceIdSchema } from './institutions'
 import { ENTRY_KINDS, PRODUCT_KINDS } from './ledger'
 import { MoneySchema, PositiveMoneySchema } from './money'
@@ -496,6 +496,7 @@ export const RECONCILE_DAYS = 10
 
 /** Todo lo que necesita la revisión, en una sola instantánea. RPC `import_basis`, sin argumentos. */
 export const ImportBasisSchema = z.strictObject({
+  balanceCuts: z.array(BalanceCutSchema).optional(),
   today: CalendarDateSchema,
   connections: z.array(ImportConnectionSchema),
   /** Los últimos cincuenta, del más reciente al más antiguo. */

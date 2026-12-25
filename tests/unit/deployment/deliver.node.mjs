@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { deliver } from '../../../ops/deployment/deliver.mjs'
 import { parseJsonc } from '../../../ops/deployment/jsonc.mjs'
@@ -9,6 +10,7 @@ async function scenario(options = {}) {
   const calls = []
   const writes = new Map()
   let stage = 0
+  const change = options.changePath ?? (options.migration ? 'db/migrations/new.sql' : '')
   const old = {
     Status: 'SUCCEEDED',
     DeploymentId: 'old',
@@ -21,23 +23,19 @@ async function scenario(options = {}) {
       SALDO_PREVIEW_APP: 'fixture-preview',
       DELIVERY_SHA: sha,
       SALDO_PRODUCTION_ROLLBACK: options.rollback ? 'approved' : '',
+      SALDO_PRODUCTION_SCHEMA_APPROVAL: options.approval ?? '',
     },
     exec: (bin, args) => {
       calls.push([bin, ...args])
-      if (bin === 'git')
-        return args[0] === 'rev-parse'
-          ? sha
-          : args[0] === 'diff'
-            ? args
-                .slice(args.indexOf('--') + 1)
-                .some(
-                  (path) =>
-                    (options.changePath ?? (options.migration ? 'db/migrations/new.sql' : '')) === path ||
-                    (options.changePath ?? (options.migration ? 'db/migrations/new.sql' : '')).startsWith(`${path}/`),
-                )
-              ? (options.changePath ?? 'db/migrations/new.sql')
-              : ''
-            : ''
+      if (bin === 'git') {
+        if (args[0] === 'rev-parse') return sha
+        if (args[0] !== 'diff') return ''
+        if (args.includes('--binary')) return Buffer.from('migración sintética')
+        if (args.includes('--name-status')) return `${options.changeStatus ?? 'A'}\t${change}`
+        return args.slice(args.indexOf('--') + 1).some((path) => change === path || change.startsWith(`${path}/`))
+          ? change
+          : ''
+      }
       if (args[0] === 'amplifygen3' && args[1] === 'help') return ''
       if (args[1] === 'app') return JSON.stringify({ Backend: options.backend ? {} : null })
       if (args[1] === 'env')
@@ -94,6 +92,14 @@ test('bloquea migraciones antes de desplegar', async () => {
     r.calls.some((c) => c[2] === 'deploy'),
     false,
   )
+})
+test('solo permite adiciones SQL con autorización del par de commits y su checksum', async () => {
+  const digest = createHash('sha256').update('migración sintética').digest('hex')
+  const approval = `${prior}:${sha}:${digest}`
+  const changePath = 'db/migrations/20261225000000_fixture.sql'
+  assert.equal((await scenario({ changePath, approval })).result.state, 'deployed')
+  assert.equal((await scenario({ changePath, approval, changeStatus: 'M' })).result.state, 'failed')
+  assert.equal((await scenario({ changePath, approval: `${sha}:${prior}:${digest}` })).result.state, 'failed')
 })
 test('SHA postcheck fallido restaura exactamente deployment anterior autorizado', async () => {
   const r = await scenario({ badPostcheck: true, rollback: true })

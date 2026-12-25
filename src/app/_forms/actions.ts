@@ -17,6 +17,7 @@ type Action = (previous: FormState, form: FormData) => Promise<FormState>
 
 export const createOperation: Action = async (_, form) => run(handlers.createOperation, form)
 export const openAccount: Action = async (_, form) => run(handlers.openAccount, form)
+export const recordBalanceCut: Action = async (_, form) => run(handlers.recordBalanceCut, form)
 export const recordOpening: Action = async (_, form) => run(handlers.recordOpening, form)
 export const closeAccount: Action = async (_, form) => run(handlers.closeAccount, form)
 export const reverseEntry: Action = async (_, form) => run(handlers.reverseEntry, form)

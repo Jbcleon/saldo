@@ -163,6 +163,27 @@ export const RecordOpeningRequestSchema = z.strictObject({
 })
 export type RecordOpeningRequest = z.infer<typeof RecordOpeningRequestSchema>
 
+/** Saldo observado al cierre de un día civil en Chile, para una cuenta líquida en CLP. */
+export const RecordBalanceCutSchema = z.strictObject({
+  idempotency: IdempotencyKeySchema,
+  accountId: AccountIdSchema,
+  through: CalendarDateSchema,
+  balance: MoneySchema.safeExtend({ unit: z.literal('CLP') }),
+})
+export type RecordBalanceCut = z.infer<typeof RecordBalanceCutSchema>
+
+export const BalanceCutSchema = z.strictObject({
+  accountId: AccountIdSchema,
+  through: CalendarDateSchema,
+})
+export type BalanceCut = z.infer<typeof BalanceCutSchema>
+
+export const RecordedBalanceCutSchema = BalanceCutSchema.extend({
+  outcome: z.enum(['created', 'replayed']),
+  entryId: EntryIdSchema.nullable(),
+})
+export type RecordedBalanceCut = z.infer<typeof RecordedBalanceCutSchema>
+
 /**
  * Cierra una cuenta sin escribir asientos. Falla con `balance_unknown` si no se conoce su apertura, con
  * `balance_not_zero` si su cantidad o su costo no son cero, con `account_closed` si otro comando ya la cerró y con
@@ -218,5 +239,6 @@ export const LEDGER_RPC = {
   classify_entry: { request: ClassifyEntryRequestSchema, response: PostedEntrySchema },
   open_account: { request: OpenAccountRequestSchema, response: OpenedAccountSchema },
   record_opening: { request: RecordOpeningRequestSchema, response: OpenedAccountSchema },
+  record_balance_cut: { request: RecordBalanceCutSchema, response: RecordedBalanceCutSchema },
   close_account: { request: CloseAccountRequestSchema, response: ClosedAccountSchema },
 } as const

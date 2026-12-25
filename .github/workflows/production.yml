@@ -77,3 +77,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DELIVERY_SHA: ${{ needs.gate.outputs.sha }}
           SALDO_PRODUCTION_ROLLBACK: ${{ vars.SALDO_PRODUCTION_ROLLBACK }}
+          SALDO_PRODUCTION_SCHEMA_APPROVAL: ${{ vars.SALDO_PRODUCTION_SCHEMA_APPROVAL }}

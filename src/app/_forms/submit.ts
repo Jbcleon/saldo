@@ -1,6 +1,7 @@
 import {
   closeAccount as closeAccountCase,
   openAccount as openAccountCase,
+  recordBalanceCut as recordBalanceCutCase,
   recordOpening as recordOpeningCase,
 } from '@/application/accounts'
 import {
@@ -46,6 +47,7 @@ import {
   type IdempotencyKey,
   type Money,
   OpenAccountSchema,
+  RecordBalanceCutSchema,
   RecordOpeningSchema,
   type RecordOperation,
   RecordOperationSchema,
@@ -330,6 +332,21 @@ export const recordOpening: Handler = async (app, form) => {
   return outcome(await recordOpeningCase(command, { reader: app.reader, ledger: app.ledger }), () => ({
     status: 'done',
     message: 'Saldo inicial registrado.',
+  }))
+}
+
+export const recordBalanceCut: Handler = async (app, form) => {
+  if (text(form, 'confirm') !== 'on')
+    throw new Invalid('Marca la confirmación de que el saldo incluye el día del corte.')
+  const command = parsed(RecordBalanceCutSchema, {
+    idempotency: keyOf(form),
+    accountId: text(form, 'accountId'),
+    through: required(form, 'through', 'la fecha de corte'),
+    balance: amount(form, 'balance', 'CLP', 'el saldo observado', true),
+  })
+  return outcome(await recordBalanceCutCase(command, { ledger: app.ledger }), () => ({
+    status: 'done',
+    message: 'Saldo de corte registrado.',
   }))
 }
 

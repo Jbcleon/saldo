@@ -31,7 +31,15 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
     )
   }
   const { account, openedOn, closedOn, openingKnown } = detail.value
+  const today = civilDate(new Date())
   const open = account.status === 'open'
+  const supportsCut =
+    open &&
+    openingKnown &&
+    account.unit === 'CLP' &&
+    ['checking', 'demand', 'savings', 'cash'].includes(account.productKind)
+  const cuts = supportsCut ? await session.reader.balanceCuts() : null
+  const cut = cuts?.ok ? cuts.value.find(({ accountId }) => accountId === account.id) : undefined
   return (
     <>
       <PageHeader
@@ -70,6 +78,32 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
                 Si el saldo era cero, confirmo que lo sé: no se puede deshacer
               </label>
             </ActionForm>
+          </Section>
+        ) : null}
+        {supportsCut && cuts?.ok ? (
+          <Section title="Saldo de corte">
+            <ActionForm
+              action={actions.recordBalanceCut}
+              reference={randomUUID()}
+              submitLabel="Registrar saldo de corte"
+            >
+              <input type="hidden" name="accountId" value={account.id} />
+              <AmountField label="Saldo observado en pesos" name="balance" required />
+              <Field
+                label="Fecha de corte"
+                name="through"
+                type="date"
+                defaultValue={today}
+                min={cut?.through ?? openedOn}
+                max={today}
+                required
+              />
+              <label className="check-row field-wide">
+                <input type="checkbox" name="confirm" required />
+                El saldo incluye todos los cargos y abonos hasta el final de ese día.
+              </label>
+            </ActionForm>
+            {cut ? <p className="mt-4 text-ink-soft text-sm">Último corte: {formatFullDay(cut.through)}.</p> : null}
           </Section>
         ) : null}
         {open ? (
