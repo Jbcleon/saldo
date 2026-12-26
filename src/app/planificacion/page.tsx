@@ -1,8 +1,10 @@
+import { CalendarRange, ChartNoAxesColumnIncreasing, Clock } from 'lucide-react'
 import type { Metadata } from 'next'
 import { CommitmentGaps, CommitmentList, CommitmentMonths, CommitmentTotals } from '@/components/planning/commitments'
 import { Trend } from '@/components/planning/trend'
 import { formatFullDay } from '@/components/ui/format'
-import { PageHeader, Section } from '@/components/ui/page-header'
+import { PageHeader } from '@/components/ui/page-header'
+import { SectionPanel } from '@/components/ui/section-panel'
 import { LoadError, Notice } from '@/components/ui/states'
 import { Unavailable } from '@/components/ui/unavailable'
 import { HORIZONS } from '@/contracts'
@@ -30,20 +32,23 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
   const evolution =
     !trend.ok || trend.value.length > 0 ? (
       <div id="evolucion">
-        <Section title="Evolución de los últimos meses">
+        <SectionPanel
+          title={trend.ok && trend.value.length === 1 ? 'Ingresos y gastos del mes' : 'Evolución de los últimos meses'}
+          icon={ChartNoAxesColumnIncreasing}
+        >
           {!trend.ok ? (
             <Notice title="Evolución no disponible">No pudimos calcularla. Tus registros no cambiaron.</Notice>
           ) : (
             <Trend months={trend.value} />
           )}
-        </Section>
+        </SectionPanel>
       </div>
     ) : null
   const byMonth =
     commitments?.ok && commitments.value.months.length > 0 ? (
-      <Section title="Por mes">
+      <SectionPanel title="Pagos por mes" icon={CalendarRange}>
         <CommitmentMonths months={commitments.value.months} />
-      </Section>
+      </SectionPanel>
     ) : null
 
   if (session && planning) {
@@ -71,19 +76,19 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
 
       {commitments.ok ? (
         <div className="space-y-10">
-          <Section title={`Pagos hasta el ${formatFullDay(commitments.value.until)}`}>
+          <SectionPanel title={`Pagos hasta el ${formatFullDay(commitments.value.until)}`} icon={CalendarRange}>
             {commitments.value.totals.length > 0 ? <CommitmentTotals totals={commitments.value.totals} /> : null}
             {commitments.value.items.length > 0 ? (
               <CommitmentList items={commitments.value.items} />
             ) : (
               <p className="text-ink-soft text-sm">No hay pagos de tarjeta con fecha en este período.</p>
             )}
-          </Section>
+          </SectionPanel>
           {byMonth}
           {commitments.value.undated.length + commitments.value.unscheduled.length > 0 ? (
-            <Section title="Sin fecha conocida">
+            <SectionPanel title="Sin fecha conocida" icon={Clock}>
               <CommitmentGaps undated={commitments.value.undated} unscheduled={commitments.value.unscheduled} />
-            </Section>
+            </SectionPanel>
           ) : null}
         </div>
       ) : (
