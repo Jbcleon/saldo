@@ -15,8 +15,9 @@ test('los desgloses abren un diálogo sin mover la página y devuelven el foco',
   await expect(showMonths).toBeVisible()
 
   const trigger = page.locator('button.figure-summary').filter({ hasText: 'Tu dinero líquido' })
-  const before = await trigger.boundingBox()
+  await trigger.scrollIntoViewIfNeeded()
   await trigger.focus()
+  const before = await trigger.boundingBox()
   await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Tu dinero líquido', exact: true })
   await expect(dialog).toBeVisible()
