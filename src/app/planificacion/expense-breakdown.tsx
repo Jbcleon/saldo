@@ -4,7 +4,7 @@ import { formatMonth } from '@/components/ui/format'
 import { Amount } from '@/components/ui/money'
 import { Section } from '@/components/ui/page-header'
 import { Notice } from '@/components/ui/states'
-import type { CalendarDate, Category, Money, Movement, UnitCode } from '@/contracts'
+import type { CalendarDate, Category, CategoryId, Money, Movement, UnitCode } from '@/contracts'
 
 const pageLimit = 100
 const maxPages = 3
@@ -34,12 +34,12 @@ async function readExpenses(reader: LedgerReader, from: CalendarDate, to: Calend
   return { expenses, partial: cursor !== null }
 }
 
-type ExpensePart = { categoryId: string | null; amount: Money }
+type ExpensePart = { categoryId: CategoryId | null; amount: Money }
 
 async function expenseParts(
   reader: LedgerReader,
   expense: Movement,
-  uniqueNames: ReadonlyMap<string, string | null>,
+  uniqueNames: ReadonlyMap<string, CategoryId | null>,
 ): Promise<ExpensePart[] | null> {
   const amount = { ...expense.amount, minor: (-BigInt(expense.amount.minor)).toString() }
   if (!expense.category) return [{ categoryId: null, amount }]
@@ -70,18 +70,18 @@ export async function ExpenseBreakdown({
   if (!data.expenses.length && !data.partial) return null
 
   const byId = new Map(categories.map((category) => [category.id, category]))
-  const uniqueNames = new Map<string, string | null>()
+  const uniqueNames = new Map<string, CategoryId | null>()
   for (const { id, name } of categories) {
     uniqueNames.set(name, uniqueNames.has(name) ? null : id)
   }
-  const categoryLabel = (id: string | null) => {
+  const categoryLabel = (id: CategoryId | null) => {
     if (!id) return 'Sin categoría'
     const category = byId.get(id)
     if (!category) return 'Categoría no disponible'
     const parent = category.parentId ? byId.get(category.parentId) : undefined
     return parent ? `${parent.name} / ${category.name}` : category.name
   }
-  const byUnit = new Map<UnitCode, Map<string | null, Money>>()
+  const byUnit = new Map<UnitCode, Map<CategoryId | null, Money>>()
   let incomplete = false
   for (let index = 0; index < data.expenses.length; index += 8) {
     const batch = await Promise.all(
@@ -93,7 +93,7 @@ export async function ExpenseBreakdown({
         continue
       }
       for (const { categoryId, amount } of parts) {
-        const group = byUnit.get(amount.unit) ?? new Map<string | null, Money>()
+        const group = byUnit.get(amount.unit) ?? new Map<CategoryId | null, Money>()
         const total = BigInt(group.get(categoryId)?.minor ?? '0') + BigInt(amount.minor)
         group.set(categoryId, { ...amount, minor: total.toString() })
         byUnit.set(amount.unit, group)
