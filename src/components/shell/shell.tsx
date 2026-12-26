@@ -22,7 +22,7 @@ export function Shell({
 }: {
   children: ReactNode
   banner?: ReactNode
-  space: string
+  space?: string | undefined
   privateSpace?: boolean
   candidate?: boolean
 }) {
@@ -57,10 +57,12 @@ export function Shell({
           <p>Tu dinero, en perspectiva.</p>
         </div>
         <SidebarNav />
-        <div className="sidebar-footer">
-          <span aria-hidden="true" className="size-1.5 rounded-full bg-brand" />
-          <span>{space}</span>
-        </div>
+        {space ? (
+          <div className="sidebar-footer">
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-brand" />
+            <span>{space}</span>
+          </div>
+        ) : null}
       </header>
       <div className="workspace">
         <main id="contenido" tabIndex={-1} className="workspace-content">

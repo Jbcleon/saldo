@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react'
 import type { MeasuredMoney, PeriodResult } from '@/contracts'
 import { formatMonth } from '../ui/format'
 import { isKnownZero, Measured } from '../ui/money'
@@ -14,7 +15,7 @@ export function Trend({
   collapseDetails?: boolean
 }) {
   const widths = barsOf(months.flatMap(({ income, expense }) => [income, expense]))
-  const hasChart = widths.some((width) => width !== null && width > 0)
+  const hasChart = months.length > 1 && widths.some((width) => width !== null && width > 0)
   const details = (
     <ol className="divide-y divide-rule">
       {months.map((month, index) => (
@@ -100,9 +101,13 @@ export function Trend({
           </div>
         </div>
       ) : null}
-      {collapseDetails && hasChart ? (
-        <details>
-          <summary className="disclosure-trigger">Ver montos por mes</summary>
+      {collapseDetails && months.length > 0 ? (
+        <details className="group">
+          <summary className="disclosure-trigger gap-2">
+            <span className="group-open:hidden">Ver montos por mes</span>
+            <span className="hidden group-open:inline">Ocultar montos por mes</span>
+            <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
+          </summary>
           {details}
         </details>
       ) : (

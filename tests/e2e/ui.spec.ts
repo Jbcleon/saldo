@@ -62,7 +62,7 @@ test('estado de carga', async ({ page }) => {
 test('una cotización de referencia muestra su fecha y procedencia', async ({ page }) => {
   for (const path of ['/', '/cuentas']) {
     await page.goto(path)
-    if (path === '/') await page.getByRole('link', { name: 'Ver desglose', exact: true }).click()
+    if (path === '/') await page.getByRole('link', { name: 'Ir al desglose financiero', exact: true }).click()
     const note = page.getByText(/Cotización de referencia del 11 de diciembre de 2026: 1 USD/)
     await expect(note).toBeHidden()
     // El diálogo abre con teclado y explica fecha y procedencia.
@@ -90,6 +90,16 @@ test('navegación adaptable', async ({ page }, info) => {
 
 test('filtrar y paginar movimientos sin salir de la URL', async ({ page }) => {
   await page.goto('/movimientos')
+  const search = await page.getByRole('searchbox', { name: 'Buscar' }).boundingBox()
+  const submit = await page.getByRole('button', { name: 'Buscar', exact: true }).boundingBox()
+  const filters = await page.getByRole('button', { name: 'Filtros', exact: true }).boundingBox()
+  expect(search).not.toBeNull()
+  expect(submit).not.toBeNull()
+  expect(filters).not.toBeNull()
+  if (search && submit && filters) {
+    expect(filters.height).toBeCloseTo(submit.height)
+    if (search.x < filters.x) expect(filters.y).toBeCloseTo(search.y)
+  }
   await page.getByRole('link', { name: 'Ver más antiguos' }).click()
   await expect(page).toHaveURL(/cursor=15/)
   await page.getByRole('link', { name: 'Volver a los más recientes' }).click()

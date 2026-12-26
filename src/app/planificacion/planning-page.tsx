@@ -6,9 +6,10 @@ import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatFullDay } from '@/components/ui/format'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError } from '@/components/ui/states'
-import type { Horizon } from '@/contracts'
+import type { CalendarDate, Horizon } from '@/contracts'
 import { HorizonNav } from '../horizon-nav'
 import { agendaOf } from './agenda'
+import { ExpenseBreakdown } from './expense-breakdown'
 import { Agenda, RecurrenceForm, Recurrences } from './view'
 
 /** La planificación con base persistida: cronología, confirmaciones y lo que se repite. */
@@ -16,12 +17,16 @@ export async function PlanningView({
   session,
   planning,
   horizon,
+  showHorizon,
   children,
+  expensePeriod,
 }: {
   session: SaldoSession
   planning: PlanningStore
-  horizon: Horizon | null
+  horizon: Horizon
+  showHorizon: boolean
   children: ReactNode
+  expensePeriod?: { from: CalendarDate; to: CalendarDate } | undefined
 }) {
   const [read, accounts, categories] = await Promise.all([
     readPlanning(horizon, { planning }),
@@ -43,7 +48,9 @@ export async function PlanningView({
     <>
       <PageHeader title="Planificación">
         <div className="planning-controls">
-          <HorizonNav path="/planificacion" horizon={horizon ?? basis.horizon} />
+          {items.length > 0 || basis.recurrences.length > 0 || showHorizon ? (
+            <HorizonNav path="/planificacion" horizon={horizon} />
+          ) : null}
           <DetailDialog
             title="Nueva recurrencia"
             trigger="Agregar compromiso"
@@ -53,11 +60,20 @@ export async function PlanningView({
           </DetailDialog>
         </div>
       </PageHeader>
-      <Section title={`Calendario hasta el ${formatFullDay(availability.until)}`}>
-        <Agenda items={items} />
-      </Section>
-      <Recurrences recurrences={basis.recurrences} accounts={accounts.value} categories={categories.value} />
-      {children}
+      <div className="space-y-8">
+        {expensePeriod ? (
+          <ExpenseBreakdown reader={session.reader} categories={categories.value} {...expensePeriod} />
+        ) : null}
+        {items.length ? (
+          <Section title={`Calendario hasta el ${formatFullDay(availability.until)}`}>
+            <Agenda items={items} />
+          </Section>
+        ) : null}
+        {basis.recurrences.length ? (
+          <Recurrences recurrences={basis.recurrences} accounts={accounts.value} categories={categories.value} />
+        ) : null}
+        {children}
+      </div>
     </>
   )
 }

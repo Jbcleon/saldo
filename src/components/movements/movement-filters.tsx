@@ -69,7 +69,7 @@ export function MovementFilters({
         </form>
         <DetailDialog
           title="Filtrar movimientos"
-          className="disclosure-trigger"
+          className={buttonStyles({ variant: 'secondary' })}
           trigger={
             <>
               <SlidersHorizontal aria-hidden="true" className="size-4" />

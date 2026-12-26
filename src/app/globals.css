@@ -1117,9 +1117,25 @@ input::-webkit-datetime-edit {
   flex: 1;
   min-width: 0;
 }
-.movement-toolbar .disclosure-trigger {
-  margin: 0;
-  gap: 8px;
+.movement-toolbar .search-input-wrap input {
+  margin-top: 0;
+}
+
+.automation-layout {
+  display: grid;
+  align-items: start;
+  gap: 24px;
+}
+
+.automation-workspace > .section {
+  border-top: 0;
+  padding-top: 0;
+}
+
+@media (min-width: 1180px) {
+  .automation-layout:has(> .automation-source) {
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  }
 }
 .flow-segments {
   display: grid;

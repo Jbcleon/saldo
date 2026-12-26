@@ -26,19 +26,19 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
   const planning = planningOf(session)
   const horizon = chosen ?? 3
   const [commitments, trend] = await Promise.all([getCommitments(horizon), getReader(params).trend({ months: 6 })])
-  const evolution = (
-    <div id="evolucion">
-      <Section title="Evolución de los últimos meses">
-        {!trend.ok ? (
-          <Notice title="Evolución no disponible">No pudimos calcularla. Tus registros no cambiaron.</Notice>
-        ) : trend.value.length === 0 ? (
-          <p className="text-ink-soft text-sm">Aparecerá cuando agregues una cuenta.</p>
-        ) : (
-          <Trend months={trend.value} />
-        )}
-      </Section>
-    </div>
-  )
+  const latest = trend.ok ? trend.value.at(-1) : undefined
+  const evolution =
+    !trend.ok || trend.value.length > 0 ? (
+      <div id="evolucion">
+        <Section title="Evolución de los últimos meses">
+          {!trend.ok ? (
+            <Notice title="Evolución no disponible">No pudimos calcularla. Tus registros no cambiaron.</Notice>
+          ) : (
+            <Trend months={trend.value} />
+          )}
+        </Section>
+      </div>
+    ) : null
   const byMonth =
     commitments?.ok && commitments.value.months.length > 0 ? (
       <Section title="Por mes">
@@ -48,7 +48,13 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
 
   if (session && planning) {
     return (
-      <PlanningView session={session} planning={planning} horizon={horizon}>
+      <PlanningView
+        session={session}
+        planning={planning}
+        horizon={horizon}
+        showHorizon={chosen !== null}
+        expensePeriod={latest}
+      >
         {byMonth}
         {evolution}
       </PlanningView>
