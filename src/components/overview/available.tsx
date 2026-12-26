@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import type { Availability, MeasuredMoney, Overview } from '@/contracts'
-import { cn } from '../ui/cn'
 import { formatDay, formatFullDay } from '../ui/format'
 import { isKnownZero, Measured } from '../ui/money'
 import { QuoteNote } from '../ui/quote-note'
@@ -86,31 +85,27 @@ function linesOf({ availability, accountNames, goalNames }: Planned) {
 }
 
 export function Available({
+  id,
   overview,
-  detailed = true,
-  summaryAction,
   planned,
-  summaryAvailability,
   horizonControl,
   reviewAction,
 }: {
+  id?: string
   overview: Overview
-  detailed?: boolean
-  summaryAction?: ReactNode
   planned?: Planned
-  summaryAvailability?: Availability
   horizonControl?: ReactNode
   reviewAction?: ReactNode
 }) {
-  const projection = planned?.availability ?? summaryAvailability
+  const projection = planned?.availability
   const figures = projection ?? overview
-  const widths = detailed ? shares(figures) : null
+  const widths = shares(figures)
   const overdrawn = figures.free.state !== 'unknown' && figures.free.value.minor.startsWith('-')
   const unconfirmed = projection?.unconfirmed.length ?? 0
   const possiblyPaid = projection?.possiblyPaid.length ?? 0
-  const lines = planned && detailed ? linesOf(planned) : null
+  const lines = planned ? linesOf(planned) : null
   return (
-    <section aria-labelledby="disponible" className={cn('availability', !detailed && 'availability-summary')}>
+    <section id={id} aria-labelledby="disponible" className="availability">
       <div className="available-total">
         <h2 id="disponible" className="font-medium text-ink-soft">
           Puedes gastar
@@ -131,79 +126,75 @@ export function Available({
             </a>
           ) : null}
         </div>
-        {summaryAction ? <div className="mt-3">{summaryAction}</div> : null}
       </div>
-      {detailed ? (
-        <div className="available-breakdown">
-          <Figure label="Tu dinero líquido" value={figures.liquid}>
-            <p>Cuentas corrientes y vista, efectivo y ahorro. No incluye cupos, inversiones ni bienes.</p>
-            {lines ? <Lines lines={lines.liquid} /> : null}
-          </Figure>
-          {widths ? (
-            <div aria-hidden="true" className="my-3 flex h-2.5 gap-1 overflow-hidden rounded-sm">
-              {PARTS.map((part, index) => (
-                <div key={part.key} className={part.swatch} style={{ width: `${(widths[index] ?? 0) / 10}%` }} />
-              ))}
-            </div>
+      <div className="available-breakdown">
+        <Figure label="Tu dinero líquido" value={figures.liquid}>
+          <p>Cuentas corrientes y vista, efectivo y ahorro. No incluye cupos, inversiones ni bienes.</p>
+          {lines ? <Lines lines={lines.liquid} /> : null}
+        </Figure>
+        {widths ? (
+          <div aria-hidden="true" className="my-3 flex h-2.5 gap-1 overflow-hidden rounded-sm">
+            {PARTS.map((part, index) => (
+              <div key={part.key} className={part.swatch} style={{ width: `${(widths[index] ?? 0) / 10}%` }} />
+            ))}
+          </div>
+        ) : null}
+        <Figure label="Libre para gastar" value={figures.free} swatch="bg-brand">
+          {horizonControl}
+          <p>Tu dinero líquido, menos lo reservado, menos lo comprometido que ninguna reserva cubre.</p>
+        </Figure>
+        <Figure label="Reservado" value={figures.reserved} swatch="bg-sage">
+          <p>Lo que apartaste para tus metas. Sigue en tus cuentas.</p>
+          {lines ? <Lines lines={lines.reserved} /> : null}
+          {planned && planned.availability.overReserved.length > 0 ? (
+            <p className="mt-2 text-negative">
+              Reservas más que el saldo en{' '}
+              {planned.availability.overReserved.map((id) => planned.accountNames.get(id) ?? 'una cuenta').join(', ')}.
+            </p>
           ) : null}
-          <Figure label="Libre para gastar" value={figures.free} swatch="bg-brand">
-            {horizonControl}
-            <p>Tu dinero líquido, menos lo reservado, menos lo comprometido que ninguna reserva cubre.</p>
-          </Figure>
-          <Figure label="Reservado" value={figures.reserved} swatch="bg-sage">
-            <p>Lo que apartaste para tus metas. Sigue en tus cuentas.</p>
-            {lines ? <Lines lines={lines.reserved} /> : null}
-            {planned && planned.availability.overReserved.length > 0 ? (
-              <p className="mt-2 text-negative">
-                Reservas más que el saldo en{' '}
-                {planned.availability.overReserved.map((id) => planned.accountNames.get(id) ?? 'una cuenta').join(', ')}
-                .
-              </p>
-            ) : null}
-          </Figure>
-          <Figure label="Comprometido" value={figures.committed} swatch="bg-clay">
-            <p>Lo que debes de tus tarjetas y lo que vence en créditos y gastos recurrentes.</p>
-            {planned ? (
-              <>
-                <Lines lines={lines?.committed ?? []} />
-                {planned.availability.undated.length > 0 ? (
-                  <p className="mt-2">
-                    Sin fecha de vencimiento, no incluido:{' '}
-                    {planned.availability.undated
-                      .map(({ accountId }) => planned.accountNames.get(accountId) ?? 'una tarjeta')
-                      .join(', ')}
-                    .
-                  </p>
-                ) : null}
-                {isKnownZero(planned.availability.covered) ? null : (
-                  <div className="mt-2 flex items-baseline justify-between gap-4">
-                    <span>Ya cubierto por reservas</span>
-                    <Measured value={planned.availability.covered} />
-                  </div>
-                )}
-                {planned.availability.unscheduled.length > 0 ? (
-                  <p className="mt-2">
-                    Sin calendario de cuotas, no incluido:{' '}
-                    {planned.availability.unscheduled
-                      .map((id) => planned.accountNames.get(id) ?? 'un crédito')
-                      .join(', ')}
-                    .
-                  </p>
-                ) : null}
-              </>
-            ) : null}
-          </Figure>
+        </Figure>
+        <Figure label="Comprometido" value={figures.committed} swatch="bg-clay">
+          <p>Lo que debes de tus tarjetas y lo que vence en créditos y gastos recurrentes.</p>
           {planned ? (
-            <Figure label="Ingresos esperados" value={planned.availability.expectedIncome}>
-              <p>Se muestran aparte: no aumentan lo que puedes gastar hasta que lleguen.</p>
-              <Lines lines={lines?.incomes ?? []} />
-            </Figure>
+            <>
+              <Lines lines={lines?.committed ?? []} />
+              {planned.availability.undated.length > 0 ? (
+                <p className="mt-2">
+                  Sin fecha de vencimiento, no incluido:{' '}
+                  {planned.availability.undated
+                    .map(({ accountId }) => planned.accountNames.get(accountId) ?? 'una tarjeta')
+                    .join(', ')}
+                  .
+                </p>
+              ) : null}
+              {isKnownZero(planned.availability.covered) ? null : (
+                <div className="mt-2 flex items-baseline justify-between gap-4">
+                  <span>Ya cubierto por reservas</span>
+                  <Measured value={planned.availability.covered} />
+                </div>
+              )}
+              {planned.availability.unscheduled.length > 0 ? (
+                <p className="mt-2">
+                  Sin calendario de cuotas, no incluido:{' '}
+                  {planned.availability.unscheduled
+                    .map((id) => planned.accountNames.get(id) ?? 'un crédito')
+                    .join(', ')}
+                  .
+                </p>
+              ) : null}
+            </>
           ) : null}
-          {overview.quotes.map((applied) => (
-            <QuoteNote key={applied.quote.base} applied={applied} />
-          ))}
-        </div>
-      ) : null}
+        </Figure>
+        {planned ? (
+          <Figure label="Ingresos esperados" value={planned.availability.expectedIncome}>
+            <p>Se muestran aparte: no aumentan lo que puedes gastar hasta que lleguen.</p>
+            <Lines lines={lines?.incomes ?? []} />
+          </Figure>
+        ) : null}
+        {overview.quotes.map((applied) => (
+          <QuoteNote key={applied.quote.base} applied={applied} />
+        ))}
+      </div>
     </section>
   )
 }

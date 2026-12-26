@@ -3,8 +3,8 @@ import { expect, test } from '@playwright/test'
 
 test('los desgloses abren un diálogo sin mover la página y devuelven el foco', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('link', { name: 'Ir al desglose financiero', exact: true }).click()
-  await expect(page).toHaveURL(/\/desglose$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Inicio' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Últimos movimientos' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Ingresos y gastos por mes' })).toBeVisible()
   const showMonths = page.getByText('Ver montos por mes', { exact: true })
   const hideMonths = page.getByText('Ocultar montos por mes', { exact: true })
@@ -37,8 +37,8 @@ test('los desgloses abren un diálogo sin mover la página y devuelven el foco',
 })
 
 test('el diálogo cabe en claro y oscuro y cierra al tocar fuera', async ({ page }) => {
-  await page.goto('/')
-  await page.getByRole('link', { name: 'Ir al desglose financiero', exact: true }).click()
+  await page.goto('/desglose?meses=3&escenario=normal')
+  await expect(page).toHaveURL('/?meses=3&escenario=normal#desglose')
   for (const theme of ['light', 'dark']) {
     await page.evaluate((value) => {
       document.documentElement.dataset.theme = value

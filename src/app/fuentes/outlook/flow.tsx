@@ -47,7 +47,7 @@ export function OutlookFlow({
       <h2 id="outlook-flow" className="mb-4 font-medium text-lg">
         Flujo de Outlook
       </h2>
-      <ol className="grid gap-1.5 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] md:items-stretch">
+      <ol className="grid md:grid-cols-3 md:gap-9">
         {stages.map(({ title, status, icon: Icon, warning, href }, index) => {
           const content = (
             <>
@@ -62,9 +62,10 @@ export function OutlookFlow({
               </span>
             </>
           )
-          const panel = 'flex h-full min-w-0 items-center gap-3 rounded-lg border border-rule bg-surface p-3'
+          const panel =
+            'flex min-h-16 min-w-0 items-center gap-3 rounded-lg border border-rule bg-surface p-3 md:h-full'
           return (
-            <li key={title} className="min-w-0 md:contents">
+            <li key={title} className="relative min-w-0">
               {href ? (
                 <Link href={href} className={cn(panel, 'hover:bg-tint')}>
                   {content}
@@ -73,7 +74,11 @@ export function OutlookFlow({
                 <div className={panel}>{content}</div>
               )}
               {index < stages.length - 1 ? (
-                <span aria-hidden="true" className="flex h-6 items-center pl-3 text-ink-soft md:h-auto md:pl-0">
+                <span
+                  aria-hidden="true"
+                  className="ml-3 flex h-8 w-9 flex-col items-center justify-center text-brand md:absolute md:top-1/2 md:left-full md:ml-0 md:h-6 md:-translate-y-1/2 md:flex-row"
+                >
+                  <span className="h-2 w-px bg-rule-strong md:h-px md:w-2" />
                   <ChevronRight className="size-4 rotate-90 md:rotate-0" />
                 </span>
               ) : null}

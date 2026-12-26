@@ -143,15 +143,11 @@ button:active {
   letter-spacing: -0.35px;
 }
 .availability {
-  padding: 4px 0 28px;
-}
-/* Inicio concentra la decisión principal en una sola superficie. */
-.availability.availability-summary {
-  display: block;
   padding: clamp(20px, 4vw, 36px);
-  margin-bottom: clamp(20px, 4vw, 36px);
+  margin-bottom: clamp(24px, 4vw, 40px);
+  scroll-margin-top: 24px;
   border: 1px solid var(--rule);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: var(--paper);
 }
 .available-amount {
@@ -386,7 +382,6 @@ button:active {
     display: grid;
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
     gap: 28px;
-    padding: 12px 0 32px;
   }
   .available-amount {
     font-size: clamp(40px, 5vw, 72px);
@@ -469,7 +464,6 @@ button:active {
   }
   .availability {
     gap: 48px;
-    padding-bottom: 36px;
   }
   .available-breakdown {
     padding-left: 40px;
@@ -489,9 +483,6 @@ button:active {
   .available-breakdown {
     margin-top: 24px;
     padding-top: 20px;
-  }
-  .availability {
-    padding-bottom: 24px;
   }
   .review-strip {
     padding: 12px;
@@ -668,6 +659,7 @@ button:active {
 @container (max-width: 40rem) {
   .availability {
     grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }
   .available-breakdown {
     margin-top: 24px;
