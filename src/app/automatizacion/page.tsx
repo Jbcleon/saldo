@@ -35,7 +35,7 @@ export default async function AutomationPage({ searchParams }: { searchParams: P
     <>
       <PageHeader title="Automatización" />
       <div className="automation-layout">
-        <OutlookConnection result={outlook} />
+        <OutlookConnection result={outlook} pending={basis.ok ? basis.value.pendingCount : null} />
         {basis.ok && accounts.ok && categories.ok ? (
           <Automation
             samples={deploymentOf(process.env).kind === 'synthetic'}

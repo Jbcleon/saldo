@@ -124,7 +124,10 @@ export function Automation({
   const names = new Map(accounts.map(({ id, name }) => [id, name]))
   const email = basis.connections.find(({ channel }) => channel === 'email')
   return (
-    <div className="automation-workspace min-w-0 space-y-7 rounded-xl border border-rule bg-surface p-4 sm:p-6">
+    <div
+      id="por-confirmar"
+      className="automation-workspace scroll-mt-5 min-w-0 space-y-7 rounded-xl border border-rule bg-surface p-4 sm:p-6"
+    >
       <Section title={basis.pendingCount ? `Por confirmar (${basis.pendingCount})` : 'Por confirmar'}>
         {basis.pending.length === 0 ? (
           <Notice title="Nada por revisar">Aquí aparecen los movimientos que puedes confirmar.</Notice>
