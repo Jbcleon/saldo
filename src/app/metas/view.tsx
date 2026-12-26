@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { Archive, ChevronRight, Plus, Target } from 'lucide-react'
 import { ActionChoices } from '@/components/forms/action-choices'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field, Select } from '@/components/forms/fields'
@@ -8,7 +9,7 @@ import { Detail } from '@/components/ui/detail'
 import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatFullDay } from '@/components/ui/format'
 import { Amount, Measured } from '@/components/ui/money'
-import { Section } from '@/components/ui/page-header'
+import { Notice } from '@/components/ui/states'
 import { type AccountSummary, type Goal, type GoalProgress, UNIT_CODES } from '@/contracts'
 import * as actions from '../_forms/actions'
 
@@ -203,8 +204,14 @@ function Closed({ goals }: { goals: readonly Goal[] }) {
   return (
     <DetailDialog
       title="Metas cerradas"
-      trigger={<>Completadas y canceladas ({goals.length})</>}
-      className="disclosure-trigger"
+      trigger={
+        <>
+          <Archive aria-hidden="true" className="size-5 shrink-0 text-brand" />
+          <span className="flex-1">Completadas y canceladas ({goals.length})</span>
+          <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-ink-soft" />
+        </>
+      }
+      className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-rule bg-paper px-4 py-3.5 font-medium hover:bg-tint sm:px-5"
     >
       <ul className="divide-y divide-rule">
         {goals.map((goal) => (
@@ -236,34 +243,48 @@ export function Goals({ goals, progress, accounts, obligations }: GoalsProps) {
   const active = goals.filter((goal) => goal.status === 'active')
   const closed = goals.filter((goal) => goal.status !== 'active')
   return (
-    <>
-      <Section
-        title="En curso"
-        action={
-          <DetailDialog title="Nueva meta" trigger="Crear meta" className={buttonStyles({ variant: 'primary' })}>
+    <div className="space-y-6">
+      <section aria-labelledby="active-goals" className="rounded-xl border border-rule bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-t-xl border-rule border-b bg-paper px-4 py-3.5 sm:px-5">
+          <h2 id="active-goals" className="flex items-center gap-3 font-medium text-lg">
+            <Target aria-hidden="true" className="size-5 shrink-0 text-brand" />
+            En curso
+          </h2>
+          <DetailDialog
+            title="Nueva meta"
+            trigger={
+              <>
+                <Plus aria-hidden="true" className="size-4" /> Crear meta
+              </>
+            }
+            className={buttonStyles({ variant: 'primary' })}
+          >
             <GoalForm obligations={obligations} />
           </DetailDialog>
-        }
-      >
-        {active.length === 0 ? (
-          <p className="text-ink-soft text-sm">
-            Crea una meta para apartar dinero. Lo apartado sigue en tus cuentas y deja de contar como libre.
-          </p>
-        ) : (
-          <ul className="divide-y divide-rule">
-            {active.map((goal) => (
-              <GoalCard
-                key={goal.id}
-                goal={goal}
-                progress={progress.find((item) => item.goalId === goal.id)}
-                accounts={accounts}
-                obligations={obligations}
-              />
-            ))}
-          </ul>
-        )}
-      </Section>
+        </div>
+        <div className="px-4 sm:px-5">
+          {active.length === 0 ? (
+            <div className="py-4 sm:py-5">
+              <Notice title="Todavía no tienes metas en curso">
+                Crea una meta para apartar dinero. Lo apartado sigue en tus cuentas y deja de contar como libre.
+              </Notice>
+            </div>
+          ) : (
+            <ul className="divide-y divide-rule">
+              {active.map((goal) => (
+                <GoalCard
+                  key={goal.id}
+                  goal={goal}
+                  progress={progress.find((item) => item.goalId === goal.id)}
+                  accounts={accounts}
+                  obligations={obligations}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
       {closed.length > 0 ? <Closed goals={closed} /> : null}
-    </>
+    </div>
   )
 }

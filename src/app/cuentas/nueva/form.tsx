@@ -4,26 +4,45 @@ import { useState } from 'react'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field, Select } from '@/components/forms/fields'
 import { PRODUCT_LABEL } from '@/components/ui/format'
-import { PRODUCT_KINDS, UNIT_CODES } from '@/contracts'
+import { PRODUCT_KINDS, type ProductKind, UNIT_CODES } from '@/contracts'
 import { openAccount } from '../../_forms/actions'
 
-export function NewAccountForm({ reference, today }: { reference: string; today: string }) {
-  const [product, setProduct] = useState<string>(PRODUCT_KINDS[0])
+export function NewAccountForm({
+  reference,
+  today,
+  initialProduct,
+}: {
+  reference: string
+  today: string
+  initialProduct: ProductKind
+}) {
+  const [product, setProduct] = useState<string>(initialProduct)
   const card = product === 'credit_card'
   const [currency, setCurrency] = useState('CLP')
   const [knowsBalance, setKnowsBalance] = useState(true)
 
   function resetFields() {
-    setProduct(PRODUCT_KINDS[0])
+    setProduct(initialProduct)
     setCurrency('CLP')
     setKnowsBalance(true)
   }
 
   return (
-    <ActionForm action={openAccount} reference={reference} submitLabel="Crear cuenta" onReset={resetFields}>
+    <ActionForm
+      action={openAccount}
+      reference={reference}
+      submitLabel={initialProduct === 'credit_card' && card ? 'Crear tarjeta' : 'Crear cuenta'}
+      onReset={resetFields}
+    >
       <Field label="Nombre" name="name" maxLength={120} required />
       <Field label="Institución" name="institution" maxLength={120} hint="Opcional." />
-      <Select label="Tipo" name="productKind" onChange={(event) => setProduct(event.target.value)} required>
+      <Select
+        label="Tipo"
+        name="productKind"
+        value={product}
+        onChange={(event) => setProduct(event.target.value)}
+        required
+      >
         {PRODUCT_KINDS.map((kind) => (
           <option key={kind} value={kind}>
             {PRODUCT_LABEL[kind]}

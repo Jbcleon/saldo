@@ -1,4 +1,4 @@
-import { ArrowUpRight } from 'lucide-react'
+import { Activity, ArrowUpRight, CalendarRange, ChartNoAxesColumnIncreasing, Landmark } from 'lucide-react'
 import Link from 'next/link'
 import { readPlanning } from '@/application/planning'
 import { MovementList } from '@/components/movements/movement-list'
@@ -10,7 +10,8 @@ import { buttonStyles } from '@/components/ui/button'
 import { Detail } from '@/components/ui/detail'
 import { formatMonth } from '@/components/ui/format'
 import { isKnownZero, Measured } from '@/components/ui/money'
-import { PageHeader, Section } from '@/components/ui/page-header'
+import { PageHeader } from '@/components/ui/page-header'
+import { SectionPanel } from '@/components/ui/section-panel'
 import { LoadError, Notice } from '@/components/ui/states'
 import { HORIZONS } from '@/contracts'
 import { planningOf } from './_data/planning'
@@ -49,8 +50,8 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
         <Notice title="Todavía no hay nada que mostrar">
           Agrega una cuenta con su saldo inicial para ver cuánto puedes gastar.
           <span className="mt-3 block">
-            <Link href="/cuentas" className={buttonStyles({ variant: 'primary' })}>
-              Ir a cuentas
+            <Link href="/cuentas/nueva" className={buttonStyles({ variant: 'primary' })}>
+              Agregar cuenta
             </Link>
           </span>
         </Notice>
@@ -90,8 +91,9 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
       />
 
       <div className="overview-columns">
-        <Section
+        <SectionPanel
           title="Últimos movimientos"
+          icon={Activity}
           action={
             <Link href="/movimientos" className={buttonStyles({ variant: 'quiet' })}>
               Ver todos <ArrowUpRight aria-hidden="true" className="size-4" />
@@ -99,15 +101,13 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
           }
         >
           <MovementList items={recent.value.items} headingLevel={3} linked={local} />
-        </Section>
-        <div className="overview-aside">
-          <Section title={`En ${formatMonth(data.month.from)}`}>
-            <MonthFlow month={data.month} />
-          </Section>
-        </div>
+        </SectionPanel>
+        <SectionPanel title={`En ${formatMonth(data.month.from)}`} icon={CalendarRange}>
+          <MonthFlow month={data.month} />
+        </SectionPanel>
       </div>
       <div className="my-8">
-        <Section title="Ingresos y gastos por mes">
+        <SectionPanel title="Ingresos y gastos por mes" icon={ChartNoAxesColumnIncreasing}>
           {!trend.ok ? (
             <Notice title="Evolución no disponible">No pudimos calcular la evolución de los últimos meses.</Notice>
           ) : trend.value.length ? (
@@ -115,13 +115,14 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
           ) : (
             <p className="text-ink-soft text-sm">Aparecerán cuando agregues una cuenta.</p>
           )}
-        </Section>
+        </SectionPanel>
       </div>
       <div className="grid gap-8 lg:grid-cols-2">
-        <Section
+        <SectionPanel
           title="Patrimonio"
+          icon={Landmark}
           action={
-            <Link href="/cuentas" aria-label="Ver cuentas y patrimonio" className="icon-link">
+            <Link href="/cuentas" aria-label="Ver cuentas y patrimonio" className={buttonStyles({ variant: 'quiet' })}>
               <ArrowUpRight aria-hidden="true" className="size-4" />
             </Link>
           }
@@ -158,18 +159,23 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
               )}
             </dl>
           </Detail>
-        </Section>
+        </SectionPanel>
         {commitments ? (
-          <Section
+          <SectionPanel
             title="Lo que viene"
+            icon={CalendarRange}
             action={
-              <Link href="/planificacion" aria-label="Ver la planificación" className="icon-link">
+              <Link
+                href="/planificacion"
+                aria-label="Ver la planificación"
+                className={buttonStyles({ variant: 'quiet' })}
+              >
                 <ArrowUpRight aria-hidden="true" className="size-4" />
               </Link>
             }
           >
             {commitments.ok ? <Upcoming commitments={commitments.value} /> : <LoadError />}
-          </Section>
+          </SectionPanel>
         ) : null}
       </div>
     </>

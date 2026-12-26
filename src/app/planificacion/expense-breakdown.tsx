@@ -1,13 +1,15 @@
+import { ChartBar } from 'lucide-react'
 import type { LedgerReader } from '@/application/ports'
 import { BarRow } from '@/components/planning/bars'
 import { formatMonth } from '@/components/ui/format'
 import { Amount } from '@/components/ui/money'
-import { Section } from '@/components/ui/page-header'
+import { SectionPanel } from '@/components/ui/section-panel'
 import { Notice } from '@/components/ui/states'
 import type { CalendarDate, Category, CategoryId, Money, Movement, UnitCode } from '@/contracts'
 
 const pageLimit = 100
 const maxPages = 3
+const shareFormat = new Intl.NumberFormat('es-CL', { style: 'percent', maximumFractionDigits: 1 })
 
 async function readExpenses(reader: LedgerReader, from: CalendarDate, to: CalendarDate) {
   const expenses: Movement[] = []
@@ -102,8 +104,8 @@ export async function ExpenseBreakdown({
   }
 
   return (
-    <Section title={`Gastos por categoría · ${formatMonth(from)}`}>
-      <div className="space-y-5 rounded-xl border border-rule bg-paper p-4 sm:p-6">
+    <SectionPanel title={`Gastos por categoría · ${formatMonth(from)}`} icon={ChartBar}>
+      <div className="space-y-5">
         <p className="text-ink-soft text-sm">Gastos confirmados, antes de devoluciones.</p>
         {data.partial ? (
           <p className="text-ink-soft text-sm">
@@ -122,21 +124,29 @@ export async function ExpenseBreakdown({
             <div key={unit} className="space-y-4">
               <h3 className="font-medium">{unit}</h3>
               <dl className="space-y-4">
-                {rows.map(([id, amount]) => (
-                  <BarRow
-                    key={id ?? 'uncategorized'}
-                    term={<span className="break-words">{categoryLabel(id)}</span>}
-                    width={total ? Number((BigInt(amount.minor) * 1000n) / total) / 10 : null}
-                    color="bg-brand"
-                  >
-                    <Amount value={amount} />
-                  </BarRow>
-                ))}
+                {rows.map(([id, amount]) => {
+                  const share = total ? Number((BigInt(amount.minor) * 1000n) / total) / 1000 : null
+                  return (
+                    <BarRow
+                      key={id ?? 'uncategorized'}
+                      term={<span className="break-words">{categoryLabel(id)}</span>}
+                      width={share === null ? null : share * 100}
+                      color="bg-brand"
+                    >
+                      <span className="flex flex-wrap items-baseline justify-end gap-x-2">
+                        <Amount value={amount} />
+                        {share === null ? null : (
+                          <span className="text-ink-soft text-xs">{shareFormat.format(share)}</span>
+                        )}
+                      </span>
+                    </BarRow>
+                  )
+                })}
               </dl>
             </div>
           )
         })}
       </div>
-    </Section>
+    </SectionPanel>
   )
 }
