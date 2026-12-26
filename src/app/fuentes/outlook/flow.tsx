@@ -26,7 +26,7 @@ export function OutlookFlow({
     {
       title: 'Reconocer avisos',
       status:
-        recognized === null ? 'Sin recuento disponible' : `${recognized.toLocaleString('es-CL')} avisos reconocidos`,
+        recognized === null ? 'Sin recuento disponible' : `${recognized.toLocaleString('es-CL')} avisos por preparar`,
       icon: ListFilter,
     },
     {
@@ -35,7 +35,7 @@ export function OutlookFlow({
         pending === null
           ? 'Cola no disponible'
           : pending
-            ? `${pending.toLocaleString('es-CL')} por confirmar`
+            ? `${pending.toLocaleString('es-CL')} en la cola general`
             : 'Nada pendiente',
       icon: CheckSquare,
       ...(pending === null ? {} : { href: '#por-confirmar' }),

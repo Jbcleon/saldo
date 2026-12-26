@@ -161,7 +161,7 @@ export async function OutlookConnection({ result, pending }: { result?: string |
                   <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     {(
                       [
-                        ['Avisos bancarios', detections.counts.ready],
+                        ['Por preparar', detections.counts.ready],
                         ['Cartolas', detections.counts.document],
                         ['Sin reconocer', detections.counts.unrecognized],
                         ['Sin verificar', detections.counts.untrusted],

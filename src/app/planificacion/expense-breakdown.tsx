@@ -34,24 +34,24 @@ async function readExpenses(reader: LedgerReader, from: CalendarDate, to: Calend
   return { expenses, partial: cursor !== null }
 }
 
-/** La lista junta los nombres de una clasificación dividida. Solo esos casos necesitan consultar las partes. */
-async function expenseParts(reader: LedgerReader, expense: Movement, names: ReadonlyMap<string, string>) {
-  if (expense.entryId && expense.category && (expense.category.includes(',') || [...expense.category].length >= 120)) {
-    const detail = await reader.entryDetail(expense.entryId)
-    if (!detail.ok) return null
-    if (detail.value.splits.length) {
-      return detail.value.splits.map(({ categoryId, amount }) => ({
-        label: names.get(categoryId) ?? 'Categoría archivada',
-        amount,
-      }))
-    }
+type ExpensePart = { categoryId: string | null; amount: Money }
+
+async function expenseParts(
+  reader: LedgerReader,
+  expense: Movement,
+  uniqueNames: ReadonlyMap<string, string | null>,
+): Promise<ExpensePart[] | null> {
+  const amount = { ...expense.amount, minor: (-BigInt(expense.amount.minor)).toString() }
+  if (!expense.category) return [{ categoryId: null, amount }]
+
+  // La lista concatena las categorías de un gasto dividido. Solo confiamos en un nombre inequívoco e íntegro.
+  const categoryId = uniqueNames.get(expense.category)
+  if (categoryId && !expense.category.includes(',') && [...expense.category].length < 120) {
+    return [{ categoryId, amount }]
   }
-  return [
-    {
-      label: expense.category ?? 'Sin categoría',
-      amount: { ...expense.amount, minor: (-BigInt(expense.amount.minor)).toString() },
-    },
-  ]
+  if (!expense.entryId) return null
+  const detail = await reader.entryDetail(expense.entryId)
+  return detail.ok ? detail.value.splits : null
 }
 
 export async function ExpenseBreakdown({
@@ -69,22 +69,33 @@ export async function ExpenseBreakdown({
   if (data === null) return <Notice title="Desglose no disponible">No pudimos consultar los gastos del mes.</Notice>
   if (!data.expenses.length && !data.partial) return null
 
-  const names = new Map(categories.map(({ id, name }) => [id, name]))
-  const byUnit = new Map<UnitCode, Map<string, Money>>()
+  const byId = new Map(categories.map((category) => [category.id, category]))
+  const uniqueNames = new Map<string, string | null>()
+  for (const { id, name } of categories) {
+    uniqueNames.set(name, uniqueNames.has(name) ? null : id)
+  }
+  const categoryLabel = (id: string | null) => {
+    if (!id) return 'Sin categoría'
+    const category = byId.get(id)
+    if (!category) return 'Categoría no disponible'
+    const parent = category.parentId ? byId.get(category.parentId) : undefined
+    return parent ? `${parent.name} / ${category.name}` : category.name
+  }
+  const byUnit = new Map<UnitCode, Map<string | null, Money>>()
   let incomplete = false
   for (let index = 0; index < data.expenses.length; index += 8) {
     const batch = await Promise.all(
-      data.expenses.slice(index, index + 8).map((expense) => expenseParts(reader, expense, names)),
+      data.expenses.slice(index, index + 8).map((expense) => expenseParts(reader, expense, uniqueNames)),
     )
     for (const parts of batch) {
       if (!parts) {
         incomplete = true
         continue
       }
-      for (const { label, amount } of parts) {
-        const group = byUnit.get(amount.unit) ?? new Map<string, Money>()
-        const total = BigInt(group.get(label)?.minor ?? '0') + BigInt(amount.minor)
-        group.set(label, { ...amount, minor: total.toString() })
+      for (const { categoryId, amount } of parts) {
+        const group = byUnit.get(amount.unit) ?? new Map<string | null, Money>()
+        const total = BigInt(group.get(categoryId)?.minor ?? '0') + BigInt(amount.minor)
+        group.set(categoryId, { ...amount, minor: total.toString() })
         byUnit.set(amount.unit, group)
       }
     }
@@ -111,10 +122,10 @@ export async function ExpenseBreakdown({
             <div key={unit} className="space-y-4">
               <h3 className="font-medium">{unit}</h3>
               <dl className="space-y-4">
-                {rows.map(([label, amount]) => (
+                {rows.map(([id, amount]) => (
                   <BarRow
-                    key={label}
-                    term={<span className="break-words">{label}</span>}
+                    key={id ?? 'uncategorized'}
+                    term={<span className="break-words">{categoryLabel(id)}</span>}
                     width={total ? Number((BigInt(amount.minor) * 1000n) / total) / 10 : null}
                     color="bg-brand"
                   >

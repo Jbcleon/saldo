@@ -17,12 +17,14 @@ export async function PlanningView({
   session,
   planning,
   horizon,
+  showHorizon,
   children,
   expensePeriod,
 }: {
   session: SaldoSession
   planning: PlanningStore
-  horizon: Horizon | null
+  horizon: Horizon
+  showHorizon: boolean
   children: ReactNode
   expensePeriod?: { from: CalendarDate; to: CalendarDate } | undefined
 }) {
@@ -46,8 +48,8 @@ export async function PlanningView({
     <>
       <PageHeader title="Planificación">
         <div className="planning-controls">
-          {items.length > 0 || basis.recurrences.length > 0 || horizon ? (
-            <HorizonNav path="/planificacion" horizon={horizon ?? basis.horizon} />
+          {items.length > 0 || basis.recurrences.length > 0 || showHorizon ? (
+            <HorizonNav path="/planificacion" horizon={horizon} />
           ) : null}
           <DetailDialog
             title="Nueva recurrencia"

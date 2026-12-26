@@ -48,7 +48,13 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
 
   if (session && planning) {
     return (
-      <PlanningView session={session} planning={planning} horizon={chosen} expensePeriod={latest}>
+      <PlanningView
+        session={session}
+        planning={planning}
+        horizon={horizon}
+        showHorizon={chosen !== null}
+        expensePeriod={latest}
+      >
         {byMonth}
         {evolution}
       </PlanningView>
