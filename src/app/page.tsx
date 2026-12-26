@@ -50,8 +50,8 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
         <Notice title="Todavía no hay nada que mostrar">
           Agrega una cuenta con su saldo inicial para ver cuánto puedes gastar.
           <span className="mt-3 block">
-            <Link href="/cuentas/nueva" className={buttonStyles({ variant: 'primary' })}>
-              Agregar cuenta
+            <Link href={local ? '/cuentas/nueva' : '/cuentas'} className={buttonStyles({ variant: 'primary' })}>
+              {local ? 'Agregar cuenta' : 'Ir a cuentas'}
             </Link>
           </span>
         </Notice>
