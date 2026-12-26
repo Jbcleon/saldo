@@ -221,6 +221,8 @@ test('lo que viene reúne las cuotas por fecha de vencimiento', async ({ page })
 
 test('la evolución mensual sale de lo registrado', async ({ page }) => {
   await page.goto(`${base}/planificacion`)
+  await expect(page.getByRole('heading', { name: /^Gastos por categoría/ })).toBeVisible()
+
   const trend = page.locator('section', { has: page.getByRole('heading', { name: 'Evolución de los últimos meses' }) })
   // Los datos sintéticos abren sus cuentas a principios de año, así que hay seis meses completos.
   await expect(trend.getByRole('listitem')).toHaveCount(6)

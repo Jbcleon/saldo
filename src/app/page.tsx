@@ -1,10 +1,11 @@
-import { ArrowUpRight } from 'lucide-react'
+import { ArrowRight, ArrowUpRight } from 'lucide-react'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { readPlanning } from '@/application/planning'
 import { MovementList } from '@/components/movements/movement-list'
 import { Available } from '@/components/overview/available'
 import { buttonStyles } from '@/components/ui/button'
+import { cn } from '@/components/ui/cn'
 import { PageHeader, Section } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
 import { HORIZONS } from '@/contracts'
@@ -70,8 +71,8 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
         detailed={false}
         {...(planned ? { summaryAvailability: planned.value.availability } : {})}
         summaryAction={
-          <Link href={breakdownHref} className={buttonStyles({ variant: 'quiet' })}>
-            Ver desglose <ArrowUpRight aria-hidden="true" className="size-4" />
+          <Link href={breakdownHref} className={cn(buttonStyles({ variant: 'quiet' }), 'px-0 underline')}>
+            Ir al desglose financiero <ArrowRight aria-hidden="true" className="size-4" />
           </Link>
         }
         reviewAction={

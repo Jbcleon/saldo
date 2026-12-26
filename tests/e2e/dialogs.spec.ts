@@ -3,9 +3,17 @@ import { expect, test } from '@playwright/test'
 
 test('los desgloses abren un diálogo sin mover la página y devuelven el foco', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('link', { name: 'Ver desglose', exact: true }).click()
+  await page.getByRole('link', { name: 'Ir al desglose financiero', exact: true }).click()
   await expect(page).toHaveURL(/\/desglose$/)
   await expect(page.getByRole('heading', { name: 'Ingresos y gastos por mes' })).toBeVisible()
+  const showMonths = page.getByText('Ver montos por mes', { exact: true })
+  const hideMonths = page.getByText('Ocultar montos por mes', { exact: true })
+  await showMonths.click()
+  await expect(hideMonths).toBeVisible()
+  await expect(showMonths).toBeHidden()
+  await hideMonths.click()
+  await expect(showMonths).toBeVisible()
+
   const trigger = page.locator('button.figure-summary').filter({ hasText: 'Tu dinero líquido' })
   const before = await trigger.boundingBox()
   await trigger.focus()
@@ -29,7 +37,7 @@ test('los desgloses abren un diálogo sin mover la página y devuelven el foco',
 
 test('el diálogo cabe en claro y oscuro y cierra al tocar fuera', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('link', { name: 'Ver desglose', exact: true }).click()
+  await page.getByRole('link', { name: 'Ir al desglose financiero', exact: true }).click()
   for (const theme of ['light', 'dark']) {
     await page.evaluate((value) => {
       document.documentElement.dataset.theme = value

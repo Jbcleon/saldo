@@ -34,7 +34,7 @@ export default async function AutomationPage({ searchParams }: { searchParams: P
   return (
     <>
       <PageHeader title="Automatización" />
-      <div className="grid gap-10 [&>.section]:border-0 [&>.section]:pt-0">
+      <div className="automation-layout">
         <OutlookConnection result={outlook} />
         {basis.ok && accounts.ok && categories.ok ? (
           <Automation

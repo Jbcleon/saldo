@@ -1,8 +1,9 @@
+import { ChevronRight, Mail, Settings2 } from 'lucide-react'
 import Link from 'next/link'
 import { civilDate } from '@/application/dates'
 import { ActionForm } from '@/components/forms/action-form'
+import { buttonStyles } from '@/components/ui/button'
 import { DetailDialog } from '@/components/ui/detail-dialog'
-import { Section } from '@/components/ui/page-header'
 import { Notice } from '@/components/ui/states'
 import type { DetectionPage } from '@/contracts'
 import { createDetectionStore } from '@/infrastructure/db/detections'
@@ -29,18 +30,38 @@ export async function OutlookConnection({ result }: { result?: string | undefine
     }
   } catch {
     return (
-      <Notice title="Outlook no está disponible">No fue posible consultar la conexión. Inténtalo nuevamente.</Notice>
+      <div className="automation-source">
+        <Notice title="Outlook no está disponible">No fue posible consultar la conexión. Inténtalo nuevamente.</Notice>
+      </div>
     )
   }
   const job = source?.job
   const needsReconnect = job?.error === 'unauthorized'
 
   return (
-    <Section
-      title="Outlook"
-      action={
-        connected && !needsReconnect ? (
-          <DetailDialog title="Configuración de Outlook" trigger="Configurar Outlook">
+    <section
+      aria-labelledby="automation-outlook"
+      className="automation-source min-w-0 overflow-hidden rounded-xl border border-rule bg-surface"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-4 border-rule border-b bg-paper p-4 sm:p-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-tint text-brand">
+            <Mail aria-hidden="true" className="size-5" />
+          </span>
+          <h2 id="automation-outlook" className="font-medium text-lg">
+            Outlook
+          </h2>
+        </div>
+        {connected && !needsReconnect ? (
+          <DetailDialog
+            title="Configuración de Outlook"
+            className={buttonStyles({ variant: 'secondary' })}
+            trigger={
+              <>
+                <Settings2 aria-hidden="true" className="size-4 shrink-0" /> Configurar Outlook
+              </>
+            }
+          >
             <div className="space-y-5">
               {job ? (
                 <details>
@@ -50,20 +71,6 @@ export async function OutlookConnection({ result }: { result?: string | undefine
                   </div>
                 </details>
               ) : null}
-              {detections ? (
-                <div className="space-y-2 text-ink-soft text-sm">
-                  <p>
-                    {detections.counts.ready} avisos · {detections.counts.document} cartolas ·{' '}
-                    {detections.counts.unrecognized} correos no reconocidos · {detections.counts.untrusted} sin
-                    autenticidad acreditada
-                  </p>
-                  {detections.counts.document ? (
-                    <p>Para cargar una cartola, descárgala de Outlook y usa Importar documento.</p>
-                  ) : null}
-                </div>
-              ) : source?.enabled && job ? (
-                <p className="field-hint">El recuento de correos no está disponible en este momento.</p>
-              ) : null}
               <ActionForm action={disconnectOutlook} submitLabel="Desconectar Outlook" variant="secondary">
                 <p className="text-ink-soft text-sm">
                   Acceso de solo lectura. Al desconectar se conservan los movimientos confirmados.
@@ -71,17 +78,16 @@ export async function OutlookConnection({ result }: { result?: string | undefine
               </ActionForm>
             </div>
           </DetailDialog>
-        ) : null
-      }
-    >
-      <div className="max-w-2xl space-y-5">
+        ) : null}
+      </div>
+      <div className="space-y-6 p-4 sm:p-6">
         {result === 'error' ? (
           <Notice title="No se completó la conexión">Intenta conectar Outlook de nuevo.</Notice>
         ) : null}
         {connected ? (
           <>
             <div className="space-y-1">
-              <p className="font-medium">
+              <p className={needsReconnect ? 'font-medium text-negative' : 'font-medium text-brand'}>
                 {needsReconnect
                   ? 'Outlook necesita autorización'
                   : job?.phase === 'history'
@@ -119,26 +125,40 @@ export async function OutlookConnection({ result }: { result?: string | undefine
             ) : (
               <p className="field-hint">La importación aún no está disponible.</p>
             )}
-            {(detections?.counts.ready ?? 0) > 0 && !needsReconnect ? (
-              <div className="space-y-3 rounded-xl bg-paper p-4 sm:p-5">
-                <h3 className="font-medium">Avisos bancarios</h3>
-                <ActionForm
-                  action={reviewOutlookDetections}
-                  submitLabel="Preparar avisos recientes"
-                  variant="secondary"
-                  successDurationMs={7000}
-                >
-                  <p className="text-ink-soft text-sm">
-                    Envía los avisos recientes de cuentas compatibles a Por confirmar.
-                  </p>
-                </ActionForm>
-                <Link
-                  href="/movimientos/historial-outlook"
-                  className="inline-flex min-h-11 items-center text-brand text-sm underline underline-offset-4"
-                >
-                  Ver historial de Outlook
-                </Link>
+            {detections && !needsReconnect ? (
+              <div className="space-y-4">
+                <h3 className="font-medium">Correos detectados</h3>
+                <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {(
+                    [
+                      ['Avisos bancarios', detections.counts.ready],
+                      ['Cartolas', detections.counts.document],
+                      ['Sin reconocer', detections.counts.unrecognized],
+                      ['Sin verificar', detections.counts.untrusted],
+                    ] as const
+                  ).map(([label, count]) => (
+                    <div key={label} className="min-w-0 rounded-lg bg-paper p-3">
+                      <dt className="break-words text-ink-soft text-xs">{label}</dt>
+                      <dd className="mt-1 font-medium text-xl tabular-nums">{count.toLocaleString('es-CL')}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {detections.counts.ready > 0 ? (
+                  <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+                    <ActionForm
+                      action={reviewOutlookDetections}
+                      submitLabel="Preparar avisos recientes"
+                      variant="secondary"
+                      successDurationMs={7000}
+                    />
+                    <Link href="/movimientos/historial-outlook" className={buttonStyles({ variant: 'quiet' })}>
+                      Ver historial <ChevronRight aria-hidden="true" className="size-4" />
+                    </Link>
+                  </div>
+                ) : null}
               </div>
+            ) : source?.enabled && job && !needsReconnect ? (
+              <p className="field-hint">El recuento de correos no está disponible en este momento.</p>
             ) : null}
           </>
         ) : (
@@ -150,6 +170,6 @@ export async function OutlookConnection({ result }: { result?: string | undefine
           </ActionForm>
         )}
       </div>
-    </Section>
+    </section>
   )
 }

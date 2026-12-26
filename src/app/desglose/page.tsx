@@ -67,15 +67,17 @@ export default async function BreakdownPage({ searchParams }: { searchParams: Se
             }
           : {})}
       />
-      <Section title="Ingresos y gastos por mes">
-        {!trend.ok ? (
-          <Notice title="Evolución no disponible">No pudimos calcular la evolución de los últimos meses.</Notice>
-        ) : trend.value.length ? (
-          <Trend months={trend.value} collapseDetails />
-        ) : (
-          <p className="text-ink-soft text-sm">Aparecerán cuando agregues una cuenta.</p>
-        )}
-      </Section>
+      <div className="pb-8">
+        <Section title="Ingresos y gastos por mes">
+          {!trend.ok ? (
+            <Notice title="Evolución no disponible">No pudimos calcular la evolución de los últimos meses.</Notice>
+          ) : trend.value.length ? (
+            <Trend months={trend.value} collapseDetails />
+          ) : (
+            <p className="text-ink-soft text-sm">Aparecerán cuando agregues una cuenta.</p>
+          )}
+        </Section>
+      </div>
       <div className="grid gap-8 lg:grid-cols-2">
         <Section title={`En ${formatMonth(data.month.from)}`}>
           <MonthFlow month={data.month} />

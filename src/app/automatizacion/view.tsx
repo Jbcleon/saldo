@@ -124,7 +124,7 @@ export function Automation({
   const names = new Map(accounts.map(({ id, name }) => [id, name]))
   const email = basis.connections.find(({ channel }) => channel === 'email')
   return (
-    <>
+    <div className="automation-workspace min-w-0 space-y-7 rounded-xl border border-rule bg-surface p-4 sm:p-6">
       <Section title={basis.pendingCount ? `Por confirmar (${basis.pendingCount})` : 'Por confirmar'}>
         {basis.pending.length === 0 ? (
           <Notice title="Nada por revisar">Aquí aparecen los movimientos que puedes confirmar.</Notice>
@@ -185,6 +185,9 @@ export function Automation({
       ) : null}
 
       <Section title="Importación manual">
+        <p className="mb-4 max-w-prose text-ink-soft text-sm">
+          Carga una cartola para revisar sus movimientos en Saldo.
+        </p>
         <DocumentImport institutions={institutions} samples={showDocumentSample} />
         <details className="mt-3">
           <summary className="disclosure-trigger">Más opciones de importación</summary>
@@ -275,7 +278,7 @@ export function Automation({
           </div>
         </details>
       </Section>
-    </>
+    </div>
   )
 }
 

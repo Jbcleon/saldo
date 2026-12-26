@@ -45,7 +45,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           privateSpace={mode === 'private'}
           space={
             personal
-              ? 'Mi espacio financiero'
+              ? undefined
               : mode === 'private'
                 ? 'Espacio privado de prueba'
                 : local
