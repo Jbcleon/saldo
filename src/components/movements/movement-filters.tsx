@@ -81,43 +81,56 @@ export function MovementFilters({
             </>
           }
         >
-          <form action="/movimientos" className="filter-fields">
+          <form action="/movimientos" className="grid gap-4 text-sm @container">
             {query.search ? <input type="hidden" name="search" value={query.search} /> : null}
             {flow !== 'all' ? <input type="hidden" name="flujo" value={flowValue(flow)} /> : null}
-            <div className="filter-select">
-              <label htmlFor="filter-account">Cuenta</label>
-              <select id="filter-account" name="accountId" defaultValue={query.accountId ?? ''} className={fieldStyles}>
-                <option value="">Todas las cuentas</option>
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name}
-                  </option>
-                ))}
-              </select>
+            <div className="grid gap-4 @[32rem]:grid-cols-2">
+              <div className="min-w-0">
+                <label htmlFor="filter-account">Cuenta</label>
+                <select
+                  id="filter-account"
+                  name="accountId"
+                  defaultValue={query.accountId ?? ''}
+                  className={fieldStyles}
+                >
+                  <option value="">Todas las cuentas</option>
+                  {accounts.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="filter-status">Estado</label>
+                <select id="filter-status" name="status" defaultValue={query.status ?? ''} className={fieldStyles}>
+                  <option value="">Todos los estados</option>
+                  {MOVEMENT_STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {STATUS_LABEL[status]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="filter-from">Desde</label>
+                <input
+                  id="filter-from"
+                  type="date"
+                  name="from"
+                  defaultValue={query.from ?? ''}
+                  className={fieldStyles}
+                />
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="filter-to">Hasta</label>
+                <input id="filter-to" type="date" name="to" defaultValue={query.to ?? ''} className={fieldStyles} />
+              </div>
             </div>
-            <div className="filter-select">
-              <label htmlFor="filter-status">Estado</label>
-              <select id="filter-status" name="status" defaultValue={query.status ?? ''} className={fieldStyles}>
-                <option value="">Todos los estados</option>
-                {MOVEMENT_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {STATUS_LABEL[status]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="filter-from">Desde</label>
-              <input id="filter-from" type="date" name="from" defaultValue={query.from ?? ''} className={fieldStyles} />
-            </div>
-            <div>
-              <label htmlFor="filter-to">Hasta</label>
-              <input id="filter-to" type="date" name="to" defaultValue={query.to ?? ''} className={fieldStyles} />
-            </div>
-            <button type="submit" className={buttonStyles({ variant: 'primary' })}>
+            <button type="submit" className={buttonStyles({ variant: 'primary', className: 'justify-self-start' })}>
               Aplicar filtros
             </button>
-            <p className="field-wide text-ink-soft text-sm">
+            <p className="text-ink-soft">
               Abonos y cargos indican el efecto en la cuenta; también incluyen transferencias y pagos de deuda.
             </p>
           </form>

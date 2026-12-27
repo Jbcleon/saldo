@@ -2,6 +2,7 @@ import {
   type AcknowledgeDetection,
   type AcknowledgedDetection,
   type CalendarDate,
+  type DetectedImport,
   type DetectionPage,
   type DetectionQuery,
   fail,
@@ -21,12 +22,17 @@ export interface DetectionStore {
 type ReceiptCounts = { received: number; known: number }
 type RecentReceipts = ReceiptCounts & { historical: number; hasMore: boolean }
 
-/** La fecha inicial de una cuenta es un saldo de referencia y puede incluir todos los cargos de ese día. */
-export function isAfterOpening(
+export type OpeningBasis = Pick<ImportBasis, 'accounts' | 'links' | 'balanceCuts'>
+type OpeningDecision = 'recent' | 'same_day' | 'historical'
+
+/** Los cortes cubren el día completo. La apertura puede haber ocurrido durante ese día. */
+export function openingDecision(
   request: ReceiveImportRequest,
-  basis: Pick<ImportBasis, 'accounts' | 'links' | 'balanceCuts'>,
-): boolean {
-  return request.sections.every(({ account, records }) => {
+  basis: OpeningBasis,
+  isAfterOpeningTime?: (on: CalendarDate, accounts: ReadonlyArray<ImportBasis['accounts'][number]>) => boolean,
+): OpeningDecision {
+  let decision: OpeningDecision = 'recent'
+  for (const { account, records } of request.sections) {
     const linked = basis.links.find(
       (link) => link.institutionId === request.institutionId && link.ref === account.ref && link.unit === account.unit,
     )
@@ -37,7 +43,7 @@ export function isAfterOpening(
         account.products.includes(item.productKind) &&
         (!linked || item.accountId === linked.accountId),
     )
-    // Si todavía no hay vínculo, un corte de cualquiera de las cuentas posibles protege lo que podría estar incluido.
+    // Si falta el vínculo, un corte de cualquiera de las cuentas posibles protege el saldo ya cubierto.
     const cutoff = basis.balanceCuts
       ?.filter(({ accountId }) => eligible.some((item) => item.accountId === accountId))
       .reduce<CalendarDate | null>(
@@ -48,22 +54,64 @@ export function isAfterOpening(
       (earliest, item) => (earliest === null || item.openedOn < earliest ? item.openedOn : earliest),
       null,
     )
-    return (
-      first !== null &&
-      records.every(
-        ({ content }) =>
-          content.type === 'movement' &&
-          content.movement.postedOn > first &&
-          (!cutoff || content.movement.postedOn > cutoff),
-      )
-    )
-  })
+    if (first === null) return 'historical'
+    for (const { content } of records) {
+      if (content.type !== 'movement') return 'historical'
+      const { postedOn } = content.movement
+      if (postedOn < first || (cutoff && postedOn <= cutoff)) return 'historical'
+      if (eligible.some(({ openedOn }) => openedOn === postedOn) && !isAfterOpeningTime?.(postedOn, eligible)) {
+        decision = 'same_day'
+      }
+    }
+  }
+  return decision
+}
+
+function isOutlook(request: ReceiveImportRequest) {
+  return request.connection.channel === 'email' && request.connection.provider === 'outlook'
+}
+
+async function receiveOne(detections: DetectionStore, imports: Pick<ImportStore, 'receive'>, row: DetectedImport) {
+  if (
+    row.kind !== 'ready' ||
+    !row.request ||
+    row.request.document.key !== row.sourceKey ||
+    row.request.connection.provider !== row.provider
+  )
+    return fail('unavailable', 'detection')
+  const accepted = await imports.receive(row.request)
+  if (!accepted.ok) return accepted
+  const acknowledged = await detections.acknowledge({ detectionId: row.id, batchId: accepted.value.batchId })
+  if (!acknowledged.ok) return acknowledged
+  const { outcome, added, known } = accepted.value
+  return ok({ received: outcome === 'created' ? added : 0, known: known + (outcome === 'replayed' ? added : 0) })
+}
+
+/** El propietario confirma que este aviso concreto no estaba incluido en el saldo inicial. */
+export async function receiveSameDayOutlook(
+  detections: DetectionStore,
+  imports: Pick<ImportStore, 'receive'>,
+  basis: OpeningBasis,
+  query: { after: string | null; id: string },
+): Promise<Result<ReceiptCounts>> {
+  const page = await detections.read({ after: query.after, kind: 'ready' })
+  if (!page.ok) return page
+  const row = page.value.records.find(({ id }) => id === query.id)
+  if (
+    row?.request?.sections.length !== 1 ||
+    row.request.sections[0]?.records.length !== 1 ||
+    !isOutlook(row.request) ||
+    openingDecision(row.request, basis) !== 'same_day'
+  ) {
+    return fail('not_found', 'detection')
+  }
+  return receiveOne(detections, imports, row)
 }
 
 async function receiveVisible(
   detections: DetectionStore,
   imports: Pick<ImportStore, 'receive'>,
-  include: (request: ReceiveImportRequest) => boolean,
+  include: (request: ReceiveImportRequest, row: DetectedImport) => boolean | Promise<boolean>,
   expiresAt: number | null,
 ): Promise<Result<RecentReceipts>> {
   let after: string | null = null
@@ -83,16 +131,16 @@ async function receiveVisible(
         row.request.connection.provider !== row.provider
       )
         return fail('unavailable', 'detection')
-      if (!include(row.request)) {
+      const included = await include(row.request, row)
+      if (expiresAt !== null && Date.now() >= expiresAt) return ok({ received, known, historical, hasMore: true })
+      if (!included) {
         historical++
         continue
       }
-      const accepted = await imports.receive(row.request)
+      const accepted = await receiveOne(detections, imports, row)
       if (!accepted.ok) return accepted
-      const acknowledged = await detections.acknowledge({ detectionId: row.id, batchId: accepted.value.batchId })
-      if (!acknowledged.ok) return acknowledged
-      received += accepted.value.outcome === 'created' ? accepted.value.added : 0
-      known += accepted.value.known + (accepted.value.outcome === 'replayed' ? accepted.value.added : 0)
+      received += accepted.value.received
+      known += accepted.value.known
     }
     after = page.next
   } while (after !== null && expiresAt !== null && Date.now() < expiresAt)
@@ -114,15 +162,18 @@ export async function receiveDetections(
 export function receiveRecentOutlook(
   detections: DetectionStore,
   imports: Pick<ImportStore, 'receive'>,
-  basis: Pick<ImportBasis, 'accounts' | 'links' | 'balanceCuts'>,
+  basis: OpeningBasis,
+  checkTime?: (row: DetectedImport) => Promise<Parameters<typeof openingDecision>[2]>,
 ): Promise<Result<RecentReceipts>> {
   return receiveVisible(
     detections,
     imports,
-    (request) =>
-      request.connection.channel === 'email' &&
-      request.connection.provider === 'outlook' &&
-      isAfterOpening(request, basis),
+    async (request, row) => {
+      if (!isOutlook(request)) return false
+      const decision = openingDecision(request, basis)
+      if (decision !== 'same_day' || !checkTime) return decision === 'recent'
+      return openingDecision(request, basis, await checkTime(row)) === 'recent'
+    },
     Date.now() + 30_000,
   )
 }

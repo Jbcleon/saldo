@@ -1,4 +1,4 @@
-import type { DetectionStore } from '@/application/ingestion/detections'
+import { type DetectionStore, type OpeningBasis, openingDecision } from '@/application/ingestion/detections'
 import { CalendarDateSchema, type DetectionPage, fail, ok, type SourceMovement } from '@/contracts'
 
 export type HistoryFilters = {
@@ -9,7 +9,12 @@ export type HistoryFilters = {
   tipo: string
 }
 
-type HistoryMovement = { id: string; reference: string | null; movement: SourceMovement }
+type HistoryMovement = {
+  id: string
+  reference: string | null
+  movement: SourceMovement
+  prepare: { id: string; after: string | null } | null
+}
 
 const TARGET_MATCHES = 20
 // read_detections devuelve hasta 20 avisos. Un tramo puede revisar 500 avisos.
@@ -31,10 +36,24 @@ export function validateFilters({ desde, hasta, referencia, tipo }: HistoryFilte
   return null
 }
 
-function collect(records: DetectionPage['records'], filters: HistoryFilters, matches: HistoryMovement[]): void {
+function collect(
+  records: DetectionPage['records'],
+  filters: HistoryFilters,
+  matches: HistoryMovement[],
+  after: string | null,
+  basis?: OpeningBasis,
+): void {
   const search = fold(filters.descripcion)
   const suffix = fold(filters.referencia)
   for (const { id, request } of records) {
+    const prepare =
+      basis &&
+      request &&
+      request.sections.length === 1 &&
+      request.sections[0]?.records.length === 1 &&
+      openingDecision(request, basis) === 'same_day'
+        ? { id, after }
+        : null
     for (const { account, records } of request?.sections ?? []) {
       const reference = account.ref?.slice(-4) ?? null
       if (suffix && (reference === null || fold(reference) !== suffix)) continue
@@ -45,13 +64,18 @@ function collect(records: DetectionPage['records'], filters: HistoryFilters, mat
         if (filters.desde && movement.occurredOn < filters.desde) continue
         if (filters.hasta && movement.occurredOn > filters.hasta) continue
         if (filters.tipo && movement.direction !== (filters.tipo === 'abono' ? 'in' : 'out')) continue
-        matches.push({ id: `${id}-${key}`, reference, movement })
+        matches.push({ id: `${id}-${key}`, reference, movement, prepare })
       }
     }
   }
 }
 
-export async function readHistory(store: Pick<DetectionStore, 'read'>, after: string | null, filters: HistoryFilters) {
+export async function readHistory(
+  store: Pick<DetectionStore, 'read'>,
+  after: string | null,
+  filters: HistoryFilters,
+  basis?: OpeningBasis,
+) {
   const filtered = Object.values(filters).some(Boolean)
   const matches: HistoryMovement[] = []
   const deadline = Date.now() + SCAN_TIME_MS
@@ -60,8 +84,8 @@ export async function readHistory(store: Pick<DetectionStore, 'read'>, after: st
     const page = await store.read({ after: next, kind: 'ready' })
     if (!page.ok) return page
     if (page.value.next && page.value.next === next) return fail('unavailable', 'detection')
+    collect(page.value.records, filters, matches, next, basis)
     next = page.value.next
-    collect(page.value.records, filters, matches)
     // Termina siempre al final de una página del almacén para retomar sin omitir coincidencias.
     if (!next || !filtered || matches.length >= TARGET_MATCHES) return ok({ matches, next, canContinue: false })
     if (Date.now() >= deadline) break

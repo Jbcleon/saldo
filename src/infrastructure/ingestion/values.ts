@@ -82,3 +82,14 @@ export function parseLongDate(text: string): CalendarDate | null {
   const index = MONTHS.indexOf(month)
   return index === -1 ? null : civil(Number(year), index + 1, Number(day))
 }
+
+/** Hora civil explícita junto a la fecha del movimiento. La hora de recepción del correo nunca la sustituye. */
+export function parseNoticeTime(text: string, on: CalendarDate): string | null {
+  const hours = new Set<string>()
+  for (const [, date, time] of text.matchAll(
+    /\b(\d{2}[/-]\d{2}[/-]\d{4}|\d{1,2} de [a-z]{4,10} de \d{4})(?:[ ,]+(?:a las )?|\n[ \t]*)([01]\d:[0-5]\d(?::[0-5]\d)?|2[0-3]:[0-5]\d(?::[0-5]\d)?)(?![:\d])(?!(?:[ \t]*(?:a\.?m\.?|p\.?m\.?)))/gi,
+  )) {
+    if (date && time && (parseDate(date) ?? parseLongDate(date)) === on) hours.add(time)
+  }
+  return hours.size === 1 ? (hours.values().next().value ?? null) : null
+}

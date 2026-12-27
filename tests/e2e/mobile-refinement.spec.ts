@@ -21,6 +21,18 @@ test('abonos y cargos conservan filtros, y las fechas caben en el panel con view
   ).toBe(true)
   await page.getByRole('button', { name: /^Filtros/ }).click()
   const dialog = page.getByRole('dialog', { name: 'Filtrar movimientos' })
+  const submit = dialog.getByRole('button', { name: 'Aplicar filtros' })
+  const [button, account, status, from] = await Promise.all([
+    submit.boundingBox(),
+    dialog.getByLabel('Cuenta', { exact: true }).boundingBox(),
+    dialog.getByLabel('Estado', { exact: true }).boundingBox(),
+    dialog.getByLabel('Desde', { exact: true }).boundingBox(),
+  ])
+  expect(button && account && status && from).toBeTruthy()
+  if (button && account && status && from) {
+    expect(button.height).toBeLessThanOrEqual(48)
+    expect(from.y).toBeGreaterThan(Math.max(account.y, status.y))
+  }
   const viewport = page.viewportSize()
   if (!viewport) throw new Error('sin viewport')
   await page.setViewportSize({ width: viewport.width, height: 420 })
