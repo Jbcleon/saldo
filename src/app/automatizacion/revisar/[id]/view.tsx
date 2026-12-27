@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto'
+import { ClipboardCheck, FileText, Wallet } from 'lucide-react'
 import Link from 'next/link'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field, Select } from '@/components/forms/fields'
 import { categoryLabel } from '@/components/forms/operation-form'
+import { buttonStyles } from '@/components/ui/button'
+import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatFullDay } from '@/components/ui/format'
 import { Amount } from '@/components/ui/money'
-import { Section } from '@/components/ui/page-header'
+import { SectionPanel } from '@/components/ui/section-panel'
 import { Notice } from '@/components/ui/states'
 import type { Category, ImportBasis, ImportProposal, ImportRecordDetail, Money, SourceMovement } from '@/contracts'
 import * as actions from '../../../_forms/actions'
@@ -35,16 +38,19 @@ const hidden = (recordId: string) => <input type="hidden" name="recordId" value=
 
 function Dismiss({ recordId }: { recordId: string }) {
   return (
-    <ActionForm action={actions.dismissImport} submitLabel="Descartar" variant="secondary" className="mt-6">
-      {hidden(recordId)}
-    </ActionForm>
+    <DetailDialog title="Descartar aviso" trigger="Descartar" className={buttonStyles()}>
+      <ActionForm action={actions.dismissImport} submitLabel="Descartar aviso" variant="secondary">
+        {hidden(recordId)}
+        <p className="field-wide text-ink-soft text-sm">Puedes volver a revisar este aviso desde su detalle.</p>
+      </ActionForm>
+    </DetailDialog>
   )
 }
 
 function Matches({ record, proposal, basis }: Pick<ReviewProps, 'record' | 'basis'> & { proposal: ImportProposal }) {
   if (proposal.matches.length === 0) return null
   return (
-    <Section title="¿Ya está registrado?">
+    <SectionPanel title="¿Ya está registrado?" icon={ClipboardCheck}>
       <ul className="divide-y divide-rule">
         {proposal.matches.map((match) => {
           const entry = basis.entries.find(({ entryId }) => entryId === match.entryId)
@@ -71,7 +77,7 @@ function Matches({ record, proposal, basis }: Pick<ReviewProps, 'record' | 'basi
           )
         })}
       </ul>
-    </Section>
+    </SectionPanel>
   )
 }
 
@@ -103,6 +109,7 @@ function Confirm({
       action={actions.confirmImport}
       reference={randomUUID()}
       submitLabel={`Confirmar ${KINDS[kind].label.toLowerCase()}`}
+      secondaryAction={<Dismiss recordId={record.id} />}
     >
       {hidden(record.id)}
       <input type="hidden" name="kind" value={kind} />
@@ -252,7 +259,11 @@ export function Review(props: ReviewProps) {
       item.accountId !== record.accountId,
   )
   const accountForm = (
-    <ActionForm action={actions.assignImport} submitLabel={account ? 'Guardar cuenta' : 'Asignar cuenta'}>
+    <ActionForm
+      action={actions.assignImport}
+      submitLabel={account ? 'Guardar cuenta' : 'Asignar cuenta'}
+      secondaryAction={account ? undefined : <Dismiss recordId={record.id} />}
+    >
       {hidden(record.id)}
       <Select label="¿De qué cuenta es?" name="accountId" required>
         <option value="">Elige una cuenta</option>
@@ -265,88 +276,102 @@ export function Review(props: ReviewProps) {
     </ActionForm>
   )
   const header = (
-    <div className="mb-6">
-      <p className="text-ink-soft text-sm">
-        {STATE_LABEL[state]}
-        {content.type === 'movement'
-          ? ` · ${NATURE_LABEL[content.movement.nature]} · ${formatFullDay(content.movement.occurredOn)}`
-          : ''}
-      </p>
-      <p className="break-words font-medium">
-        {content.type === 'movement'
-          ? content.movement.description
-          : `Estado de cuenta al ${formatFullDay(content.statement.closingOn)}`}
-      </p>
-      <Amount
-        value={content.type === 'movement' ? signed(content.movement) : content.statement.total}
-        className="font-semibold text-3xl"
-      />
-      <p className="text-ink-soft text-sm">{account?.name ?? `Cuenta ${record.account.ref ?? 'sin identificar'}`}</p>
-      {state === 'pending' && account && alternatives.length ? (
-        <details className="mt-3">
-          <summary className="disclosure-trigger">Cambiar cuenta de este registro</summary>
-          {accountForm}
-        </details>
+    <SectionPanel title="Detalle del aviso" icon={FileText}>
+      <div className="space-y-1">
+        <p className="text-ink-soft text-sm">
+          {STATE_LABEL[state]}
+          {content.type === 'movement'
+            ? ` · ${NATURE_LABEL[content.movement.nature]} · ${formatFullDay(content.movement.occurredOn)}`
+            : ''}
+        </p>
+        <p className="break-words font-medium">
+          {content.type === 'movement'
+            ? content.movement.description
+            : `Estado de cuenta al ${formatFullDay(content.statement.closingOn)}`}
+        </p>
+        <Amount
+          value={content.type === 'movement' ? signed(content.movement) : content.statement.total}
+          className="font-semibold text-3xl"
+        />
+      </div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-rule border-t pt-4">
+        <dl className="min-w-0 text-sm">
+          <dt className="text-ink-soft">Cuenta</dt>
+          <dd className="break-words font-medium">{account?.name ?? record.account.ref ?? 'Sin identificar'}</dd>
+        </dl>
+        {state === 'pending' && account && alternatives.length ? (
+          <DetailDialog
+            title="Cambiar cuenta de este registro"
+            trigger="Cambiar cuenta de este registro"
+            className={buttonStyles()}
+          >
+            {accountForm}
+          </DetailDialog>
+        ) : null}
+      </div>
+      {record.entryId || state === 'linked' || state === 'dismissed' ? (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {record.entryId ? (
+            <Link href={`/movimientos/${record.entryId}`} className={buttonStyles()}>
+              Ver el movimiento
+            </Link>
+          ) : null}
+          {state === 'linked' || state === 'dismissed' ? (
+            <ActionForm action={actions.reopenImport} submitLabel="Volver a revisar" variant="secondary">
+              {hidden(record.id)}
+            </ActionForm>
+          ) : null}
+        </div>
       ) : null}
-    </div>
+    </SectionPanel>
   )
 
-  if (state !== 'pending') {
-    return (
-      <>
-        {header}
-        {record.entryId ? (
-          <Link href={`/movimientos/${record.entryId}`} className="text-brand underline underline-offset-4">
-            Ver el movimiento
-          </Link>
-        ) : null}
-        {state === 'linked' || state === 'dismissed' ? (
-          <ActionForm action={actions.reopenImport} submitLabel="Volver a revisar" variant="secondary">
-            {hidden(record.id)}
-          </ActionForm>
-        ) : null}
-      </>
-    )
-  }
+  if (state !== 'pending') return header
 
   if (!account) {
     return (
-      <>
+      <div className="stack">
         {header}
-        {accountForm}
-        <Dismiss recordId={record.id} />
-      </>
+        <SectionPanel title="Asignar cuenta" icon={Wallet}>
+          {accountForm}
+        </SectionPanel>
+      </div>
     )
   }
 
   if (content.type === 'statement') {
     const { statement } = content
     return (
-      <>
+      <div className="stack">
         {header}
-        <p className="text-sm">
-          Vence el {formatFullDay(statement.dueOn)}.
-          {statement.minimum ? (
-            <>
-              {' '}
-              Mínimo <Amount value={statement.minimum} />.
-            </>
-          ) : null}
-        </p>
-        <ActionForm action={actions.saveStatement} submitLabel="Guardar estado de cuenta">
-          {hidden(record.id)}
-        </ActionForm>
-        <Dismiss recordId={record.id} />
-      </>
+        <SectionPanel title="Revisar estado de cuenta" icon={ClipboardCheck}>
+          <p className="mb-4 text-sm">
+            Vence el {formatFullDay(statement.dueOn)}.
+            {statement.minimum ? (
+              <>
+                {' '}
+                Mínimo <Amount value={statement.minimum} />.
+              </>
+            ) : null}
+          </p>
+          <ActionForm
+            action={actions.saveStatement}
+            submitLabel="Guardar estado de cuenta"
+            secondaryAction={<Dismiss recordId={record.id} />}
+          >
+            {hidden(record.id)}
+          </ActionForm>
+        </SectionPanel>
+      </div>
     )
   }
 
   if (!proposal) {
     return (
-      <>
+      <div className="stack">
         {header}
         <Notice title="Aún no se puede revisar">Resuelve primero los registros más antiguos.</Notice>
-      </>
+      </div>
     )
   }
 
@@ -366,13 +391,20 @@ export function Review(props: ReviewProps) {
     proposal.blockers.some((blocker) => blocker === 'account_closed' || blocker === 'operation_unsupported')
 
   return (
-    <>
+    <div className="stack">
       {header}
-      {proposal.blockers.map((blocker) => (
-        <p key={blocker} className="mb-3 text-negative text-sm">
-          {BLOCKER_LABEL[blocker]}
-        </p>
-      ))}
+      {proposal.blockers.length ? (
+        <Notice title="Observaciones del aviso" tone="warning">
+          {proposal.blockers.map((blocker) => (
+            <p key={blocker}>{BLOCKER_LABEL[blocker]}</p>
+          ))}
+          {blocked ? (
+            <div className="mt-3">
+              <Dismiss recordId={record.id} />
+            </div>
+          ) : null}
+        </Notice>
+      ) : null}
       {proposal.duplicates.length ? (
         <p className="mb-3 text-sm">
           Otro documento trae lo mismo:{' '}
@@ -386,7 +418,7 @@ export function Review(props: ReviewProps) {
       ) : null}
       <Matches record={record} proposal={proposal} basis={basis} />
       {blocked ? null : (
-        <Section title={proposal.matches.length ? 'O regístralo como nuevo' : 'Registrar'}>
+        <SectionPanel title={proposal.matches.length ? 'O regístralo como nuevo' : 'Registrar'} icon={ClipboardCheck}>
           {kinds.length > 1 ? (
             <nav aria-label="Tipo de movimiento" className="mb-4 flex flex-wrap gap-2">
               {kinds.map((candidate) => (
@@ -402,9 +434,8 @@ export function Review(props: ReviewProps) {
             </nav>
           ) : null}
           <Confirm {...props} movement={movement} proposal={proposal} kind={kind} />
-        </Section>
+        </SectionPanel>
       )}
-      <Dismiss recordId={record.id} />
-    </>
+    </div>
   )
 }

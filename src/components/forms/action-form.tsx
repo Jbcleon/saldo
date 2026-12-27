@@ -22,6 +22,7 @@ export function ActionForm({
   onReset,
   successDurationMs,
   children,
+  secondaryAction,
 }: {
   action: (previous: FormState, form: FormData) => Promise<FormState>
   submitLabel: string
@@ -32,6 +33,7 @@ export function ActionForm({
   onReset?: () => void
   successDurationMs?: number
   children?: ReactNode
+  secondaryAction?: ReactNode
 }) {
   const [state, dispatch, pending] = useActionState(action, IDLE)
   const [key, setKey] = useState(reference)
@@ -52,6 +54,8 @@ export function ActionForm({
 
   // Enviado así, React no vacía el formulario cuando la acción responde con un error.
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    // Un diálogo del pie puede tener su propio formulario en un portal.
+    if (event.target !== event.currentTarget) return
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     startTransition(() => dispatch(data))
@@ -62,10 +66,11 @@ export function ActionForm({
     <form ref={form} action={dispatch} onSubmit={onSubmit} onReset={onReset} className={cn('entry-form', className)}>
       {key === undefined ? null : <input type="hidden" name="reference" value={key} />}
       {children}
-      <div className="form-actions">
+      <div className={cn('form-actions', secondaryAction && 'flex flex-wrap items-center gap-2')}>
         <button type="submit" disabled={pending} className={buttonStyles({ variant })}>
           {pending ? 'Guardando…' : submitLabel}
         </button>
+        {secondaryAction}
       </div>
       <div aria-live="polite" className="form-result">
         {state.status !== 'idle' && state !== expiredSuccess && Icon && !pending ? (
