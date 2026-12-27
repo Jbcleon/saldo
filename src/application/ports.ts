@@ -92,6 +92,7 @@ export interface LedgerWriter {
   openAccount(request: OpenAccountRequest): Promise<Result<OpenedAccount>>
   recordOpening(request: RecordOpeningRequest): Promise<Result<OpenedAccount>>
   recordBalanceCut(request: RecordBalanceCut): Promise<Result<RecordedBalanceCut>>
+  deleteIsolatedAccount(request: DeleteUnusedAccountRequest): Promise<Result<ClosedAccount>>
   deleteUnusedAccount(request: DeleteUnusedAccountRequest): Promise<Result<ClosedAccount>>
   closeAccount(request: CloseAccountRequest): Promise<Result<ClosedAccount>>
 }

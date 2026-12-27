@@ -317,6 +317,10 @@ beforeAll(async () => {
   await lost.publish({ ...UF, rate: '40001', reference: 'Corrección sintética' })
   const discardedAccount = await openAccount(ledger, 'checking', 'CLP')
   unwrap(await ledger.deleteUnusedAccount({ idempotency: manual(), accountId: discardedAccount }))
+  const discardedWithEntries = await openAccount(ledger, 'checking', 'CLP')
+  unwrap(await post(ledger, clpSingle('income', discardedWithEntries, 321n)))
+  unwrap(await ledger.deleteIsolatedAccount({ idempotency: manual(), accountId: discardedWithEntries }))
+
   await lost.admin.query('insert into public.space_preferences(owner_id) values($1),($2)', [ana, beto])
   backup = decryptBackup(encryptBackup(await exportData(lost.admin, schemaVersion()), backupKey), backupKey)
 })

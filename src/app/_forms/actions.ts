@@ -20,8 +20,8 @@ export const createOperation: Action = async (_, form) => run(handlers.createOpe
 export const openAccount: Action = async (_, form) => run(handlers.openAccount, form)
 export const recordBalanceCut: Action = async (_, form) => run(handlers.recordBalanceCut, form)
 export const recordOpening: Action = async (_, form) => run(handlers.recordOpening, form)
-export const deleteUnusedAccount: Action = async (_, form) => {
-  const state = await run(handlers.deleteUnusedAccount, form)
+export const deleteIsolatedAccount: Action = async (_, form) => {
+  const state = await run(handlers.deleteIsolatedAccount, form)
   if (state.status === 'done') redirect('/cuentas')
   return state
 }

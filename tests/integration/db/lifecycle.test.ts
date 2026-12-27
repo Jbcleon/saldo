@@ -375,3 +375,94 @@ describe('eliminación de cuentas sin uso', () => {
     expect((await detail(id)).account.lastPostedOn).toBe(DAY)
   })
 })
+
+describe('eliminación de una cuenta con asientos manuales aislados', () => {
+  it('borra apertura y ajuste, reserva la numeración y conserva la otra cuenta', async () => {
+    const target = await unopened('checking', 'CLP')
+    const keep = await openAccount(ledger, 'checking', 'CLP')
+    const opening = openingOf(target, 'checking', clp(64_509n))
+    const { openingEntryId } = unwrap(await ledger.recordOpening(opening))
+    const stable = unwrap(await post(ledger, clpSingle('income', keep, 500n)))
+    const cut = unwrap(
+      await ledger.recordBalanceCut({
+        accountId: target,
+        idempotency: manual(),
+        through: '2026-01-16',
+        balance: { ...clp(0n), unit: 'CLP' },
+      }),
+    )
+    const before = await detail(keep)
+    const keptEntry = await ledger.entry(stable.entryId)
+    unwrap(await ledger.closeAccount({ accountId: target, closedOn: '2026-01-16', idempotency: manual() }))
+    const request = { accountId: target, idempotency: manual() }
+    const other = randomUUID()
+    await db.provision(other)
+    expect(await db.ledger(user(other)).deleteIsolatedAccount(request)).toEqual(code('not_found'))
+    expect(unwrap(await ledger.deleteIsolatedAccount(request))).toMatchObject({ outcome: 'created' })
+    expect(unwrap(await ledger.deleteIsolatedAccount(request))).toMatchObject({ outcome: 'replayed' })
+    expect(await ledger.recordOpening(opening)).toEqual(code('not_found'))
+    expect(await ledger.account(target)).toEqual(code('not_found'))
+    expect(await ledger.entry(openingEntryId as EntryId)).toEqual(code('not_found'))
+    expect(await ledger.entry(cut.entryId as EntryId)).toEqual(code('not_found'))
+    expect(await ledger.entry(stable.entryId)).toEqual(keptEntry)
+    expect(await detail(keep)).toEqual(before)
+    expect(await count('journal_entries')).toBe(1)
+    expect(unwrap(await ledger.balanceCuts())).toEqual([])
+    unwrap(
+      await ledger.recordBalanceCut({
+        accountId: keep,
+        idempotency: manual(),
+        through: '2026-01-16',
+        balance: { ...clp(500n), unit: 'CLP' },
+      }),
+    )
+    expect(unwrap(await ledger.balanceCuts())).toEqual([{ accountId: keep, through: '2026-01-16' }])
+    unwrap(await post(ledger, clpSingle('income', keep, 100n)))
+    expect(await count('journal_entries')).toBe(2)
+  })
+
+  it('borra una declaración inicial en cero y los gastos clasificados propios', async () => {
+    const target = await unopened('checking', 'CLP')
+    const opening = openingOf(target, 'checking', clp(0n))
+    unwrap(await ledger.recordOpening(opening))
+    unwrap(await post(ledger, clpSingle('income', target, 500n)))
+    const { entryId } = unwrap(await post(ledger, clpSingle('expense', target, 100n)))
+    const category = unwrap(await ledger.categories.create({ name: 'Sintética', parentId: null }))
+    unwrap(
+      await ledger.classify({
+        idempotency: manual(),
+        entryId,
+        splits: [{ categoryId: category.id, amount: clp(100n) }],
+      }),
+    )
+    const balance = unwrap(
+      await ledger.recordBalanceCut({
+        accountId: target,
+        idempotency: manual(),
+        through: '2026-01-16',
+        balance: { ...clp(400n), unit: 'CLP' },
+      }),
+    )
+    expect(balance.entryId).toBeNull()
+    await expect(db.admin.query('delete from public.postings where entry_id = $1', [entryId])).rejects.toBeDefined()
+    unwrap(await ledger.deleteIsolatedAccount({ accountId: target, idempotency: manual() }))
+    expect(await ledger.recordOpening(opening)).toEqual(code('not_found'))
+    expect(await count('journal_entries')).toBe(0)
+    expect(await count('opening_declarations')).toBe(0)
+    expect(await count('classification_splits')).toBe(0)
+    expect(await count('categories')).toBe(1)
+  })
+
+  it('rechaza una transferencia sin borrar nada', async () => {
+    const target = await openAccount(ledger, 'checking', 'CLP')
+    const keep = await openAccount(ledger, 'checking', 'CLP')
+    unwrap(await post(ledger, clpSingle('income', target, 1000n)))
+    const { entryId } = unwrap(await post(ledger, transfer('own_transfer', [target, clp(300n)], [keep, clp(300n)])))
+    expect(await ledger.deleteIsolatedAccount({ accountId: target, idempotency: manual() })).toEqual(
+      code('account_in_use'),
+    )
+    expect(await count('journal_entries')).toBe(2)
+    expect(unwrap(await ledger.entry(entryId)).kind).toBe('own_transfer')
+    expect((await detail(keep)).account.balance).toEqual({ state: 'known', value: clp(300n) })
+  })
+})

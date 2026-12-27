@@ -109,24 +109,23 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
             </ActionForm>
           </DetailDialog>
         ) : null}
-        {!account.lastPostedOn ? (
-          <DetailDialog title="Eliminar cuenta" trigger="Eliminar cuenta" className="disclosure-trigger">
-            <p className="mb-4 text-ink-soft text-sm">
-              Se puede eliminar una cuenta sin movimientos ni vínculos. Esta acción es definitiva.
-            </p>
-            <ActionForm
-              action={actions.deleteUnusedAccount}
-              reference={randomUUID()}
-              submitLabel="Eliminar definitivamente"
-            >
-              <input type="hidden" name="accountId" value={account.id} />
-              <label className="check-row field-wide">
-                <input type="checkbox" name="confirm" required />
-                Confirmo que quiero eliminar esta cuenta.
-              </label>
-            </ActionForm>
-          </DetailDialog>
-        ) : null}
+        <DetailDialog title="Eliminar cuenta" trigger="Eliminar cuenta" className="disclosure-trigger">
+          <p className="mb-4 text-ink-soft text-sm">
+            Se eliminarán la cuenta y sus movimientos propios, incluido el saldo inicial y los cortes. Los movimientos
+            compartidos con otra cuenta o vinculados a una importación impiden eliminarla.
+          </p>
+          <ActionForm
+            action={actions.deleteIsolatedAccount}
+            reference={randomUUID()}
+            submitLabel="Eliminar definitivamente"
+          >
+            <input type="hidden" name="accountId" value={account.id} />
+            <label className="check-row field-wide">
+              <input type="checkbox" name="confirm" required />
+              Confirmo que quiero eliminar esta cuenta.
+            </label>
+          </ActionForm>
+        </DetailDialog>
         {open ? (
           <DetailDialog title="Cerrar cuenta" trigger="Administrar cuenta" className="disclosure-trigger">
             <p className="mb-4 max-w-prose text-ink-soft text-sm">

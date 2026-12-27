@@ -354,13 +354,13 @@ export const recordBalanceCut: Handler = async (app, form) => {
   }))
 }
 
-export const deleteUnusedAccount: Handler = async (app, form) => {
+export const deleteIsolatedAccount: Handler = async (app, form) => {
   if (text(form, 'confirm') !== 'on') throw new Invalid('Confirma antes de eliminar la cuenta.')
   const command = parsed(DeleteUnusedAccountRequestSchema, {
     idempotency: keyOf(form),
     accountId: text(form, 'accountId'),
   })
-  return outcome(await app.ledger.deleteUnusedAccount(command), () => ({
+  return outcome(await app.ledger.deleteIsolatedAccount(command), () => ({
     status: 'done',
     message: 'Cuenta eliminada.',
   }))
