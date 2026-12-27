@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { Activity } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -10,7 +11,8 @@ import { AccountOptions, categoryLabel } from '@/components/forms/operation-form
 import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatFullDay } from '@/components/ui/format'
 import { Amount } from '@/components/ui/money'
-import { PageHeader, Section } from '@/components/ui/page-header'
+import { PageHeader } from '@/components/ui/page-header'
+import { SectionPanel } from '@/components/ui/section-panel'
 import { LoadError, Notice } from '@/components/ui/states'
 import {
   type AccountSummary,
@@ -211,7 +213,7 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
     <>
       <PageHeader title={entry.description} lead={`${KIND_LABEL[entry.kind]} del ${formatFullDay(entry.occurredOn)}`} />
       <div className="stack">
-        <Section title="Detalle">
+        <SectionPanel title="Detalle" icon={Activity}>
           <dl className="facts">
             {entry.postings.map((posting, i) =>
               posting.account.kind === 'account' ? (
@@ -243,68 +245,68 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
               </Link>
             </p>
           ) : null}
-        </Section>
-        <div className="flex flex-wrap gap-3">
-          {entry.reversedBy === null && entry.reverses === null ? (
-            <DetailDialog title="Origen" trigger="Ver origen" className="disclosure-trigger">
-              <Origin evidence={detail.value.evidence} />
-            </DetailDialog>
-          ) : null}
-          {classifiable && entry.reversedBy === null ? (
-            <DetailDialog title="Categoría" trigger="Editar categoría" className="disclosure-trigger">
-              <Classification detail={detail.value} categories={categories.value} amount={classifiable} />
-            </DetailDialog>
-          ) : null}
-          {entry.kind === 'expense' && entry.reversedBy === null && onCard ? (
-            <DetailDialog title="Cuotas" trigger="Editar cuotas" className="disclosure-trigger">
-              <p className="mb-4 max-w-prose text-ink-soft text-sm">
-                Solo cuotas sin interés. No crea gastos nuevos. Reemplaza el plan anterior; 1 cuota lo quita.
-              </p>
-              <ActionForm action={actions.setInstallmentPlan} reference={randomUUID()} submitLabel="Guardar cuotas">
-                <input type="hidden" name="entryId" value={entry.id} />
-                <Field label="Número de cuotas" name="installments" inputMode="numeric" required />
-                <Field label="Primer cierre" name="firstClosingOn" type="date" min={entry.postedOn} required />
-              </ActionForm>
-            </DetailDialog>
-          ) : null}
-          {refundable ? (
-            <DetailDialog title="Devolución" trigger="Registrar devolución" className="disclosure-trigger">
-              <Refund
-                entry={entry}
-                accounts={accounts.value.filter((account) => account.status === 'open')}
-                amount={refundable}
-              />
-            </DetailDialog>
-          ) : null}
-          {reversible ? (
-            <DetailDialog title="Revertir movimiento" trigger="Revertir" className="disclosure-trigger">
-              <p className="mb-4 max-w-prose text-ink-soft text-sm">
-                Se crea un movimiento contrario. El original no se borra.
-              </p>
-              <ActionForm
-                action={actions.reverseEntry}
-                reference={randomUUID()}
-                submitLabel="Revertir movimiento"
-                variant="secondary"
-              >
-                <input type="hidden" name="entryId" value={entry.id} />
-                <Field label="Motivo" name="reason" maxLength={120} required />
-                <Field
-                  label="Fecha de la reversión"
-                  name="reversedOn"
-                  type="date"
-                  defaultValue={civilDate(new Date())}
-                  max={civilDate(new Date())}
-                  required
+          <div className="mt-4 flex flex-wrap gap-2 border-rule border-t pt-4 empty:hidden">
+            {entry.reversedBy === null && entry.reverses === null ? (
+              <DetailDialog title="Origen" trigger="Ver origen" className="disclosure-trigger">
+                <Origin evidence={detail.value.evidence} />
+              </DetailDialog>
+            ) : null}
+            {classifiable && entry.reversedBy === null ? (
+              <DetailDialog title="Categoría" trigger="Editar categoría" className="disclosure-trigger">
+                <Classification detail={detail.value} categories={categories.value} amount={classifiable} />
+              </DetailDialog>
+            ) : null}
+            {entry.kind === 'expense' && entry.reversedBy === null && onCard ? (
+              <DetailDialog title="Cuotas" trigger="Editar cuotas" className="disclosure-trigger">
+                <p className="mb-4 max-w-prose text-ink-soft text-sm">
+                  Solo cuotas sin interés. No crea gastos nuevos. Reemplaza el plan anterior; 1 cuota lo quita.
+                </p>
+                <ActionForm action={actions.setInstallmentPlan} reference={randomUUID()} submitLabel="Guardar cuotas">
+                  <input type="hidden" name="entryId" value={entry.id} />
+                  <Field label="Número de cuotas" name="installments" inputMode="numeric" required />
+                  <Field label="Primer cierre" name="firstClosingOn" type="date" min={entry.postedOn} required />
+                </ActionForm>
+              </DetailDialog>
+            ) : null}
+            {refundable ? (
+              <DetailDialog title="Devolución" trigger="Registrar devolución" className="disclosure-trigger">
+                <Refund
+                  entry={entry}
+                  accounts={accounts.value.filter((account) => account.status === 'open')}
+                  amount={refundable}
                 />
-                <label className="check-row field-wide">
-                  <input type="checkbox" name="confirm" required />
-                  Confirmo que quiero revertirlo
-                </label>
-              </ActionForm>
-            </DetailDialog>
-          ) : null}
-        </div>
+              </DetailDialog>
+            ) : null}
+            {reversible ? (
+              <DetailDialog title="Revertir movimiento" trigger="Revertir" className="disclosure-trigger">
+                <p className="mb-4 max-w-prose text-ink-soft text-sm">
+                  Se crea un movimiento contrario. El original no se borra.
+                </p>
+                <ActionForm
+                  action={actions.reverseEntry}
+                  reference={randomUUID()}
+                  submitLabel="Revertir movimiento"
+                  variant="secondary"
+                >
+                  <input type="hidden" name="entryId" value={entry.id} />
+                  <Field label="Motivo" name="reason" maxLength={120} required />
+                  <Field
+                    label="Fecha de la reversión"
+                    name="reversedOn"
+                    type="date"
+                    defaultValue={civilDate(new Date())}
+                    max={civilDate(new Date())}
+                    required
+                  />
+                  <label className="check-row field-wide">
+                    <input type="checkbox" name="confirm" required />
+                    Confirmo que quiero revertirlo
+                  </label>
+                </ActionForm>
+              </DetailDialog>
+            ) : null}
+          </div>
+        </SectionPanel>
       </div>
     </>
   )

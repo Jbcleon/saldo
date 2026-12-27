@@ -265,7 +265,7 @@ export function Agenda({ items }: { items: readonly AgendaItem[] }) {
         <DetailDialog
           title="Pagadas y omitidas"
           trigger={<>Pagadas y omitidas ({resolved.length})</>}
-          className="disclosure-trigger"
+          className="disclosure-trigger mt-4"
         >
           <Rows items={resolved} />
         </DetailDialog>

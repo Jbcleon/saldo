@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, CalendarDays, FileText } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -12,7 +12,8 @@ import { buttonStyles } from '@/components/ui/button'
 import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatFullDay } from '@/components/ui/format'
 import { Amount } from '@/components/ui/money'
-import { PageHeader, Section } from '@/components/ui/page-header'
+import { PageHeader } from '@/components/ui/page-header'
+import { SectionPanel } from '@/components/ui/section-panel'
 import { LoadError, Notice } from '@/components/ui/states'
 import { AccountIdSchema, type CardSummary } from '@/contracts'
 import { first, getSession, type SearchParams } from '../../_data/reader'
@@ -85,18 +86,88 @@ export default async function CardPage({
         Volver a Tarjetas
       </Link>
       <PageHeader title={card.name} {...(card.institution ? { lead: card.institution } : {})}>
-        {open ? (
-          <Link href={`/registrar?tipo=pago&deuda=${card.accountId}`} className={buttonStyles({ variant: 'primary' })}>
-            Registrar pago
+        <nav className="ml-auto flex min-w-0 flex-wrap justify-end gap-2" aria-label="Acciones de la tarjeta">
+          {open ? (
+            <Link
+              href={`/registrar?tipo=pago&deuda=${card.accountId}`}
+              className={buttonStyles({ variant: 'primary' })}
+            >
+              Registrar pago
+            </Link>
+          ) : null}
+          <Link href={`/cuentas/${card.accountId}`} className={buttonStyles()}>
+            Ver la cuenta
           </Link>
-        ) : null}
-        <Link href={`/cuentas/${card.accountId}`} className={buttonStyles()}>
-          Ver la cuenta
-        </Link>
+        </nav>
       </PageHeader>
       <div className="stack">
-        <CardFigures card={card} />
-        <Section title="Último estado de cuenta">
+        <article aria-label="Resumen de la tarjeta" className="credit-panel">
+          <CardFigures card={card} />
+          {open ? (
+            <div className="credit-actions bg-paper">
+              <DetailDialog
+                title="Cupo y fechas"
+                trigger="Cupo y fechas"
+                className={buttonStyles()}
+                defaultOpen={configuringLimit}
+              >
+                <p className="mb-4 max-w-prose text-ink-soft text-sm">
+                  Lo que dejes vacío queda como desconocido. Los cambios anteriores se conservan.
+                </p>
+                <ActionForm action={actions.setCardTerms} reference={randomUUID()} submitLabel="Guardar condiciones">
+                  <input type="hidden" name="accountId" value={card.accountId} />
+                  <AmountField
+                    label={unitLabel && unitLabel !== 'CLP' ? `Cupo total (${unitLabel})` : 'Cupo total'}
+                    name="creditLimit"
+                  />
+                  <Field
+                    label="Día de cierre"
+                    name="closingDay"
+                    inputMode="numeric"
+                    defaultValue={card.terms?.closingDay ?? ''}
+                  />
+                  <Field
+                    label="Día de vencimiento"
+                    name="dueDay"
+                    inputMode="numeric"
+                    defaultValue={card.terms?.dueDay ?? ''}
+                  />
+                  <Field label="Rige desde" name="effectiveFrom" type="date" defaultValue={today} required />
+                </ActionForm>
+                {card.terms?.creditLimit ? (
+                  <p className="mt-3 text-ink-soft text-sm">
+                    Cupo vigente: <Amount value={card.terms.creditLimit} />. Escríbelo de nuevo para conservarlo.
+                  </p>
+                ) : null}
+              </DetailDialog>
+            </div>
+          ) : null}
+        </article>
+        <SectionPanel
+          title="Último estado de cuenta"
+          icon={FileText}
+          action={
+            open ? (
+              <DetailDialog
+                title="Registrar estado de cuenta"
+                trigger="Registrar estado de cuenta"
+                className={buttonStyles()}
+              >
+                <ActionForm
+                  action={actions.recordStatement}
+                  reference={randomUUID()}
+                  submitLabel="Guardar estado de cuenta"
+                >
+                  <input type="hidden" name="accountId" value={card.accountId} />
+                  <Field label="Fecha de cierre" name="closingOn" type="date" max={today} required />
+                  <Field label="Fecha de vencimiento" name="dueOn" type="date" required />
+                  <AmountField label="Total facturado" name="total" required />
+                  <AmountField label="Pago mínimo" name="minimum" hint="Opcional." />
+                </ActionForm>
+              </DetailDialog>
+            ) : null
+          }
+        >
           {card.statement ? (
             <>
               <StatementFacts statement={card.statement} />
@@ -107,66 +178,10 @@ export default async function CardPage({
               Sin él no se puede saber cuánto está facturado.
             </Notice>
           )}
-        </Section>
-        <Section title="Cuotas por venir">
+        </SectionPanel>
+        <SectionPanel title="Cuotas por venir" icon={CalendarDays}>
           <Upcoming upcoming={card.upcoming} />
-        </Section>
-        {open ? (
-          <>
-            <DetailDialog
-              title="Registrar estado de cuenta"
-              trigger="Registrar estado de cuenta"
-              className="disclosure-trigger"
-            >
-              <ActionForm
-                action={actions.recordStatement}
-                reference={randomUUID()}
-                submitLabel="Guardar estado de cuenta"
-              >
-                <input type="hidden" name="accountId" value={card.accountId} />
-                <Field label="Fecha de cierre" name="closingOn" type="date" max={today} required />
-                <Field label="Fecha de vencimiento" name="dueOn" type="date" required />
-                <AmountField label="Total facturado" name="total" required />
-                <AmountField label="Pago mínimo" name="minimum" hint="Opcional." />
-              </ActionForm>
-            </DetailDialog>
-            <DetailDialog
-              title="Cupo y fechas"
-              trigger="Cupo y fechas"
-              className="disclosure-trigger"
-              defaultOpen={configuringLimit}
-            >
-              <p className="mb-4 max-w-prose text-ink-soft text-sm">
-                Lo que dejes vacío queda como desconocido. Los cambios anteriores se conservan.
-              </p>
-              <ActionForm action={actions.setCardTerms} reference={randomUUID()} submitLabel="Guardar condiciones">
-                <input type="hidden" name="accountId" value={card.accountId} />
-                <AmountField
-                  label={unitLabel && unitLabel !== 'CLP' ? `Cupo total (${unitLabel})` : 'Cupo total'}
-                  name="creditLimit"
-                />
-                <Field
-                  label="Día de cierre"
-                  name="closingDay"
-                  inputMode="numeric"
-                  defaultValue={card.terms?.closingDay ?? ''}
-                />
-                <Field
-                  label="Día de vencimiento"
-                  name="dueDay"
-                  inputMode="numeric"
-                  defaultValue={card.terms?.dueDay ?? ''}
-                />
-                <Field label="Rige desde" name="effectiveFrom" type="date" defaultValue={today} required />
-              </ActionForm>
-              {card.terms?.creditLimit ? (
-                <p className="mt-3 text-ink-soft text-sm">
-                  Cupo vigente: <Amount value={card.terms.creditLimit} />. Escríbelo de nuevo para conservarlo.
-                </p>
-              ) : null}
-            </DetailDialog>
-          </>
-        ) : null}
+        </SectionPanel>
       </div>
     </>
   )

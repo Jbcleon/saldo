@@ -6,7 +6,9 @@ export function PageHeader({ title, lead, children }: { title: string; lead?: st
         <h1>{title}</h1>
         {lead ? <p>{lead}</p> : null}
       </div>
-      {children}
+      {children ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto sm:justify-end">{children}</div>
+      ) : null}
     </header>
   )
 }
