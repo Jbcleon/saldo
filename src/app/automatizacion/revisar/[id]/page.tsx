@@ -1,7 +1,10 @@
+import { ArrowLeft } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { readImports } from '@/application/ingestion/review'
+import { buttonStyles } from '@/components/ui/button'
+import { cn } from '@/components/ui/cn'
 import { PageHeader } from '@/components/ui/page-header'
 import { LoadError } from '@/components/ui/states'
 import { first, getSession, type SearchParams } from '../../../_data/reader'
@@ -29,11 +32,11 @@ export default async function ReviewImportPage({
   const chosen = first((await searchParams).tipo) ?? ''
   return (
     <>
-      <PageHeader title="Revisar">
-        <Link href="/automatizacion" className="text-brand underline underline-offset-4">
-          Volver a Automatización
-        </Link>
-      </PageHeader>
+      <Link href="/automatizacion" className={cn(buttonStyles({ variant: 'quiet' }), 'mb-2 px-0')}>
+        <ArrowLeft aria-hidden="true" className="size-4" />
+        Volver a Automatización
+      </Link>
+      <PageHeader title="Revisar" />
       {detail.ok && imports.ok && accounts.ok && categories.ok ? (
         <Review
           record={detail.value.record}
