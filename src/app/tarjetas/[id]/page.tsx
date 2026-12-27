@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { ArrowLeft } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -79,6 +80,10 @@ export default async function CardPage({
   const unitLabel = card.terms?.creditLimit?.unit
   return (
     <>
+      <Link href="/tarjetas" className={buttonStyles({ variant: 'quiet', className: '-ml-4 mb-2' })}>
+        <ArrowLeft aria-hidden="true" className="size-4" />
+        Volver a Tarjetas
+      </Link>
       <PageHeader title={card.name} {...(card.institution ? { lead: card.institution } : {})}>
         {open ? (
           <Link href={`/registrar?tipo=pago&deuda=${card.accountId}`} className={buttonStyles({ variant: 'primary' })}>

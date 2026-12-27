@@ -1,3 +1,4 @@
+import { History, List } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { flowOf, flowValue } from '@/components/movements/flow'
@@ -59,18 +60,19 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
     <>
       <PageHeader title="Movimientos">
         {local ? (
-          <Link href="/registrar" className={buttonStyles({ variant: 'primary' })}>
-            Agregar movimiento
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {showOutlook ? (
+              <Link href="/movimientos/historial-outlook" className={buttonStyles({ variant: 'quiet' })}>
+                <History aria-hidden="true" className="size-4" />
+                Historial de Outlook
+              </Link>
+            ) : null}
+            <Link href="/registrar" className={buttonStyles({ variant: 'primary' })}>
+              Agregar movimiento
+            </Link>
+          </div>
         ) : null}
       </PageHeader>
-      {showOutlook ? (
-        <div className="pb-4">
-          <Link href="/movimientos/historial-outlook" className={buttonStyles()}>
-            Historial de Outlook
-          </Link>
-        </div>
-      ) : null}
       <MovementFilters key={next.toString()} query={query} flow={flow} accounts={accounts.value} filtered={filtered} />
 
       {query.status === 'needs_review' && page.value.items.length > 0 ? (
@@ -102,14 +104,19 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
             : 'Aparecerán aquí cuando registres o importes el primero.'}
         </Notice>
       ) : (
-        <>
-          <p className="sr-only">
-            {page.value.items.length === 1
-              ? '1 movimiento en esta página'
-              : `${page.value.items.length} movimientos en esta página`}
-          </p>
-          <MovementList items={page.value.items} compact linked={local} />
-        </>
+        <div className="rounded-xl border border-rule bg-surface">
+          <div className="flex items-center gap-3 rounded-t-xl border-rule border-b bg-paper px-4 py-3.5 sm:px-5">
+            <List aria-hidden="true" className="size-5 shrink-0 text-brand" />
+            <p className="font-medium text-sm">
+              {page.value.items.length === 1
+                ? '1 movimiento en esta página'
+                : `${page.value.items.length} movimientos en esta página`}
+            </p>
+          </div>
+          <div className="p-4 sm:p-5">
+            <MovementList items={page.value.items} compact linked={local} />
+          </div>
+        </div>
       )}
 
       <nav aria-label="Páginas" className="flex flex-wrap gap-3 pt-6 empty:hidden">

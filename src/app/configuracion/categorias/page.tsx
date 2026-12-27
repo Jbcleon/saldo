@@ -1,8 +1,10 @@
+import { FolderPlus, Tags } from 'lucide-react'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { ActionForm } from '@/components/forms/action-form'
 import { Field, Select } from '@/components/forms/fields'
-import { PageHeader, Section } from '@/components/ui/page-header'
+import { PageHeader } from '@/components/ui/page-header'
+import { SectionPanel } from '@/components/ui/section-panel'
 import { LoadError, Notice } from '@/components/ui/states'
 import type { Category } from '@/contracts'
 import { getSession } from '../../_data/reader'
@@ -51,8 +53,8 @@ export default async function CategoriesPage() {
   return (
     <>
       <PageHeader title="Categorías" />
-      <div className="stack">
-        <Section title="Nueva categoría">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <SectionPanel title="Nueva categoría" icon={FolderPlus}>
           <ActionForm action={actions.createCategory} submitLabel="Crear categoría">
             <Field label="Nombre" name="name" maxLength={120} required />
             <Select label="Dentro de" name="parentId" hint="Opcional, para una subcategoría.">
@@ -66,10 +68,10 @@ export default async function CategoriesPage() {
                 ))}
             </Select>
           </ActionForm>
-        </Section>
-        <Section title="Tus categorías">
+        </SectionPanel>
+        <SectionPanel title="Tus categorías" icon={Tags}>
           {roots.length === 0 ? (
-            <Notice title="Todavía no tienes categorías">Crea la primera arriba.</Notice>
+            <Notice title="Todavía no tienes categorías">Usa el formulario para crear la primera.</Notice>
           ) : (
             <ul>
               {roots.map((root) => (
@@ -88,7 +90,7 @@ export default async function CategoriesPage() {
               ))}
             </ul>
           )}
-        </Section>
+        </SectionPanel>
       </div>
     </>
   )

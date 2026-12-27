@@ -65,11 +65,6 @@ export default async function SettingsPage() {
               title="Seguridad y autenticadores"
               description="Cambia tu contraseña o administra tus verificadores."
             />
-            <SettingsLink
-              href="/comenzar"
-              title="Tu cuenta de Saldo"
-              description="Consulta el estado de tu cuenta y su configuración."
-            />
             <DetailDialog
               title="Administrar sesiones"
               trigger="Administrar sesiones"
