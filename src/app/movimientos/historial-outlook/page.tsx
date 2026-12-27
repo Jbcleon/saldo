@@ -1,3 +1,4 @@
+import { Mail } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -5,6 +6,7 @@ import { buttonStyles } from '@/components/ui/button'
 import { formatFullDay } from '@/components/ui/format'
 import { Amount } from '@/components/ui/money'
 import { PageHeader } from '@/components/ui/page-header'
+import { SectionPanel } from '@/components/ui/section-panel'
 import { LoadError, Notice } from '@/components/ui/states'
 import { DetectionQuerySchema } from '@/contracts'
 import { createDetectionStore } from '@/infrastructure/db/detections'
@@ -45,13 +47,13 @@ export default async function OutlookHistory({ searchParams }: { searchParams: S
       <p className="pb-4 text-ink-soft text-sm">
         Los avisos preparados pasan a{' '}
         <Link href="/automatizacion" className="text-brand underline underline-offset-4">
-          Fuentes
+          Automatización
         </Link>
         . Al confirmarlos, aparecen en Movimientos.
       </p>
 
       {page.ok ? (
-        <>
+        <SectionPanel title="Avisos reconocidos" icon={Mail}>
           {movements.length ? (
             <ul className="divide-y divide-rule">
               {movements.map(({ id, account, movement }) => (
@@ -86,7 +88,7 @@ export default async function OutlookHistory({ searchParams }: { searchParams: S
               </Link>
             ) : null}
           </nav>
-        </>
+        </SectionPanel>
       ) : (
         <LoadError />
       )}

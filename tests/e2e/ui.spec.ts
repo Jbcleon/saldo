@@ -87,7 +87,7 @@ test('navegación adaptable', async ({ page }, info) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Metas' })).toBeVisible()
 })
 
-test('filtrar y paginar movimientos sin salir de la URL', async ({ page }) => {
+test('filtrar y paginar movimientos sin salir de la URL', async ({ page }, info) => {
   await page.goto('/movimientos')
   const search = await page.getByRole('searchbox', { name: 'Buscar' }).boundingBox()
   const submit = await page.getByRole('button', { name: 'Buscar', exact: true }).boundingBox()
@@ -97,7 +97,9 @@ test('filtrar y paginar movimientos sin salir de la URL', async ({ page }) => {
   expect(filters).not.toBeNull()
   if (search && submit && filters) {
     expect(filters.height).toBeCloseTo(submit.height)
-    if (search.x < filters.x) expect(filters.y).toBeCloseTo(search.y)
+    expect(filters.y).toBeCloseTo(submit.y)
+    if (info.project.name === 'iphone') expect(search.y + search.height).toBeLessThan(submit.y)
+    else expect(search.y).toBeCloseTo(submit.y)
   }
   await page.getByRole('link', { name: 'Ver más antiguos' }).click()
   await expect(page).toHaveURL(/cursor=15/)

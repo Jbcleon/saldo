@@ -3,6 +3,7 @@ import Link from 'next/link'
 import type { AccountSummary, MovementQuery } from '@/contracts'
 import { MOVEMENT_STATUSES } from '@/contracts'
 import { buttonStyles } from '../ui/button'
+import { cn } from '../ui/cn'
 import { DetailDialog } from '../ui/detail-dialog'
 import { fieldStyles } from '../ui/form-field'
 import { formatDay } from '../ui/format'
@@ -40,14 +41,17 @@ export function MovementFilters({
     { key: 'search', value: query.search, label: 'Búsqueda' },
   ].filter((item) => item.value)
   return (
-    <search className="movement-search">
-      <div className="movement-toolbar">
-        <form action="/movimientos" className="search-toolbar">
+    <search
+      aria-label="Buscar y filtrar movimientos"
+      className="movement-search rounded-xl border border-rule bg-surface p-4 sm:p-5"
+    >
+      <div className="grid grid-cols-2 items-stretch gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+        <form id="movement-search-form" action="/movimientos" className="col-span-2 min-w-0 sm:col-span-1">
           {KEYS.filter((key) => key !== 'search' && query[key]).map((key) => (
             <input key={key} type="hidden" name={key} value={query[key] ?? ''} />
           ))}
           {flow !== 'all' ? <input type="hidden" name="flujo" value={flowValue(flow)} /> : null}
-          <label className="search-label" htmlFor="movement-search">
+          <label className="block" htmlFor="movement-search">
             <span className="sr-only">Buscar</span>
             <span className="search-input-wrap">
               <Search aria-hidden="true" className="size-4" />
@@ -59,14 +63,14 @@ export function MovementFilters({
                 maxLength={120}
                 autoComplete="off"
                 placeholder="Buscar movimientos…"
-                className={fieldStyles}
+                className={cn(fieldStyles, 'mt-0!')}
               />
             </span>
           </label>
-          <button type="submit" className={buttonStyles({ variant: 'secondary' })}>
-            Buscar
-          </button>
         </form>
+        <button form="movement-search-form" type="submit" className={buttonStyles({ variant: 'secondary' })}>
+          Buscar
+        </button>
         <DetailDialog
           title="Filtrar movimientos"
           className={buttonStyles({ variant: 'secondary' })}

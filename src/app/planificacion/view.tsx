@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { Repeat2 } from 'lucide-react'
 import Link from 'next/link'
 import { ActionChoices } from '@/components/forms/action-choices'
 import { ActionForm } from '@/components/forms/action-form'
@@ -7,7 +8,7 @@ import { buttonStyles } from '@/components/ui/button'
 import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatDay } from '@/components/ui/format'
 import { Measured } from '@/components/ui/money'
-import { Section } from '@/components/ui/page-header'
+import { SectionPanel } from '@/components/ui/section-panel'
 import {
   type AccountSummary,
   type Category,
@@ -275,7 +276,7 @@ export function Agenda({ items }: { items: readonly AgendaItem[] }) {
 
 export function Recurrences({ recurrences, accounts, categories }: { recurrences: readonly Recurrence[] } & Choices) {
   return (
-    <Section title="Lo que se repite">
+    <SectionPanel title="Compromisos recurrentes" icon={Repeat2}>
       <ul className="divide-y divide-rule">
         {recurrences.map((recurrence) => {
           const terms = recurrence.versions.at(-1)
@@ -320,6 +321,6 @@ export function Recurrences({ recurrences, accounts, categories }: { recurrences
           )
         })}
       </ul>
-    </Section>
+    </SectionPanel>
   )
 }
