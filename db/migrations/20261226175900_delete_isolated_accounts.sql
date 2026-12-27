@@ -42,6 +42,17 @@ as $$
   group by command.response ->> 'accountId'
 $$;
 
+create function private.guard_removal_role() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if current_user <> 'saldo_ledger' then
+    raise exception using errcode = 'restrict_violation', message = format('%s es inmutable', tg_table_name);
+  end if;
+  return null;
+end
+$$;
+
 /* Una fila se borra solo si su asiento tiene constancia y la cuenta tiene un comando de eliminación. */
 create function private.guard_isolated_entry_delete() returns trigger
 language plpgsql set search_path = ''
@@ -49,9 +60,6 @@ as $$
 declare
   affected uuid;
 begin
-  if current_user <> 'saldo_ledger' then
-    raise exception 'El historial es inmutable';
-  end if;
   affected := case tg_table_name
     when 'journal_entries' then (to_jsonb(old) ->> 'id')::uuid
     when 'classification_splits' then (
@@ -78,6 +86,8 @@ begin
     execute format('drop trigger append_only on public.%I', target);
     execute format('create trigger append_only before update or truncate on public.%I
       for each statement execute function private.reject_change()', target);
+    execute format('create trigger guarded_delete_role before delete on public.%I
+      for each statement execute function private.guard_removal_role()', target);
     execute format('create trigger guarded_delete before delete on public.%I
       for each row execute function private.guard_isolated_entry_delete()', target);
     execute format('create policy ledger_guarded_delete on public.%I for delete to saldo_ledger
@@ -92,7 +102,7 @@ create function private.guard_removed_command_response() returns trigger
 language plpgsql set search_path = ''
 as $$
 begin
-  if current_user <> 'saldo_ledger' or old.response ? 'deletedAccountId'
+  if old.response ? 'deletedAccountId'
     or to_jsonb(new) - 'response' <> to_jsonb(old) - 'response'
     or not exists (
       select from private.deleted_accounts account
@@ -121,6 +131,8 @@ $$;
 drop trigger append_only on private.commands;
 create trigger append_only before delete or truncate on private.commands
   for each statement execute function private.reject_change();
+create trigger guarded_response_role before update on private.commands
+  for each statement execute function private.guard_removal_role();
 create trigger guarded_response before update on private.commands
   for each row execute function private.guard_removed_command_response();
 create policy ledger_redact_own_commands on private.commands for update to saldo_ledger
@@ -131,7 +143,7 @@ create function private.guard_removed_opening_declaration() returns trigger
 language plpgsql set search_path = ''
 as $$
 begin
-  if current_user <> 'saldo_ledger' or not exists (
+  if not exists (
     select from private.commands c
     where c.id = old.command_id and c.owner_id = old.owner_id
       and c.response = jsonb_build_object('deletedAccountId', old.account_id)
@@ -145,6 +157,8 @@ $$;
 drop trigger append_only on public.opening_declarations;
 create trigger append_only before update or truncate on public.opening_declarations
   for each statement execute function private.reject_change();
+create trigger guarded_delete_role before delete on public.opening_declarations
+  for each statement execute function private.guard_removal_role();
 create trigger guarded_delete before delete on public.opening_declarations
   for each row execute function private.guard_removed_opening_declaration();
 create policy ledger_guarded_delete on public.opening_declarations for delete to saldo_ledger
