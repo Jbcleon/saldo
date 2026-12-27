@@ -1,6 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
 import { type HistoryFilters, readHistory, validateFilters } from '@/app/movimientos/historial-outlook/read-history'
-import { type DetectedImport, DetectedImportSchema, type DetectionQuery, ok, type SourceMovement } from '@/contracts'
+import { noticeAfterOpening } from '@/application/dates'
+import { type OpeningBasis, openingDecision, receiveSameDayOutlook } from '@/application/ingestion/detections'
+import {
+  AccountIdSchema,
+  type DetectedImport,
+  DetectedImportSchema,
+  type DetectionQuery,
+  ok,
+  type SourceMovement,
+} from '@/contracts'
+import { parseNoticeTime } from '@/infrastructure/ingestion/values'
 
 const empty: HistoryFilters = { descripcion: '', desde: '', hasta: '', referencia: '', tipo: '' }
 
@@ -109,5 +119,48 @@ describe('filtros del historial de Outlook', () => {
   it('rechaza intervalos invertidos y referencias incompletas', () => {
     expect(validateFilters({ ...empty, desde: '2026-12-02', hasta: '2026-12-01' })).not.toBeNull()
     expect(validateFilters({ ...empty, referencia: '12' })).not.toBeNull()
+  })
+})
+
+describe('avisos del día del saldo inicial', () => {
+  const accountId = AccountIdSchema.parse('00000000-0000-4000-8000-000000000001')
+  const basis: OpeningBasis = {
+    accounts: [{ accountId, unit: 'CLP', status: 'open', productKind: 'checking', openedOn: '2026-12-01' }],
+    links: [],
+  }
+  const row = detection(1)
+  if (!row.request) throw new Error('Aviso de prueba incompleto')
+  const request = row.request
+  row.sourceKey = request.document.key
+
+  it('distingue una transferencia posterior al saldo inicial de otra anterior el mismo día', () => {
+    const on = '2026-12-01'
+    const time = parseNoticeTime('Fecha martes 1 de diciembre de 2026 19:21', on)
+    expect(time).toBe('19:21')
+    expect(time && noticeAfterOpening(on, time, '2026-12-01T20:00:00Z')).toBe(true)
+    expect(time && noticeAfterOpening(on, time, '2026-12-01T23:00:00Z')).toBe(false)
+    expect(parseNoticeTime('Fecha martes 1 de diciembre de 2026', on)).toBeNull()
+    expect(openingDecision(request, basis)).toBe('same_day')
+    expect(openingDecision(request, basis, () => true)).toBe('recent')
+    expect(openingDecision(request, { ...basis, balanceCuts: [{ accountId, through: on }] }, () => true)).toBe(
+      'historical',
+    )
+  })
+
+  it('prepara el aviso seleccionado y mantiene el resto fuera de la cola', async () => {
+    const archive = [detection(0), row, detection(2)]
+    const store = { ...storeOf(archive), acknowledge: vi.fn(async () => ok({ outcome: 'created' as const })) }
+    const imports = {
+      receive: vi.fn(async () =>
+        ok({ outcome: 'created' as const, connectionId: row.id, batchId: row.id, added: 1, known: 0 }),
+      ),
+    }
+    const page = await readHistory(store, archive[0]?.id ?? null, empty, basis)
+    expect(page.ok && page.value.matches[0]?.prepare).toEqual({ id: row.id, after: archive[0]?.id })
+    expect(
+      await receiveSameDayOutlook(store, imports, basis, { id: row.id, after: archive[0]?.id ?? null }),
+    ).toMatchObject({ ok: true, value: { received: 1 } })
+    expect(imports.receive).toHaveBeenCalledExactlyOnceWith(request)
+    expect(store.acknowledge).toHaveBeenCalledWith({ detectionId: row.id, batchId: row.id })
   })
 })

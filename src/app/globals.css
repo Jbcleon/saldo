@@ -572,19 +572,6 @@ button:active {
   background: var(--paper);
   color: var(--ink);
 }
-.filter-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
-  margin-top: 16px;
-}
-.filter-fields > div {
-  min-width: 0;
-  font-size: var(--text-meta);
-}
-.filter-fields .filter-select {
-  grid-column: 1 / -1;
-}
 .movement-list {
   display: grid;
   gap: var(--space-section);
@@ -593,17 +580,9 @@ button:active {
 .movement-account {
   display: none;
 }
-@media (min-width: 768px) {
-  .filter-fields .filter-select {
-    grid-column: auto;
-  }
-}
 @media (min-width: 1100px) {
   .search-label {
     flex: 0 1 480px;
-  }
-  .filter-fields {
-    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
   }
   .movement-list-compact {
     gap: 16px;
@@ -1043,9 +1022,6 @@ input::-webkit-datetime-edit {
   min-width: 0;
   padding: 0;
 }
-.filter-fields > * {
-  min-width: 0;
-}
 .detail-dialog-body :where(input, select, textarea, button) {
   scroll-margin-block: 12px;
 }
@@ -1084,9 +1060,6 @@ input::-webkit-datetime-edit {
   }
   .detail-dialog-body {
     padding: 16px;
-  }
-  .filter-fields {
-    grid-template-columns: minmax(0, 1fr);
   }
   .overview-columns {
     gap: 24px;

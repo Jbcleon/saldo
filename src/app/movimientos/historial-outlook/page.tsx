@@ -2,7 +2,9 @@ import { ListFilter, Mail } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { ActionForm } from '@/components/forms/action-form'
 import { buttonStyles } from '@/components/ui/button'
+import { DetailDialog } from '@/components/ui/detail-dialog'
 import { fieldStyles } from '@/components/ui/form-field'
 import { formatFullDay } from '@/components/ui/format'
 import { Amount } from '@/components/ui/money'
@@ -13,7 +15,8 @@ import { DetectionQuerySchema } from '@/contracts'
 import { createDetectionStore } from '@/infrastructure/db/detections'
 import { outlookEnabled } from '@/infrastructure/ingestion/mail/runtime'
 import { authenticatedClient } from '../../_auth/server'
-import { first, type SearchParams } from '../../_data/reader'
+import { first, getSession, type SearchParams } from '../../_data/reader'
+import { prepareSameDayOutlook } from '../../fuentes/outlook/actions'
 import { type HistoryFilters, readHistory, validateFilters } from './read-history'
 
 export const metadata: Metadata = { title: 'Historial de Outlook' }
@@ -33,7 +36,10 @@ export default async function OutlookHistory({ searchParams }: { searchParams: S
   const filtered = Object.values(filters).some(Boolean)
   const cursor = DetectionQuerySchema.shape.after.safeParse(first(params.cursor) ?? null)
   const after = cursor.success ? cursor.data : null
-  const page = problem ? null : await readHistory(createDetectionStore(authenticatedClient), after, filters)
+  const basis = problem ? null : await getSession()?.imports.basis()
+  const page = problem
+    ? null
+    : await readHistory(createDetectionStore(authenticatedClient), after, filters, basis?.ok ? basis.value : undefined)
 
   const historyPath = '/movimientos/historial-outlook'
   const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value))
@@ -61,9 +67,9 @@ export default async function OutlookHistory({ searchParams }: { searchParams: S
 
       <div className="space-y-6">
         <SectionPanel title="Filtrar historial" icon={ListFilter}>
-          <form action={historyPath} className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
-              <label className="field xl:col-span-2">
+          <form action={historyPath} className="@container space-y-4">
+            <div className="grid gap-3 @[28rem]:grid-cols-2 @[65rem]:grid-cols-6">
+              <label className="field min-w-0 @[28rem]:col-span-2">
                 Descripción
                 <input
                   type="search"
@@ -74,15 +80,15 @@ export default async function OutlookHistory({ searchParams }: { searchParams: S
                   autoComplete="off"
                 />
               </label>
-              <label className="field">
+              <label className="field min-w-0">
                 Desde
                 <input type="date" name="desde" className={fieldStyles} defaultValue={filters.desde} />
               </label>
-              <label className="field">
+              <label className="field min-w-0">
                 Hasta
                 <input type="date" name="hasta" className={fieldStyles} defaultValue={filters.hasta} />
               </label>
-              <label className="field">
+              <label className="field min-w-0">
                 Tipo
                 <select name="tipo" className={fieldStyles} defaultValue={filters.tipo}>
                   <option value="">Todos</option>
@@ -90,7 +96,7 @@ export default async function OutlookHistory({ searchParams }: { searchParams: S
                   <option value="cargo">Cargos</option>
                 </select>
               </label>
-              <label className="field">
+              <label className="field min-w-0">
                 Referencia (últimos 4)
                 <input
                   type="text"
@@ -127,7 +133,7 @@ export default async function OutlookHistory({ searchParams }: { searchParams: S
           <SectionPanel title="Avisos reconocidos" icon={Mail}>
             {page.value.matches.length ? (
               <ul className="divide-y divide-rule">
-                {page.value.matches.map(({ id, reference, movement }) => (
+                {page.value.matches.map(({ id, reference, movement, prepare }) => (
                   <li key={id} className="flex flex-wrap items-start justify-between gap-x-5 gap-y-2 py-4">
                     <div className="min-w-0">
                       <p className="break-words font-medium">{movement.description}</p>
@@ -141,6 +147,24 @@ export default async function OutlookHistory({ searchParams }: { searchParams: S
                       <span className="sr-only">{movement.direction === 'out' ? 'Cargo ' : 'Abono '}</span>
                       <Amount value={movement.amount} />
                     </p>
+                    {prepare ? (
+                      <div className="basis-full">
+                        <DetailDialog
+                          title="Preparar aviso del día de apertura"
+                          trigger="Preparar este aviso"
+                          className={buttonStyles({ variant: 'secondary' })}
+                        >
+                          <ActionForm action={prepareSameDayOutlook} submitLabel="Enviar a Por confirmar">
+                            <input type="hidden" name="detectionId" value={prepare.id} />
+                            <input type="hidden" name="after" value={prepare.after ?? ''} />
+                            <label className="check-row field-wide">
+                              <input type="checkbox" name="confirm" value="yes" required />
+                              Este movimiento ocurrió después de registrar el saldo inicial y no está incluido en él.
+                            </label>
+                          </ActionForm>
+                        </DetailDialog>
+                      </div>
+                    ) : null}
                   </li>
                 ))}
               </ul>

@@ -2,15 +2,20 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { receiveRecentOutlook } from '@/application/ingestion/detections'
+import { z } from 'zod'
+import { noticeAfterOpening } from '@/application/dates'
+import { type OpeningBasis, receiveRecentOutlook, receiveSameDayOutlook } from '@/application/ingestion/detections'
 import { mailHistoryPeriod } from '@/application/ingestion/history-period'
 import type { FormState } from '@/components/forms/state'
+import { type DetectedImport, DetectionQuerySchema } from '@/contracts'
 import { createDetectionStore } from '@/infrastructure/db/detections'
 import { beginOutlookAuthorization } from '@/infrastructure/ingestion/mail/authorization'
 import { type GraphFolder, GraphMailboxClient } from '@/infrastructure/ingestion/mail/graph-http'
 import { PostgresMailSources } from '@/infrastructure/ingestion/mail/jobs'
+import { graphMessage } from '@/infrastructure/ingestion/mail/outlook'
 import { withOutlookStore } from '@/infrastructure/ingestion/mail/runtime'
 import { verifiedMailSession } from '@/infrastructure/ingestion/mail/session'
+import { parseNoticeTime } from '@/infrastructure/ingestion/values'
 import { signedActionClient } from '../../_auth/action-client'
 import { getSession } from '../../_data/reader'
 
@@ -47,6 +52,7 @@ export async function disconnectOutlook(_previous: FormState): Promise<FormState
 /** La configuración y las lecturas del buzón comparten el gate persistente y la sesión MFA real. */
 async function withSource<T>(
   run: (sources: PostgresMailSources, mailbox: (folder: string) => GraphMailboxClient) => Promise<T>,
+  timeoutMs = 25_000,
 ): Promise<T> {
   if (process.env.SALDO_MAIL_JOBS_ENABLED !== 'approved') throw new Error('Fuente no habilitada')
   const client = await signedActionClient(),
@@ -54,7 +60,7 @@ async function withSource<T>(
   return withOutlookStore(process.env, proof, async (store, config, db) => {
     const sources = new PostgresMailSources(db, proof)
     if (!(await sources.status()).enabled || !(await store.status()).connected) throw new Error('Fuente no habilitada')
-    const abort = AbortSignal.timeout(25000)
+    const abort = AbortSignal.timeout(timeoutMs)
     const send: typeof fetch = (input, init) =>
       fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([abort, init.signal]) : abort })
     let token: string | null = null
@@ -115,6 +121,89 @@ export async function syncOutlookNow(_previous: FormState): Promise<FormState> {
   return { status: 'done', message: 'La revisión seguirá aunque cierres esta página.' }
 }
 
+const OpeningRows = z.array(
+  z.object({
+    occurred_on: z.string(),
+    recorded_at: z.string(),
+    postings: z.array(z.object({ account_id: z.uuid() })),
+  }),
+)
+
+async function readOpeningTimes(client: Awaited<ReturnType<typeof signedActionClient>>) {
+  const { data, error } = await client
+    .from('journal_entries')
+    .select('occurred_on,recorded_at,postings!inner(account_id)')
+    .eq('kind', 'opening')
+  if (error) throw error
+  return OpeningRows.parse(data)
+}
+
+async function outlookNoticeTime(row: DetectedImport) {
+  return withSource(async (sources, mailbox) => {
+    const { job } = await sources.status()
+    if (!job) return null
+    const item = graphMessage(await mailbox(job.folder).message(row.reference))
+    return item?.value.authenticated ? item.value.text : null
+  }, 4_000)
+}
+
+function checkOpeningTime(client: Awaited<ReturnType<typeof signedActionClient>>) {
+  let openings: ReturnType<typeof readOpeningTimes> | undefined
+  return async (row: DetectedImport) => {
+    try {
+      openings ??= readOpeningTimes(client)
+      const [entries, text] = await Promise.all([openings, outlookNoticeTime(row)])
+      if (!text) return undefined
+      return (on: string, accounts: ReadonlyArray<OpeningBasis['accounts'][number]>) => {
+        const time = parseNoticeTime(text, on)
+        return (
+          time !== null &&
+          accounts.every(
+            ({ accountId, openedOn }) =>
+              openedOn < on ||
+              (openedOn === on &&
+                entries.some(
+                  (entry) =>
+                    entry.occurred_on === on &&
+                    entry.postings.some(({ account_id }) => account_id === accountId) &&
+                    noticeAfterOpening(on, time, entry.recorded_at),
+                )),
+          )
+        )
+      }
+    } catch {
+      // La detección original queda disponible para revisión manual.
+      return undefined
+    }
+  }
+}
+
+export async function prepareSameDayOutlook(_previous: FormState, form: FormData): Promise<FormState> {
+  const id = z.uuid().safeParse(form.get('detectionId'))
+  const after = DetectionQuerySchema.shape.after.safeParse(form.get('after') || null)
+  if (!id.success || !after.success || form.get('confirm') !== 'yes')
+    return { status: 'error', message: 'Indica si el aviso ocurrió después de registrar el saldo inicial.' }
+  try {
+    if (process.env.SALDO_MAIL_JOBS_ENABLED !== 'approved') throw new Error()
+    const client = await signedActionClient()
+    await verifiedMailSession(client)
+    const session = getSession()
+    if (!session) throw new Error()
+    const basis = await session.imports.basis()
+    if (!basis.ok) throw new Error()
+    const result = await receiveSameDayOutlook(createDetectionStore(client), session.imports, basis.value, {
+      id: id.data,
+      after: after.data,
+    })
+    if (!result.ok) throw new Error()
+  } catch {
+    return { status: 'error', message: 'El aviso ya no está disponible para preparar. Recarga el historial.' }
+  }
+  revalidatePath('/movimientos/historial-outlook')
+  revalidatePath('/automatizacion')
+  redirect('/automatizacion#por-confirmar')
+}
+
 export async function reviewOutlookDetections(_previous: FormState): Promise<FormState> {
   try {
     if (process.env.SALDO_MAIL_JOBS_ENABLED !== 'approved') throw new Error()
@@ -124,7 +213,12 @@ export async function reviewOutlookDetections(_previous: FormState): Promise<For
     if (!session) throw new Error()
     const basis = await session.imports.basis()
     if (!basis.ok) throw new Error()
-    const result = await receiveRecentOutlook(createDetectionStore(client), session.imports, basis.value)
+    const result = await receiveRecentOutlook(
+      createDetectionStore(client),
+      session.imports,
+      basis.value,
+      checkOpeningTime(client),
+    )
     if (!result.ok) throw new Error()
     revalidatePath('/automatizacion')
     return {
