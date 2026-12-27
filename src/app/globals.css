@@ -1008,11 +1008,13 @@ fieldset {
   color: var(--brand);
   font-size: var(--text-meta);
 }
-:where(input[type="date"], input[type="month"], input[type="time"]) {
-  display: block;
-  min-width: 0;
-  max-width: 100%;
-  width: 100%;
+.form-field:is([type="date"], [type="month"], [type="time"]) {
+  /* iOS WebKit puede agregar el relleno al ancho del control nativo. */
+  appearance: none;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 input::-webkit-date-and-time-value {
   text-align: start;

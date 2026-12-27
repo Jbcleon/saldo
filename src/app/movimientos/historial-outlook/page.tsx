@@ -68,7 +68,7 @@ export default async function OutlookHistory({ searchParams }: { searchParams: S
       <div className="space-y-6">
         <SectionPanel title="Filtrar historial" icon={ListFilter}>
           <form action={historyPath} className="@container space-y-4">
-            <div className="grid gap-3 @[28rem]:grid-cols-2 @[65rem]:grid-cols-6">
+            <div className="grid grid-cols-1 gap-3 @[28rem]:grid-cols-2 @[65rem]:grid-cols-6">
               <label className="field min-w-0 @[28rem]:col-span-2">
                 Descripción
                 <input
