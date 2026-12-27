@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { CalendarDays } from 'lucide-react'
 import { ActionChoices } from '@/components/forms/action-choices'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field, Select } from '@/components/forms/fields'
@@ -8,6 +9,7 @@ import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatDay, formatFullDay } from '@/components/ui/format'
 import { Amount, Measured } from '@/components/ui/money'
 import { Section } from '@/components/ui/page-header'
+import { SectionPanel } from '@/components/ui/section-panel'
 import {
   type AccountSummary,
   type LoanInstallment,
@@ -265,7 +267,19 @@ export function Loan(props: LoanProps) {
         ) : null}
       </Section>
       {years && years.length > 0 ? <Evolution years={years} /> : null}
-      <Section title="Cuotas pendientes">
+      <SectionPanel
+        title="Cuotas pendientes"
+        icon={CalendarDays}
+        action={
+          <DetailDialog
+            className="disclosure-trigger"
+            title={schedule ? 'Reemplazar el calendario' : 'Cargar el calendario'}
+            trigger={schedule ? 'Reemplazar el calendario' : 'Cargar el calendario'}
+          >
+            <ScheduleForm account={account} schedule={schedule} today={today} />
+          </DetailDialog>
+        }
+      >
         {schedule === null ? (
           <p className="text-ink-soft text-sm">
             Sin calendario. Cópialo desde el documento de tu acreedor: no se calcula ninguna cuota.
@@ -273,48 +287,43 @@ export function Loan(props: LoanProps) {
         ) : (
           list(pending.slice(0, VISIBLE))
         )}
-        {pending.length > VISIBLE ? (
-          <DetailDialog
-            className="disclosure-trigger"
-            title={<>Ver las otras {pending.length - VISIBLE}</>}
-            trigger={<>Ver las otras {pending.length - VISIBLE}</>}
-          >
-            {list(pending.slice(VISIBLE))}
-          </DetailDialog>
-        ) : null}
-        {schedule && schedule.settled.length > 0 ? (
-          <DetailDialog
-            className="disclosure-trigger"
-            title={<>Pagadas ({schedule.settled.length})</>}
-            trigger={<>Pagadas ({schedule.settled.length})</>}
-          >
-            <ul className="divide-y divide-rule">
-              {schedule.settled.map(({ number }) => (
-                <li key={number} className="flex flex-wrap items-center justify-between gap-4 py-3">
-                  <span>Cuota {number}</span>
-                  <ActionForm
-                    action={actions.settleLoanInstallment}
-                    submitLabel="Dejar pendiente"
-                    variant="secondary"
-                    reference={randomUUID()}
-                  >
-                    <input type="hidden" name="accountId" value={account.id} />
-                    <input type="hidden" name="number" value={number} />
-                    <input type="hidden" name="undo" value="true" />
-                  </ActionForm>
-                </li>
-              ))}
-            </ul>
-          </DetailDialog>
-        ) : null}
-        <DetailDialog
-          className="disclosure-trigger"
-          title={schedule ? 'Reemplazar el calendario' : 'Cargar el calendario'}
-          trigger={schedule ? 'Reemplazar el calendario' : 'Cargar el calendario'}
-        >
-          <ScheduleForm account={account} schedule={schedule} today={today} />
-        </DetailDialog>
-      </Section>
+        <div className="mt-4 flex flex-wrap gap-2 empty:hidden">
+          {pending.length > VISIBLE ? (
+            <DetailDialog
+              className="disclosure-trigger"
+              title={<>Ver las otras {pending.length - VISIBLE}</>}
+              trigger={<>Ver las otras {pending.length - VISIBLE}</>}
+            >
+              {list(pending.slice(VISIBLE))}
+            </DetailDialog>
+          ) : null}
+          {schedule && schedule.settled.length > 0 ? (
+            <DetailDialog
+              className="disclosure-trigger"
+              title={<>Pagadas ({schedule.settled.length})</>}
+              trigger={<>Pagadas ({schedule.settled.length})</>}
+            >
+              <ul className="divide-y divide-rule">
+                {schedule.settled.map(({ number }) => (
+                  <li key={number} className="flex flex-wrap items-center justify-between gap-4 py-3">
+                    <span>Cuota {number}</span>
+                    <ActionForm
+                      action={actions.settleLoanInstallment}
+                      submitLabel="Dejar pendiente"
+                      variant="secondary"
+                      reference={randomUUID()}
+                    >
+                      <input type="hidden" name="accountId" value={account.id} />
+                      <input type="hidden" name="number" value={number} />
+                      <input type="hidden" name="undo" value="true" />
+                    </ActionForm>
+                  </li>
+                ))}
+              </ul>
+            </DetailDialog>
+          ) : null}
+        </div>
+      </SectionPanel>
     </>
   )
 }

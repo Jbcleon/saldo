@@ -243,6 +243,7 @@ export const LEDGER_RPC = {
   open_account: { request: OpenAccountRequestSchema, response: OpenedAccountSchema },
   record_opening: { request: RecordOpeningRequestSchema, response: OpenedAccountSchema },
   record_balance_cut: { request: RecordBalanceCutSchema, response: RecordedBalanceCutSchema },
+  delete_isolated_account: { request: DeleteUnusedAccountRequestSchema, response: ClosedAccountSchema },
   delete_unused_account: { request: DeleteUnusedAccountRequestSchema, response: ClosedAccountSchema },
   close_account: { request: CloseAccountRequestSchema, response: ClosedAccountSchema },
 } as const

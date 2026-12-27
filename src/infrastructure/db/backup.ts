@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 
 /** Última migración admitida por el snapshot publicado; CI comprueba su correspondencia. */
-export const BACKUP_SCHEMA_VERSION = '20261225140502_delete_unused_accounts.sql'
+export const BACKUP_SCHEMA_VERSION = '20261226175900_delete_isolated_accounts.sql'
 
 /** Conexión administrativa a PostgreSQL. `pg` la cumple; nunca es la sesión de un usuario. */
 export interface SqlClient {
@@ -17,6 +17,7 @@ export const BACKUP_TABLES = [
   'public.connections',
   'private.commands',
   'private.deleted_accounts',
+  'private.deleted_account_entries',
   'public.reviews',
   'public.review_dismissals',
   'public.audit_events',

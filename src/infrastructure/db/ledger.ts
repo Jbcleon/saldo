@@ -157,6 +157,7 @@ export function createLedger(client: RpcClient | (() => Promise<RpcClient>)): Le
     recordOpening: (request) => call('record_opening', request),
     recordBalanceCut: (request) => call('record_balance_cut', request),
     balanceCuts: () => call('list_balance_cuts', {}),
+    deleteIsolatedAccount: (request) => call('delete_isolated_account', request),
     deleteUnusedAccount: (request) => call('delete_unused_account', request),
     closeAccount: (request) => call('close_account', request),
     accounts: () => call('list_accounts', {}),

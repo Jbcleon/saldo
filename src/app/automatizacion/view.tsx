@@ -128,14 +128,20 @@ export function Automation({
       id="por-confirmar"
       className="automation-workspace scroll-mt-5 min-w-0 space-y-7 rounded-xl border border-rule bg-surface p-4 sm:p-6"
     >
-      <Section title={basis.pendingCount ? `Por confirmar (${basis.pendingCount})` : 'Por confirmar'}>
+      <Section
+        title={basis.pendingCount ? `Por confirmar (${basis.pendingCount})` : 'Por confirmar'}
+        action={
+          basis.pending.length ? (
+            <Link href="/automatizacion/confirmar-lote" className={buttonStyles({ variant: 'secondary' })}>
+              Revisar en lote
+            </Link>
+          ) : null
+        }
+      >
         {basis.pending.length === 0 ? (
           <Notice title="Nada por revisar">Aquí aparecen los movimientos que puedes confirmar.</Notice>
         ) : (
           <>
-            <Link href="/automatizacion/confirmar-lote" className={buttonStyles({ variant: 'secondary' })}>
-              Revisar en lote
-            </Link>
             <List records={basis.pending.slice(0, VISIBLE)} names={names} />
             {basis.pending.length > VISIBLE ? (
               <DetailDialog
@@ -187,11 +193,11 @@ export function Automation({
         </Section>
       ) : null}
 
-      <Section title="Importación manual">
-        <p className="mb-4 max-w-prose text-ink-soft text-sm">
-          Carga una cartola para revisar sus movimientos en Saldo.
-        </p>
-        <DocumentImport institutions={institutions} samples={showDocumentSample} />
+      <Section
+        title="Importación manual"
+        action={<DocumentImport institutions={institutions} samples={showDocumentSample} />}
+      >
+        <p className="max-w-prose text-ink-soft text-sm">Carga una cartola para revisar sus movimientos en Saldo.</p>
         <details className="mt-3">
           <summary className="disclosure-trigger">Más opciones de importación</summary>
           <div className="mt-2 flex flex-wrap gap-3">

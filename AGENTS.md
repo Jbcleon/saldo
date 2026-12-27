@@ -31,7 +31,7 @@ pnpm test:e2e           # requiere pnpm build y pnpm exec playwright install web
 ## Reglas
 
 - El dinero nunca pasa por `number`: `bigint` en el dominio y `Money` en los bordes.
-- Solo se escribe en el ledger mediante `LedgerWriter`. Los asientos confirmados no se editan ni se borran.
+- Solo se escribe en el ledger mediante `LedgerWriter`. Los asientos confirmados se corrigen por reversión. La única excepción a su conservación es el borrado confirmado de una cuenta con asientos manuales aislados, según la sección 5.
 - El propietario sale de la sesión, nunca de un argumento, archivo o correo.
 - Un dato faltante es `unknown`, no cero. Una integración inexistente se muestra como no disponible.
 - El motor y SQL deben cumplir los mismos casos de `tests/cases`.
