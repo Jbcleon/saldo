@@ -75,7 +75,9 @@ $$;
 create function public.list_categorized_statement_history(request jsonb) returns jsonb
 language sql stable set search_path = ''
 as $$
-  with original as materialized (select public.list_statement_history(request) as page)
+  with original as materialized (
+    select public.list_statement_history(request) as page from private.require_owner()
+  )
   select original.page || jsonb_build_object('items', (
     select coalesce(jsonb_agg(item || jsonb_build_object('category', c.name) order by position), '[]')
     from jsonb_array_elements(original.page -> 'items') with ordinality listed(item, position)
