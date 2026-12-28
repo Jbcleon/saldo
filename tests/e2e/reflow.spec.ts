@@ -134,7 +134,7 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
-test('volver a recientes solo retira el cursor y conserva cada filtro', async ({ page }) => {
+test('volver con Anterior retira la página y conserva cada filtro', async ({ page }) => {
   const filters = new URLSearchParams({
     accountId: '00000000-0000-4000-8001-000000000001',
     status: 'confirmed',
@@ -142,8 +142,8 @@ test('volver a recientes solo retira el cursor y conserva cada filtro', async ({
     to: '2026-12-12',
     search: 'arriendo',
   })
-  await page.goto(`/movimientos?${filters}&cursor=15`)
-  await page.getByRole('link', { name: 'Volver a los más recientes' }).click()
+  await page.goto(`/movimientos?${filters}&pagina=2&cursor=15`)
+  await page.getByRole('link', { name: 'Anterior', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`\\?${filters.toString()}$`))
   await expect(page.getByRole('searchbox', { name: 'Buscar' })).toHaveValue('arriendo')
   await page.getByRole('button', { name: /^Filtros/ }).click()

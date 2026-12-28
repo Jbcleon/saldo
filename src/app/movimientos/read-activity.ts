@@ -1,6 +1,6 @@
 import type { LedgerReader } from '@/application/ports'
 import type { Flow } from '@/components/movements/flow'
-import { type Movement, type MovementQuery, ok, type Result, type StatementMovement } from '@/contracts'
+import { fail, type Movement, type MovementQuery, ok, type Result, type StatementMovement } from '@/contracts'
 import { readMovementPage } from './read-page'
 
 type ActivityReader = Pick<LedgerReader, 'movements' | 'statementHistory'>
@@ -69,4 +69,34 @@ export async function readActivity(
     if (!cursor || items.length === query.limit) break
   }
   return ok({ items, nextCursor: cursor })
+}
+
+export function activityPageNumber(raw: string | undefined, cursor: string | null): number {
+  if (!raw || !/^[1-9]\d{0,8}$/.test(raw)) return cursor ? 2 : 1
+  return Number(raw)
+}
+
+/** Los enlaces conservan el cursor al avanzar. Al abrir un número directamente, se salta por lotes. */
+export async function readNumberedActivity(
+  query: MovementQuery,
+  flow: Flow,
+  reader: ActivityReader,
+  page: number,
+): Promise<Result<ActivityPage>> {
+  let skip = query.cursor ? 0 : (page - 1) * query.limit
+  let cursor = query.cursor
+  const items: ActivityItem[] = []
+  for (let reads = 0; reads < 20; reads++) {
+    const limit = skip ? Math.min(skip, 100) : query.limit - items.length
+    const batch = await readActivity({ ...query, cursor, limit }, flow, reader)
+    if (!batch.ok) return batch
+    cursor = batch.value.nextCursor
+    if (skip) {
+      skip -= batch.value.items.length
+    } else {
+      items.push(...batch.value.items)
+    }
+    if (!cursor || items.length === query.limit) return ok({ items, nextCursor: cursor })
+  }
+  return fail('unavailable', 'movement_page')
 }
