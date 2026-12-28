@@ -1,4 +1,3 @@
-import { ChevronDown } from 'lucide-react'
 import type { MeasuredMoney, PeriodResult } from '@/contracts'
 import { formatMonth } from '../ui/format'
 import { isKnownZero, Measured } from '../ui/money'
@@ -7,13 +6,7 @@ import { BarRow, barsOf } from './bars'
 const isNegative = (value: MeasuredMoney) => value.state !== 'unknown' && value.value.minor.startsWith('-')
 
 /** Del mes más antiguo al actual. Ingresos y gastos comparten escala para poder compararlos. */
-export function Trend({
-  months,
-  collapseDetails = false,
-}: {
-  months: readonly PeriodResult[]
-  collapseDetails?: boolean
-}) {
+export function Trend({ months }: { months: readonly PeriodResult[] }) {
   const widths = barsOf(months.flatMap(({ income, expense }) => [income, expense]))
   const hasChart = months.length > 1 && widths.some((width) => width !== null && width > 0)
   const details = (
@@ -101,18 +94,7 @@ export function Trend({
           </div>
         </div>
       ) : null}
-      {collapseDetails && months.length > 0 ? (
-        <details className="group">
-          <summary className="disclosure-trigger gap-2">
-            <span className="group-open:hidden">Ver montos por mes</span>
-            <span className="hidden group-open:inline">Ocultar montos por mes</span>
-            <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
-          </summary>
-          {details}
-        </details>
-      ) : (
-        details
-      )}
+      {details}
     </>
   )
 }
