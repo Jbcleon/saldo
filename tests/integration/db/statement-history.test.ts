@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { readActivity } from '@/app/movimientos/read-activity'
 import type { MovementQuery } from '@/contracts'
-import { createDatabase, openAccount, type TestDatabase, unwrap, user } from './harness'
+import { createCategory, createDatabase, openAccount, type TestDatabase, unwrap, user } from './harness'
 
 let db: TestDatabase
 beforeAll(async () => {
@@ -63,4 +63,25 @@ it('intercala la cartola en Movimientos, preserva saldos y aísla el historial p
   const foreign = db.ledger(user(foreignSubject))
   expect(unwrap(await foreign.statementHistory(query)).items).toEqual([])
   expect(unwrap(await foreign.statementTotals(period))).toEqual({ income: '0', expense: '0' })
+
+  const expense = second.items.find((row) => row.amount.minor === '-17')
+  if (!expense) throw new Error('Falta el gasto sintético')
+  const categoryId = await createCategory(reader, 'Categoría sintética de cartola')
+  const alternative = await createCategory(reader, 'Otra categoría de prueba')
+  const classification = { statementId: expense.id, categoryId, version: 0 }
+  expect(unwrap(await reader.statementExpensesByCategory(period))).toEqual([{ categoryId: null, minor: '17' }])
+  expect(await foreign.classifyStatementExpense(classification)).toMatchObject({
+    ok: false,
+    error: { code: 'not_found' },
+  })
+  expect(unwrap(await reader.classifyStatementExpense(classification))).toEqual({})
+  expect(unwrap(await reader.classifyStatementExpense(classification))).toEqual({})
+  expect(await reader.classifyStatementExpense({ ...classification, categoryId: alternative })).toMatchObject({
+    ok: false,
+    error: { code: 'idempotency_conflict' },
+  })
+  expect(unwrap(await reader.statementExpense(expense.id))).toMatchObject({ categoryId, version: 1 })
+  expect(unwrap(await reader.statementExpensesByCategory(period))).toEqual([{ categoryId, minor: '17' }])
+  expect(unwrap(await reader.statementTotals(period))).toEqual({ income: '40', expense: '17' })
+  expect(unwrap(await reader.accounts())).toEqual(before)
 })

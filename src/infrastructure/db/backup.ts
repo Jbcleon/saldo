@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 
 /** Última migración admitida por el snapshot publicado; CI comprueba su correspondencia. */
-export const BACKUP_SCHEMA_VERSION = '20261228010000_statement_history.sql'
+export const BACKUP_SCHEMA_VERSION = '20261228020000_statement_categories.sql'
 
 /** Conexión administrativa a PostgreSQL. `pg` la cumple; nunca es la sesión de un usuario. */
 export interface SqlClient {
@@ -55,6 +55,7 @@ export const BACKUP_TABLES = [
   'public.detected_imports',
   'public.detection_receipts',
   'public.statement_history',
+  'public.statement_categories',
 ] as const
 const TABLES = BACKUP_TABLES
 const REFERENCE_TABLES = ['public.units']

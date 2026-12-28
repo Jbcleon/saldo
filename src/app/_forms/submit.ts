@@ -40,6 +40,7 @@ import {
   ArchiveCategoryRequestSchema,
   CategoryIdSchema,
   ClassifyEntryRequestSchema,
+  ClassifyStatementExpenseSchema,
   CloseAccountRequestSchema,
   CreateCategoryRequestSchema,
   DeleteUnusedAccountRequestSchema,
@@ -419,6 +420,20 @@ export const classifyEntry: Handler = async (app, form) => {
     splits,
   })
   return outcome(await classifyEntryCase(command, app), () => ({ status: 'done', message: 'Categoría guardada.' }))
+}
+
+export const classifyStatementExpense: Handler = async (app, form) => {
+  if (!app.ledger.classifyStatementExpense) return NO_READ
+  const version = text(form, 'version')
+  const command = parsed(ClassifyStatementExpenseSchema, {
+    statementId: text(form, 'statementId'),
+    categoryId: text(form, 'categoryId') || null,
+    version: /^\d{1,10}$/.test(version) ? Number(version) : null,
+  })
+  return outcome(await app.ledger.classifyStatementExpense(command), () => ({
+    status: 'done',
+    message: 'Categoría guardada.',
+  }))
 }
 
 export const createCategory: Handler = async (app, form) => {

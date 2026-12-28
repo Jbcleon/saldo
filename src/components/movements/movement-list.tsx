@@ -60,10 +60,18 @@ export function MovementList({
                       <FileText className="size-4" />
                     </span>
                     <div className="movement-text">
-                      <p className="break-words font-medium">{movement.description}</p>
+                      <p className="break-words font-medium">
+                        {linked && movement.treatment === 'expense' ? (
+                          <Link href={`/movimientos/cartola/${movement.id}`} className="entry-link">
+                            {movement.description}
+                          </Link>
+                        ) : (
+                          movement.description
+                        )}
+                      </p>
                       <p className="movement-detail break-words text-ink-soft text-sm">{movement.accountName}</p>
                       <p className="mt-1 text-ink-soft text-xs">
-                        Cartola histórica · {statementLabels[movement.treatment]}
+                        Cartola histórica · {movement.category ?? statementLabels[movement.treatment]}
                       </p>
                     </div>
                     {compact ? (
