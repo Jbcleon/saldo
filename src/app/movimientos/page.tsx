@@ -10,7 +10,7 @@ import { LoadError, Notice } from '@/components/ui/states'
 import { type MovementQuery, MovementQuerySchema } from '@/contracts'
 import { outlookEnabled } from '@/infrastructure/ingestion/mail/runtime'
 import { first, getMode, getReader, type SearchParams } from '../_data/reader'
-import { readActivity } from './read-activity'
+import { activityPageNumber, readNumberedActivity } from './read-activity'
 
 export const metadata: Metadata = { title: 'Movimientos' }
 
@@ -32,11 +32,12 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
   const reader = getReader(params)
   const query = parseQuery(params)
   const flow = flowOf(first(params.flujo))
+  const number = activityPageNumber(first(params.pagina), query.cursor)
   const mode = getMode()
   const local = mode !== 'demo'
   const showOutlook =
     mode === 'private' && outlookEnabled(process.env) && process.env.SALDO_MAIL_JOBS_ENABLED === 'approved'
-  const [page, accounts] = await Promise.all([readActivity(query, flow, reader), reader.accounts()])
+  const [page, accounts] = await Promise.all([readNumberedActivity(query, flow, reader, number), reader.accounts()])
 
   if (!page.ok || !accounts.ok) {
     return (
@@ -48,13 +49,16 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
   }
 
   const filtered = flow !== 'all' || FILTERS.some((key) => key !== 'cursor' && query[key])
-  const next = new URLSearchParams()
-  for (const key of FILTERS) if (query[key]) next.set(key, query[key])
-  if (flow !== 'all') next.set('flujo', flowValue(flow))
-  const latest = new URLSearchParams(next)
-  latest.delete('cursor')
-  const latestHref = latest.size ? `/movimientos?${latest}` : '/movimientos'
-  if (page.value.nextCursor) next.set('cursor', page.value.nextCursor)
+  const filters = new URLSearchParams()
+  for (const key of FILTERS) if (key !== 'cursor' && query[key]) filters.set(key, query[key])
+  if (flow !== 'all') filters.set('flujo', flowValue(flow))
+  if (mode === 'demo' && first(params.escenario)) filters.set('escenario', first(params.escenario) ?? '')
+  const pageHref = (target: number, cursor?: string) => {
+    const search = new URLSearchParams(filters)
+    if (target > 1) search.set('pagina', String(target))
+    if (cursor) search.set('cursor', cursor)
+    return search.size ? `/movimientos?${search}` : '/movimientos'
+  }
 
   return (
     <>
@@ -73,7 +77,13 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
           </div>
         ) : null}
       </PageHeader>
-      <MovementFilters key={next.toString()} query={query} flow={flow} accounts={accounts.value} filtered={filtered} />
+      <MovementFilters
+        key={filters.toString()}
+        query={query}
+        flow={flow}
+        accounts={accounts.value}
+        filtered={filtered}
+      />
 
       {query.status === 'needs_review' && page.value.items.length > 0 ? (
         <div className="pb-6">
@@ -119,18 +129,23 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
         </div>
       )}
 
-      <nav aria-label="Páginas" className="flex flex-wrap gap-3 pt-6 empty:hidden">
-        {query.cursor ? (
-          <Link href={latestHref} className={buttonStyles()}>
-            Volver a los más recientes
-          </Link>
-        ) : null}
-        {page.value.nextCursor ? (
-          <Link href={`/movimientos?${next}`} className={buttonStyles()}>
-            Ver más antiguos
-          </Link>
-        ) : null}
-      </nav>
+      {number > 1 || page.value.nextCursor ? (
+        <nav aria-label="Páginas de movimientos" className="flex flex-wrap items-center justify-end gap-2 pt-6">
+          {number > 1 ? (
+            <Link href={pageHref(number - 1)} className={buttonStyles()} rel="prev">
+              Anterior
+            </Link>
+          ) : null}
+          <span aria-current="page" className="px-2 text-ink-soft text-sm tabular-nums">
+            Página {number}
+          </span>
+          {page.value.nextCursor ? (
+            <Link href={pageHref(number + 1, page.value.nextCursor)} className={buttonStyles()} rel="next">
+              Siguiente
+            </Link>
+          ) : null}
+        </nav>
+      ) : null}
     </>
   )
 }

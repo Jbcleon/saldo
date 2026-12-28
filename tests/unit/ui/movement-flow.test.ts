@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { readNumberedActivity } from '@/app/movimientos/read-activity'
 import { readMovementPage } from '@/app/movimientos/read-page'
 import { flowOf } from '@/components/movements/flow'
 import { fail, type Movement, type MovementQuery, money, ok } from '@/contracts'
@@ -73,5 +74,19 @@ describe('segmentación de movimientos por efecto de cuenta', () => {
     expect(source.movements).toHaveBeenCalledWith(filtered)
     expect(flowOf('abonos')).toBe('credits')
     expect(flowOf('cargos')).toBe('debits')
+  })
+})
+
+it('abre una página anterior por número conservando el filtro por signo', async () => {
+  const source = reader([1n, -2n, -3n, 4n, -5n, 6n, -7n, -8n, -9n].map((minor) => row(minor)))
+  const third = await readNumberedActivity(query, 'debits', source, 3)
+  expect(third).toMatchObject({
+    ok: true,
+    value: { items: [{ amount: { minor: '-8' } }, { amount: { minor: '-9' } }], nextCursor: null },
+  })
+  const second = await readNumberedActivity(query, 'debits', source, 2)
+  expect(second).toMatchObject({
+    ok: true,
+    value: { items: [{ amount: { minor: '-5' } }, { amount: { minor: '-7' } }] },
   })
 })
