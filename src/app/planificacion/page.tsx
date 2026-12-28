@@ -12,6 +12,7 @@ import { planningOf } from '../_data/planning'
 import { first, getCommitments, getReader, getSession, type SearchParams } from '../_data/reader'
 import { HorizonNav } from '../horizon-nav'
 import { PlanningView } from './planning-page'
+import { includeStatementTotals } from './statement-totals'
 
 export const metadata: Metadata = { title: 'Planificación' }
 
@@ -27,8 +28,12 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
   const session = getSession()
   const planning = planningOf(session)
   const horizon = chosen ?? 3
-  const [commitments, trend] = await Promise.all([getCommitments(horizon), getReader(params).trend({ months: 6 })])
-  const latest = trend.ok ? trend.value.at(-1) : undefined
+  const reader = getReader(params)
+  const [commitments, originalTrend] = await Promise.all([getCommitments(horizon), reader.trend({ months: 6 })])
+  const { trend, statementByMonth, included, unavailable } = await includeStatementTotals(reader, originalTrend)
+  const periods = trend.ok ? trend.value : []
+  const selectedMonth = first(params.mes)
+  const expensePeriod = periods.find(({ from }) => from.slice(0, 7) === selectedMonth) ?? periods.at(-1)
   const evolution =
     !trend.ok || trend.value.length > 0 ? (
       <div id="evolucion">
@@ -39,7 +44,17 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
           {!trend.ok ? (
             <Notice title="Evolución no disponible">No pudimos calcularla. Tus registros no cambiaron.</Notice>
           ) : (
-            <Trend months={trend.value} />
+            <>
+              {included ? (
+                <p className="mb-2 text-ink-soft text-sm">
+                  Incluye ingresos y gastos identificados en cartolas históricas en CLP.
+                </p>
+              ) : null}
+              {unavailable ? (
+                <p className="mb-2 text-ink-soft text-sm">No pudimos consultar el historial de cartolas completo.</p>
+              ) : null}
+              <Trend months={trend.value} />
+            </>
           )}
         </SectionPanel>
       </div>
@@ -58,7 +73,9 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
         planning={planning}
         horizon={horizon}
         showHorizon={chosen !== null}
-        expensePeriod={latest}
+        expensePeriod={expensePeriod}
+        expenseMonths={periods.map(({ from }) => from)}
+        statementExpense={expensePeriod && statementByMonth.get(expensePeriod.from)?.expense}
       >
         {byMonth}
         {evolution}

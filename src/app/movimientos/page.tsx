@@ -10,7 +10,7 @@ import { LoadError, Notice } from '@/components/ui/states'
 import { type MovementQuery, MovementQuerySchema } from '@/contracts'
 import { outlookEnabled } from '@/infrastructure/ingestion/mail/runtime'
 import { first, getMode, getReader, type SearchParams } from '../_data/reader'
-import { readMovementPage } from './read-page'
+import { readActivity } from './read-activity'
 
 export const metadata: Metadata = { title: 'Movimientos' }
 
@@ -36,7 +36,7 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
   const local = mode !== 'demo'
   const showOutlook =
     mode === 'private' && outlookEnabled(process.env) && process.env.SALDO_MAIL_JOBS_ENABLED === 'approved'
-  const [page, accounts] = await Promise.all([readMovementPage(query, flow, reader), reader.accounts()])
+  const [page, accounts] = await Promise.all([readActivity(query, flow, reader), reader.accounts()])
 
   if (!page.ok || !accounts.ok) {
     return (
