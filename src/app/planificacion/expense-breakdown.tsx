@@ -61,15 +61,17 @@ export async function ExpenseBreakdown({
   from,
   to,
   categories,
+  statementExpense = '0',
 }: {
   reader: LedgerReader
   from: CalendarDate
   to: CalendarDate
   categories: readonly Category[]
+  statementExpense?: string | undefined
 }) {
   const data = await readExpenses(reader, from, to)
   if (data === null) return <Notice title="Desglose no disponible">No pudimos consultar los gastos del mes.</Notice>
-  if (!data.expenses.length && !data.partial) return null
+  if (!data.expenses.length && !data.partial && statementExpense === '0') return null
 
   const byId = new Map(categories.map((category) => [category.id, category]))
   const uniqueNames = new Map<string, CategoryId | null>()
@@ -84,6 +86,9 @@ export async function ExpenseBreakdown({
     return parent ? `${parent.name} / ${category.name}` : category.name
   }
   const byUnit = new Map<UnitCode, Map<CategoryId | null, Money>>()
+  if (statementExpense !== '0') {
+    byUnit.set('CLP', new Map([[null, { unit: 'CLP', scale: 0, minor: statementExpense }]]))
+  }
   let incomplete = false
   for (let index = 0; index < data.expenses.length; index += 8) {
     const batch = await Promise.all(
@@ -106,7 +111,11 @@ export async function ExpenseBreakdown({
   return (
     <SectionPanel title={`Gastos por categoría · ${formatMonth(from)}`} icon={ChartBar}>
       <div className="space-y-5">
-        <p className="text-ink-soft text-sm">Gastos confirmados, antes de devoluciones.</p>
+        <p className="text-ink-soft text-sm">
+          {statementExpense === '0'
+            ? 'Gastos confirmados, antes de devoluciones.'
+            : 'Gastos confirmados y de cartolas históricas, antes de devoluciones.'}
+        </p>
         {data.partial ? (
           <p className="text-ink-soft text-sm">
             Incluye los gastos entre los {maxPages * pageLimit} movimientos confirmados más recientes del mes.

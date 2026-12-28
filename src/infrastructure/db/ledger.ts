@@ -50,6 +50,9 @@ import {
   ReviewItemSchema,
   ReviewPageSchema,
   ReviewQuerySchema,
+  StatementHistoryPageSchema,
+  StatementPeriodSchema,
+  StatementTotalsSchema,
   TrendBasisSchema,
   TrendQuerySchema,
 } from '@/contracts'
@@ -74,6 +77,8 @@ const READ_RPC = {
   quote_basis: { request: QuoteBasisQuerySchema, response: QuoteBasisSchema },
   recorded_entry: { request: RecordedQuerySchema, response: PostedEntrySchema.nullable() },
   list_movements: { request: MovementQuerySchema, response: MovementPageSchema },
+  list_statement_history: { request: MovementQuerySchema, response: StatementHistoryPageSchema },
+  statement_history_totals: { request: StatementPeriodSchema, response: StatementTotalsSchema },
   get_account: { request: z.strictObject({ accountId: AccountIdSchema }), response: AccountDetailSchema },
   get_entry_detail: { request: z.strictObject({ entryId: EntryIdSchema }), response: EntryDetailSchema },
   overview_basis: { request: z.strictObject({}), response: OverviewBasisSchema },
@@ -112,6 +117,7 @@ function errorCodeOf({ message, code = '' }: RpcError): ErrorCode {
 type Ledger = LedgerWriter &
   ReviewWriter &
   Omit<LedgerReader, 'overview' | 'trend'> &
+  Required<Pick<LedgerReader, 'statementHistory' | 'statementTotals'>> &
   OverviewSource & {
     readonly reviews: ReviewReader & ReviewWriter
     readonly categories: CategoryStore
@@ -168,6 +174,8 @@ export function createLedger(client: RpcClient | (() => Promise<RpcClient>)): Le
     quoteBasis: (query) => call('quote_basis', query),
     recorded: (query) => call('recorded_entry', query),
     movements: (query) => call('list_movements', query),
+    statementHistory: (query) => call('list_statement_history', query),
+    statementTotals: (period) => call('statement_history_totals', period),
     overviewBasis: () => call('overview_basis', {}),
     trendBasis: (query) => call('trend_basis', query),
     reviews: {

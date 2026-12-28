@@ -77,6 +77,9 @@ import type {
   SettleLoanInstallmentRequest,
   StartedSync,
   StartSyncRequest,
+  StatementHistoryPage,
+  StatementPeriod,
+  StatementTotals,
   TrendBasis,
   TrendQuery,
 } from '@/contracts'
@@ -112,6 +115,8 @@ export interface LedgerReader {
    */
   recorded(query: RecordedQuery): Promise<Result<PostedEntry | null>>
   movements(query: MovementQuery): Promise<Result<MovementPage>>
+  statementHistory?(query: MovementQuery): Promise<Result<StatementHistoryPage>>
+  statementTotals?(period: StatementPeriod): Promise<Result<StatementTotals>>
   overview(): Promise<Result<Overview>>
   /** Resultado de cada uno de los últimos meses, del más antiguo al actual. */
   trend(query: TrendQuery): Promise<Result<PeriodResult[]>>

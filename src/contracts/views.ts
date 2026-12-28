@@ -137,6 +137,28 @@ export const MovementPageSchema = z.strictObject({
 })
 export type MovementPage = z.infer<typeof MovementPageSchema>
 
+/** Movimiento respaldado por una cartola, sin asiento asociado. */
+export const StatementMovementSchema = z.strictObject({
+  id: z.uuid(),
+  occurredOn: CalendarDateSchema,
+  description: LabelSchema,
+  accountName: LabelSchema,
+  counterAccountName: LabelSchema.nullable(),
+  treatment: z.enum(['expense', 'income', 'own_transfer', 'unclassified']),
+  amount: MoneySchema,
+})
+export type StatementMovement = z.infer<typeof StatementMovementSchema>
+
+export const StatementHistoryPageSchema = MovementPageSchema.extend({ items: z.array(StatementMovementSchema) })
+export type StatementHistoryPage = z.infer<typeof StatementHistoryPageSchema>
+
+export const StatementPeriodSchema = z.strictObject({ from: CalendarDateSchema, to: CalendarDateSchema })
+export type StatementPeriod = z.infer<typeof StatementPeriodSchema>
+
+const StatementTotalSchema = z.string().regex(/^(0|[1-9][0-9]{0,77})$/)
+export const StatementTotalsSchema = z.strictObject({ income: StatementTotalSchema, expense: StatementTotalSchema })
+export type StatementTotals = z.infer<typeof StatementTotalsSchema>
+
 /** Un asiento con lo que se necesita para clasificarlo, devolverlo o revertirlo. */
 export const EntryDetailSchema = z.strictObject({
   entry: JournalEntrySchema,
