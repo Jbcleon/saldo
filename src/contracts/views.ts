@@ -151,7 +151,7 @@ export const StatementMovementSchema = z.strictObject({
   description: LabelSchema,
   accountName: LabelSchema,
   counterAccountName: LabelSchema.nullable(),
-  treatment: z.enum(['expense', 'income', 'own_transfer', 'unclassified']),
+  treatment: z.enum(['expense', 'income', 'own_transfer', 'unclassified', 'interest', 'shared_reimbursement']),
   category: LabelSchema.nullable().optional(),
   amount: MoneySchema,
 })
