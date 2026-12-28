@@ -28,6 +28,7 @@ export const deleteIsolatedAccount: Action = async (_, form) => {
 export const closeAccount: Action = async (_, form) => run(handlers.closeAccount, form)
 export const reverseEntry: Action = async (_, form) => run(handlers.reverseEntry, form)
 export const classifyEntry: Action = async (_, form) => run(handlers.classifyEntry, form)
+export const classifyStatementExpense: Action = async (_, form) => run(handlers.classifyStatementExpense, form)
 export const createCategory: Action = async (_, form) => run(handlers.createCategory, form)
 export const renameCategory: Action = async (_, form) => run(handlers.renameCategory, form)
 export const archiveCategory: Action = async (_, form) => run(handlers.archiveCategory, form)

@@ -10,6 +10,7 @@ import type {
   CardBasisQuery,
   Category,
   ClassifyEntryRequest,
+  ClassifyStatementExpense,
   CloseAccountRequest,
   ClosedAccount,
   CreateCategoryRequest,
@@ -77,6 +78,8 @@ import type {
   SettleLoanInstallmentRequest,
   StartedSync,
   StartSyncRequest,
+  StatementExpense,
+  StatementExpenseGroups,
   StatementHistoryPage,
   StatementPeriod,
   StatementTotals,
@@ -89,6 +92,7 @@ import type {
  * El adaptador real llama a las RPC de `LEDGER_RPC`; los mocks respetan la misma idempotencia.
  */
 export interface LedgerWriter {
+  classifyStatementExpense?(request: ClassifyStatementExpense): Promise<Result<Record<string, never>>>
   post(request: PostEntryRequest): Promise<Result<PostedEntry>>
   reverse(request: ReverseEntryRequest): Promise<Result<PostedEntry>>
   classify(request: ClassifyEntryRequest): Promise<Result<PostedEntry>>
@@ -116,6 +120,8 @@ export interface LedgerReader {
   recorded(query: RecordedQuery): Promise<Result<PostedEntry | null>>
   movements(query: MovementQuery): Promise<Result<MovementPage>>
   statementHistory?(query: MovementQuery): Promise<Result<StatementHistoryPage>>
+  statementExpense?(statementId: string): Promise<Result<StatementExpense | null>>
+  statementExpensesByCategory?(period: StatementPeriod): Promise<Result<StatementExpenseGroups>>
   statementTotals?(period: StatementPeriod): Promise<Result<StatementTotals>>
   overview(): Promise<Result<Overview>>
   /** Resultado de cada uno de los últimos meses, del más antiguo al actual. */

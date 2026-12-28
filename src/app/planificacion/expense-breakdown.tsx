@@ -69,9 +69,15 @@ export async function ExpenseBreakdown({
   categories: readonly Category[]
   statementExpense?: string | undefined
 }) {
-  const data = await readExpenses(reader, from, to)
+  const [data, historical] = await Promise.all([
+    readExpenses(reader, from, to),
+    statementExpense !== '0' ? reader.statementExpensesByCategory?.({ from, to }) : undefined,
+  ])
   if (data === null) return <Notice title="Desglose no disponible">No pudimos consultar los gastos del mes.</Notice>
-  if (!data.expenses.length && !data.partial && statementExpense === '0') return null
+  if (statementExpense !== '0' && !historical?.ok) {
+    return <Notice title="Desglose no disponible">No pudimos consultar las categorías de cartola del mes.</Notice>
+  }
+  if (!data.expenses.length && !data.partial && !(historical?.ok && historical.value.length)) return null
 
   const byId = new Map(categories.map((category) => [category.id, category]))
   const uniqueNames = new Map<string, CategoryId | null>()
@@ -86,8 +92,9 @@ export async function ExpenseBreakdown({
     return parent ? `${parent.name} / ${category.name}` : category.name
   }
   const byUnit = new Map<UnitCode, Map<CategoryId | null, Money>>()
-  if (statementExpense !== '0') {
-    byUnit.set('CLP', new Map([[null, { unit: 'CLP', scale: 0, minor: statementExpense }]]))
+  if (historical?.ok) {
+    const assigned = historical.value
+    byUnit.set('CLP', new Map(assigned.map(({ categoryId, minor }) => [categoryId, { unit: 'CLP', scale: 0, minor }])))
   }
   let incomplete = false
   for (let index = 0; index < data.expenses.length; index += 8) {

@@ -20,6 +20,7 @@ import {
   CardBasisQuerySchema,
   CardBasisSchema,
   CategorySchema,
+  ClassifyStatementExpenseSchema,
   EntryDetailSchema,
   EntryIdSchema,
   type ErrorCode,
@@ -50,6 +51,9 @@ import {
   ReviewItemSchema,
   ReviewPageSchema,
   ReviewQuerySchema,
+  StatementExpenseGroupsSchema,
+  StatementExpenseQuerySchema,
+  StatementExpenseSchema,
   StatementHistoryPageSchema,
   StatementPeriodSchema,
   StatementTotalsSchema,
@@ -77,7 +81,10 @@ const READ_RPC = {
   quote_basis: { request: QuoteBasisQuerySchema, response: QuoteBasisSchema },
   recorded_entry: { request: RecordedQuerySchema, response: PostedEntrySchema.nullable() },
   list_movements: { request: MovementQuerySchema, response: MovementPageSchema },
-  list_statement_history: { request: MovementQuerySchema, response: StatementHistoryPageSchema },
+  list_categorized_statement_history: { request: MovementQuerySchema, response: StatementHistoryPageSchema },
+  get_statement_expense: { request: StatementExpenseQuerySchema, response: StatementExpenseSchema.nullable() },
+  statement_expenses_by_category: { request: StatementPeriodSchema, response: StatementExpenseGroupsSchema },
+  classify_statement_expense: { request: ClassifyStatementExpenseSchema, response: z.strictObject({}) },
   statement_history_totals: { request: StatementPeriodSchema, response: StatementTotalsSchema },
   get_account: { request: z.strictObject({ accountId: AccountIdSchema }), response: AccountDetailSchema },
   get_entry_detail: { request: z.strictObject({ entryId: EntryIdSchema }), response: EntryDetailSchema },
@@ -117,7 +124,10 @@ function errorCodeOf({ message, code = '' }: RpcError): ErrorCode {
 type Ledger = LedgerWriter &
   ReviewWriter &
   Omit<LedgerReader, 'overview' | 'trend'> &
-  Required<Pick<LedgerReader, 'statementHistory' | 'statementTotals'>> &
+  Required<Pick<LedgerWriter, 'classifyStatementExpense'>> &
+  Required<
+    Pick<LedgerReader, 'statementExpense' | 'statementExpensesByCategory' | 'statementHistory' | 'statementTotals'>
+  > &
   OverviewSource & {
     readonly reviews: ReviewReader & ReviewWriter
     readonly categories: CategoryStore
@@ -174,7 +184,10 @@ export function createLedger(client: RpcClient | (() => Promise<RpcClient>)): Le
     quoteBasis: (query) => call('quote_basis', query),
     recorded: (query) => call('recorded_entry', query),
     movements: (query) => call('list_movements', query),
-    statementHistory: (query) => call('list_statement_history', query),
+    statementHistory: (query) => call('list_categorized_statement_history', query),
+    statementExpense: (statementId) => call('get_statement_expense', { statementId }),
+    statementExpensesByCategory: (period) => call('statement_expenses_by_category', period),
+    classifyStatementExpense: (request) => call('classify_statement_expense', request),
     statementTotals: (period) => call('statement_history_totals', period),
     overviewBasis: () => call('overview_basis', {}),
     trendBasis: (query) => call('trend_basis', query),

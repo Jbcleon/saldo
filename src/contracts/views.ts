@@ -10,7 +10,14 @@ import {
   SYSTEM_ACCOUNT_ROLES,
 } from './ledger'
 import { AggregateMoneySchema, FxQuoteSchema, MoneySchema } from './money'
-import { AccountIdSchema, CalendarDateSchema, EntryIdSchema, InstantSchema, LabelSchema } from './primitives'
+import {
+  AccountIdSchema,
+  CalendarDateSchema,
+  CategoryIdSchema,
+  EntryIdSchema,
+  InstantSchema,
+  LabelSchema,
+} from './primitives'
 import { UNIT_CODES } from './units'
 
 export const GAP_REASONS = [
@@ -145,6 +152,7 @@ export const StatementMovementSchema = z.strictObject({
   accountName: LabelSchema,
   counterAccountName: LabelSchema.nullable(),
   treatment: z.enum(['expense', 'income', 'own_transfer', 'unclassified']),
+  category: LabelSchema.nullable().optional(),
   amount: MoneySchema,
 })
 export type StatementMovement = z.infer<typeof StatementMovementSchema>
@@ -158,6 +166,29 @@ export type StatementPeriod = z.infer<typeof StatementPeriodSchema>
 const StatementTotalSchema = z.string().regex(/^(0|[1-9][0-9]{0,77})$/)
 export const StatementTotalsSchema = z.strictObject({ income: StatementTotalSchema, expense: StatementTotalSchema })
 export type StatementTotals = z.infer<typeof StatementTotalsSchema>
+
+export const StatementExpenseQuerySchema = z.strictObject({ statementId: z.uuid() })
+export const StatementExpenseSchema = z.strictObject({
+  id: z.uuid(),
+  description: LabelSchema,
+  date: CalendarDateSchema,
+  account: LabelSchema,
+  amount: MoneySchema,
+  version: z.number().int().nonnegative(),
+  categoryId: CategoryIdSchema.nullable(),
+})
+export type StatementExpense = z.infer<typeof StatementExpenseSchema>
+
+export const ClassifyStatementExpenseSchema = StatementExpenseQuerySchema.extend({
+  categoryId: CategoryIdSchema.nullable(),
+  version: z.number().int().min(0).max(2147483646),
+})
+export type ClassifyStatementExpense = z.infer<typeof ClassifyStatementExpenseSchema>
+
+export const StatementExpenseGroupsSchema = z.array(
+  z.strictObject({ categoryId: CategoryIdSchema.nullable(), minor: StatementTotalSchema }),
+)
+export type StatementExpenseGroups = z.infer<typeof StatementExpenseGroupsSchema>
 
 /** Un asiento con lo que se necesita para clasificarlo, devolverlo o revertirlo. */
 export const EntryDetailSchema = z.strictObject({
