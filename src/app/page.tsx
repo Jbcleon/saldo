@@ -1,10 +1,9 @@
-import { Activity, ArrowUpRight, CalendarRange, ChartNoAxesColumnIncreasing, Landmark } from 'lucide-react'
+import { Activity, ArrowUpRight, CalendarRange, Landmark } from 'lucide-react'
 import Link from 'next/link'
 import { readPlanning } from '@/application/planning'
 import { MovementList } from '@/components/movements/movement-list'
 import { Available } from '@/components/overview/available'
 import { MonthFlow } from '@/components/overview/month-flow'
-import { Trend } from '@/components/planning/trend'
 import { Upcoming } from '@/components/planning/upcoming'
 import { buttonStyles } from '@/components/ui/button'
 import { Detail } from '@/components/ui/detail'
@@ -23,10 +22,9 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   const reader = getReader(params)
   const planning = planningOf(getSession())
   const horizon = HORIZONS.find((value) => String(value) === first(params.meses)) ?? 1
-  const [overview, recent, trend, commitments, planned, accounts] = await Promise.all([
+  const [overview, recent, commitments, planned, accounts] = await Promise.all([
     reader.overview(),
     reader.movements({ accountId: null, status: null, from: null, to: null, search: null, cursor: null, limit: 5 }),
-    reader.trend({ months: 6 }),
     getCommitments(horizon),
     planning ? readPlanning(horizon, { planning }) : null,
     planning ? reader.accounts() : null,
@@ -106,18 +104,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
           <MonthFlow month={data.month} />
         </SectionPanel>
       </div>
-      <div className="my-8">
-        <SectionPanel title="Ingresos y gastos por mes" icon={ChartNoAxesColumnIncreasing}>
-          {!trend.ok ? (
-            <Notice title="Evolución no disponible">No pudimos calcular la evolución de los últimos meses.</Notice>
-          ) : trend.value.length ? (
-            <Trend months={trend.value} collapseDetails />
-          ) : (
-            <p className="text-ink-soft text-sm">Aparecerán cuando agregues una cuenta.</p>
-          )}
-        </SectionPanel>
-      </div>
-      <div className="grid gap-8 lg:grid-cols-2">
+      <div className="mt-8 grid gap-8 lg:grid-cols-2">
         <SectionPanel
           title="Patrimonio"
           icon={Landmark}
