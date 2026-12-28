@@ -18,6 +18,7 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
   anon: {},
   service_role: {},
   authenticated: {
+    'private.visible_statement_history': 'SELECT',
     'public.accounts': 'SELECT',
     'public.audit_events': 'SELECT',
     'public.card_statements': 'SELECT',
@@ -57,6 +58,7 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
     'public.source_links': 'SELECT',
     'public.space_preferences': 'SELECT',
     'public.statement_categories': 'SELECT',
+    'public.statement_corrections': 'SELECT',
     'public.statement_history': 'SELECT',
     'public.sync_results': 'SELECT',
     'public.sync_runs': 'SELECT',
@@ -107,6 +109,7 @@ const TABLE_PRIVILEGES: Record<string, Record<string, string>> = {
     'public.source_links': 'SELECT, INSERT',
     'public.space_preferences': 'SELECT, INSERT',
     'public.statement_categories': 'SELECT, INSERT',
+    'public.statement_corrections': 'SELECT',
     'public.statement_history': 'SELECT',
     'public.sync_results': 'SELECT, INSERT',
     'public.sync_runs': 'SELECT, INSERT',

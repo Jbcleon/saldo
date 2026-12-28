@@ -13,6 +13,8 @@ type ActivityItem = Movement | StatementMovement
 const statementLabels = {
   expense: 'Sin categoría',
   income: 'Ingreso',
+  interest: 'Ingreso por intereses',
+  shared_reimbursement: 'Reembolso compartido',
   own_transfer: 'Traspaso propio',
   unclassified: 'Por clasificar',
 } satisfies Record<StatementMovement['treatment'], string>

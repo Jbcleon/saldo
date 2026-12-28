@@ -85,3 +85,72 @@ it('intercala la cartola en Movimientos, preserva saldos y aísla el historial p
   expect(unwrap(await reader.statementTotals(period))).toEqual({ income: '40', expense: '17' })
   expect(unwrap(await reader.accounts())).toEqual(before)
 })
+
+it('proyecta el interés y el reembolso conservando la evidencia original y los saldos', async () => {
+  const subject = randomUUID()
+  const owner = await db.provision(subject)
+  const reader = db.ledger(user(subject))
+  const account = await openAccount(reader, 'checking', 'CLP')
+  const before = unwrap(await reader.accounts())
+  const { rows: inputs } = await db.admin.query(
+    `insert into public.statement_history (
+      owner_id, account_id, source_key, bank_date, amount, treatment, source_position, description
+    ) values
+      ($1,$2,'ejemplo-ahorro','2026-01-10',-400,'unclassified',3,'Capital de prueba'),
+      ($1,$2,'ejemplo-interes','2026-01-10',206,'unclassified',2,'Abono de prueba'),
+      ($1,$2,'ejemplo-reembolso','2026-01-10',20,'unclassified',1,'Abono compartido de prueba')
+    returning id, source_key`,
+    [owner, account],
+  )
+  const byKey = new Map(inputs.map((row) => [row.source_key, row.id]))
+  const write = (key: string, source: string, resolution: string, interest: string | null) =>
+    db.admin.query(
+      `insert into public.statement_corrections(owner_id,statement_id,version,source_amount,resolution,interest_amount)
+       values ($1,$2,1,$3,$4,$5)`,
+      [owner, byKey.get(key), source, resolution, interest],
+    )
+  await expect(write('ejemplo-interes', '206', 'interest', '207')).rejects.toThrow()
+  await write('ejemplo-ahorro', '-400', 'exclude', null)
+  await write('ejemplo-interes', '206', 'interest', '6')
+  await write('ejemplo-reembolso', '20', 'shared_reimbursement', null)
+  const first = unwrap(
+    await reader.statementHistory({
+      from: '2026-01-01',
+      to: '2026-01-31',
+      limit: 1,
+      cursor: null,
+      accountId: account,
+      search: null,
+      status: null,
+    }),
+  )
+  expect(first.items).toMatchObject([
+    { description: 'Intereses de ahorro', treatment: 'interest', amount: { minor: '6' } },
+  ])
+  expect(first.nextCursor).toBe(byKey.get('ejemplo-interes'))
+  const next = unwrap(
+    await reader.statementHistory({
+      from: '2026-01-01',
+      to: '2026-01-31',
+      limit: 1,
+      cursor: first.nextCursor,
+      accountId: account,
+      search: null,
+      status: null,
+    }),
+  )
+  expect(next.items).toMatchObject([{ treatment: 'shared_reimbursement', amount: { minor: '20' } }])
+  expect(next.nextCursor).toBeNull()
+  expect(unwrap(await reader.statementTotals({ from: '2026-01-01', to: '2026-01-31' }))).toEqual({
+    income: '6',
+    expense: '0',
+  })
+  expect(unwrap(await reader.accounts())).toEqual(before)
+  expect(
+    (
+      await db.admin.query('select amount::text from public.statement_history where id=$1', [
+        byKey.get('ejemplo-interes'),
+      ])
+    ).rows[0].amount,
+  ).toBe('206')
+})
