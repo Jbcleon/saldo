@@ -13,7 +13,13 @@ export const STATEMENT_LABEL = {
 const date = (value: string | null) => (value ? formatFullDay(value) : 'Sin dato')
 
 /** Cifras de una tarjeta, tal como las calcula el motor. El cupo nunca se suma al dinero propio. */
-export function CardFigures({ card }: { card: CardSummary }) {
+export function CardFigures({
+  card,
+  showStatementStatus = false,
+}: {
+  card: CardSummary
+  showStatementStatus?: boolean
+}) {
   const limit = card.terms?.creditLimit
   const used = card.debt.state === 'unknown' ? null : BigInt(card.debt.value.minor)
   const total =
@@ -35,7 +41,7 @@ export function CardFigures({ card }: { card: CardSummary }) {
         </dl>
         <p>
           {card.statement
-            ? `${STATEMENT_LABEL[card.statement.state]}. Vence el ${date(card.statement.dueOn)}`
+            ? `${showStatementStatus ? `${STATEMENT_LABEL[card.statement.state]}. ` : ''}Vence el ${date(card.statement.dueOn)}`
             : `Próximo vencimiento: ${date(card.nextDueOn)}`}
         </p>
       </div>

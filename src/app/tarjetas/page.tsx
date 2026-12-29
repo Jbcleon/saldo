@@ -87,7 +87,7 @@ async function LocalCards({ session }: { session: SaldoSession }) {
                     <CreditCard aria-hidden="true" className="size-5" />
                   </span>
                 </header>
-                <CardFigures card={card} />
+                <CardFigures card={card} showStatementStatus />
                 <div className="credit-actions bg-paper">
                   {card.status === 'open' ? (
                     <Link href={`/registrar?tipo=pago&deuda=${card.accountId}`} className={buttonStyles()}>
