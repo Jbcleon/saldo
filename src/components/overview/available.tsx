@@ -105,7 +105,7 @@ export function Available({
   const possiblyPaid = projection?.possiblyPaid.length ?? 0
   const lines = planned ? linesOf(planned) : null
   return (
-    <section id={id} aria-labelledby="disponible" className="availability">
+    <section id={id} tabIndex={-1} aria-labelledby="disponible" className="availability scroll-mt-6">
       <div className="available-total">
         <h2 id="disponible" className="font-medium text-ink-soft">
           Puedes gastar

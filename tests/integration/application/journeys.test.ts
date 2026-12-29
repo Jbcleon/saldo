@@ -392,3 +392,65 @@ describe('operaciones simultáneas', () => {
     expect(minorOf(unwrap(await session.reader.overview()).month.expense)).toBe(4_000n)
   })
 })
+
+it('agrega más de 300 compras sin mezclar propietarios, devoluciones ni pagos', async () => {
+  const session = await sessionFor(db, 'desglose-completo')
+  const other = await sessionFor(db, 'desglose-ajeno')
+  const account = await open(session, 'checking', clp(10_000n))
+  const otherAccount = await open(other, 'checking', clp(10_000n))
+  const first = unwrap(await session.categories.create({ name: 'Hogar', parentId: null })).id
+  const second = unwrap(await session.categories.create({ name: 'Compras', parentId: null })).id
+  for (let index = 0; index < 301; index++) {
+    await post(session, { type: 'expense', accountId: account, amount: clp(10n) })
+  }
+  const split = await post(session, { type: 'expense', accountId: account, amount: clp(60n) })
+  unwrap(
+    await classifyEntry(
+      {
+        idempotency: manual(),
+        entryId: split,
+        splits: [
+          { categoryId: first, amount: clp(25n) },
+          { categoryId: second, amount: clp(35n) },
+        ],
+      },
+      session,
+    ),
+  )
+  await post(session, {
+    type: 'refund',
+    accountId: account,
+    amount: clp(5n),
+    relatedEntryId: split,
+    historicalPortion: { amount: clp(5n), reference: 'Comprobante sintético' },
+  })
+  const card = await open(session, 'credit_card', clp(40n))
+  await post(session, {
+    type: 'debt_payment',
+    fromAccountId: account,
+    toAccountId: card,
+    amountOut: clp(40n),
+    amountIn: clp(40n),
+    fee: null,
+  })
+  await post(other, { type: 'expense', accountId: otherAccount, amount: clp(900n) })
+  await post(session, { type: 'income', accountId: account, amount: clp(1_000n) })
+  const reversed = await post(session, { type: 'expense', accountId: account, amount: clp(100n) })
+  unwrap(
+    await reverseEntry(
+      { idempotency: manual(), entryId: reversed, reversedOn: TODAY, reason: 'Corrección sintética' },
+      session,
+    ),
+  )
+  if (!session.reader.expenseReport) throw new Error('falta el reporte de gastos')
+  const query = { from: TODAY, to: TODAY, unit: 'CLP' as const, category: 'sin-categoria' as const, page: 21 }
+  const report = unwrap(await session.reader.expenseReport(query))
+  expect(report.groups.map(({ categoryId, amount, count }) => [categoryId, amount.minor, count])).toEqual([
+    [null, '3010', 301],
+    [second, '35', 1],
+    [first, '25', 1],
+  ])
+  expect(report.items).toHaveLength(1)
+  const details = unwrap(await session.reader.expenseReport({ ...query, category: first, page: 1 }))
+  expect(details.items).toMatchObject([{ id: split, source: 'ledger', amount: clp(25n) }])
+}, 60_000)

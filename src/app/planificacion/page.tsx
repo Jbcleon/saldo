@@ -30,7 +30,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
   const horizon = chosen ?? 3
   const reader = getReader(params)
   const [commitments, originalTrend] = await Promise.all([getCommitments(horizon), reader.trend({ months: 6 })])
-  const { trend, statementByMonth, included, unavailable } = await includeStatementTotals(reader, originalTrend)
+  const { trend, included, unavailable } = await includeStatementTotals(reader, originalTrend)
   const periods = trend.ok ? trend.value : []
   const selectedMonth = first(params.mes)
   const expensePeriod = periods.find(({ from }) => from.slice(0, 7) === selectedMonth) ?? periods.at(-1)
@@ -75,7 +75,11 @@ export default async function PlanningPage({ searchParams }: { searchParams: Sea
         showHorizon={chosen !== null}
         expensePeriod={expensePeriod}
         expenseMonths={periods.map(({ from }) => from)}
-        statementExpense={expensePeriod && statementByMonth.get(expensePeriod.from)?.expense}
+        expenseSelection={{
+          category: first(params.categoria) ?? null,
+          unit: first(params.moneda) ?? null,
+          page: Number(first(params.pagGastos) ?? 1),
+        }}
       >
         {byMonth}
         {evolution}

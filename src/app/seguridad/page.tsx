@@ -41,6 +41,12 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
               ? 'Tu autenticador está activo.'
               : 'Agrega un autenticador para proteger tu acceso.'}
           </p>
+          {data.totp.filter((factor) => factor.status === 'verified').length === 1 ? (
+            <p className="mb-4 text-sm">
+              Configura un segundo autenticador en otro dispositivo seguro para conservar el acceso si pierdes el
+              primero.
+            </p>
+          ) : null}
           <EnrollmentForm enroll={enrollFactor} verify={verifyFactor} continueToPassword={continueToPassword} />
           {data.totp.length > 1 ? (
             <ul className="mt-6 space-y-4">

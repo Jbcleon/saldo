@@ -44,7 +44,17 @@ export default async function OutlookHistory({ searchParams }: { searchParams: S
   const historyPath = '/movimientos/historial-outlook'
   const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value))
   const firstPage = query.size ? `${historyPath}?${query}` : historyPath
-  if (page?.ok && page.value.next) query.set('cursor', page.value.next)
+  const prior = (Array.isArray(params.anterior) ? params.anterior : params.anterior ? [params.anterior] : [])
+    .filter((value) => value === 'inicio' || DetectionQuerySchema.shape.after.safeParse(value).success)
+    .slice(-12)
+  const previousPage = new URLSearchParams(query)
+  const previousCursor = prior.at(-1)
+  if (previousCursor && previousCursor !== 'inicio') previousPage.set('cursor', previousCursor)
+  for (const item of prior.slice(0, -1)) previousPage.append('anterior', item)
+  if (page?.ok && page.value.next) {
+    query.set('cursor', page.value.next)
+    for (const item of [...prior, after ?? 'inicio'].slice(-12)) query.append('anterior', item)
+  }
 
   return (
     <>
@@ -139,7 +149,7 @@ export default async function OutlookHistory({ searchParams }: { searchParams: S
                       <p className="break-words font-medium">{movement.description}</p>
                       <p className="text-ink-soft text-sm">
                         {formatFullDay(movement.occurredOn)}
-                        {reference ? ` · Referencia ••••${reference}` : ''}
+                        {reference ? `, referencia ••••${reference}` : ''}
                       </p>
                     </div>
                     <p>
@@ -186,7 +196,16 @@ export default async function OutlookHistory({ searchParams }: { searchParams: S
               </Notice>
             )}
             <nav aria-label="Páginas del historial" className="flex flex-wrap gap-3 pt-6 empty:hidden">
-              {after ? (
+              {after && previousCursor ? (
+                <Link
+                  href={previousPage.size ? `${historyPath}?${previousPage}` : historyPath}
+                  prefetch={false}
+                  className={buttonStyles()}
+                >
+                  Página anterior
+                </Link>
+              ) : null}
+              {after && previousCursor !== 'inicio' ? (
                 <Link href={firstPage} prefetch={false} className={buttonStyles()}>
                   Volver a la primera página
                 </Link>

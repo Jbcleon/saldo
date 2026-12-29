@@ -34,7 +34,9 @@ export function CardFigures({ card }: { card: CardSummary }) {
           </dd>
         </dl>
         <p>
-          {card.statement ? `Vence el ${date(card.statement.dueOn)}` : `Próximo vencimiento: ${date(card.nextDueOn)}`}
+          {card.statement
+            ? `${STATEMENT_LABEL[card.statement.state]}. Vence el ${date(card.statement.dueOn)}`
+            : `Próximo vencimiento: ${date(card.nextDueOn)}`}
         </p>
       </div>
       <div className="credit-capacity">

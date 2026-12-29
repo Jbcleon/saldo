@@ -25,6 +25,8 @@ import {
   EntryIdSchema,
   type ErrorCode,
   ErrorCodeSchema,
+  ExpenseReportQuerySchema,
+  ExpenseReportSchema,
   fail,
   GOAL_RPC,
   IMPORT_RPC,
@@ -82,6 +84,7 @@ const READ_RPC = {
   recorded_entry: { request: RecordedQuerySchema, response: PostedEntrySchema.nullable() },
   list_movements: { request: MovementQuerySchema, response: MovementPageSchema },
   list_categorized_statement_history: { request: MovementQuerySchema, response: StatementHistoryPageSchema },
+  expense_report: { request: ExpenseReportQuerySchema, response: ExpenseReportSchema },
   get_statement_expense: { request: StatementExpenseQuerySchema, response: StatementExpenseSchema.nullable() },
   statement_expenses_by_category: { request: StatementPeriodSchema, response: StatementExpenseGroupsSchema },
   classify_statement_expense: { request: ClassifyStatementExpenseSchema, response: z.strictObject({}) },
@@ -126,7 +129,10 @@ type Ledger = LedgerWriter &
   Omit<LedgerReader, 'overview' | 'trend'> &
   Required<Pick<LedgerWriter, 'classifyStatementExpense'>> &
   Required<
-    Pick<LedgerReader, 'statementExpense' | 'statementExpensesByCategory' | 'statementHistory' | 'statementTotals'>
+    Pick<
+      LedgerReader,
+      'expenseReport' | 'statementExpense' | 'statementExpensesByCategory' | 'statementHistory' | 'statementTotals'
+    >
   > &
   OverviewSource & {
     readonly reviews: ReviewReader & ReviewWriter
@@ -186,6 +192,7 @@ export function createLedger(client: RpcClient | (() => Promise<RpcClient>)): Le
     movements: (query) => call('list_movements', query),
     statementHistory: (query) => call('list_categorized_statement_history', query),
     statementExpense: (statementId) => call('get_statement_expense', { statementId }),
+    expenseReport: (query) => call('expense_report', query),
     statementExpensesByCategory: (period) => call('statement_expenses_by_category', period),
     classifyStatementExpense: (request) => call('classify_statement_expense', request),
     statementTotals: (period) => call('statement_history_totals', period),

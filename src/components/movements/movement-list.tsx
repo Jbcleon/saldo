@@ -40,13 +40,16 @@ export function MovementList({
   headingLevel = 2,
   compact = false,
   linked = false,
+  returnTo,
 }: {
   items: ActivityItem[]
   headingLevel?: 2 | 3
   compact?: boolean
   /** Enlaza cada asiento confirmado con su detalle. */
   linked?: boolean
+  returnTo?: string
 }) {
+  const query = returnTo ? `?${new URLSearchParams({ volver: returnTo })}` : ''
   const Heading = `h${headingLevel}` as const
   return (
     <div className={cn('movement-list', compact && 'movement-list-compact')}>
@@ -64,7 +67,7 @@ export function MovementList({
                     <div className="movement-text">
                       <p className="break-words font-medium">
                         {linked && movement.treatment === 'expense' ? (
-                          <Link href={`/movimientos/cartola/${movement.id}`} className="entry-link">
+                          <Link href={`/movimientos/cartola/${movement.id}${query}`} className="entry-link">
                             {movement.description}
                           </Link>
                         ) : (
@@ -73,7 +76,7 @@ export function MovementList({
                       </p>
                       <p className="movement-detail break-words text-ink-soft text-sm">{movement.accountName}</p>
                       <p className="mt-1 text-ink-soft text-xs">
-                        Cartola histórica · {movement.category ?? statementLabels[movement.treatment]}
+                        Cartola histórica, {movement.category ?? statementLabels[movement.treatment]}
                       </p>
                     </div>
                     {compact ? (
@@ -103,7 +106,7 @@ export function MovementList({
                   <div className="movement-text">
                     <p className={cn('break-words font-medium', movement.status === 'reversed' && 'line-through')}>
                       {linked && movement.entryId ? (
-                        <Link href={`/movimientos/${movement.entryId}`} className="entry-link">
+                        <Link href={`/movimientos/${movement.entryId}${query}`} className="entry-link">
                           {movement.description}
                         </Link>
                       ) : (

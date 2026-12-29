@@ -82,6 +82,14 @@ it('intercala la cartola en Movimientos, preserva saldos y aísla el historial p
   })
   expect(unwrap(await reader.statementExpense(expense.id))).toMatchObject({ categoryId, version: 1 })
   expect(unwrap(await reader.statementExpensesByCategory(period))).toEqual([{ categoryId, minor: '17' }])
+  const reportQuery = { ...period, category: categoryId, unit: 'CLP' as const, page: 1 }
+  expect(unwrap(await reader.expenseReport(reportQuery))).toMatchObject({
+    groups: [{ categoryId, amount: { minor: '17' }, historical: { minor: '17' }, count: 1 }],
+    items: [{ id: expense.id, amount: { minor: '17' }, source: 'statement' }],
+  })
+  expect(unwrap(await reader.expenseReport({ ...reportQuery, to: '2026-01-09' }))).toEqual({ groups: [], items: [] })
+  expect(unwrap(await foreign.expenseReport(reportQuery))).toEqual({ groups: [], items: [] })
+
   expect(unwrap(await reader.statementTotals(period))).toEqual({ income: '40', expense: '17' })
   expect(unwrap(await reader.accounts())).toEqual(before)
 })

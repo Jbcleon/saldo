@@ -101,6 +101,18 @@ describe('Automatización', () => {
       createElement(Automation, { basis, institutions: INSTITUTION_PROFILES, accounts: named, categories: [] }),
     )
     expect(html).toContain('Por confirmar (1)')
+    expect(html).not.toContain('Revisar en lote')
+    const withBatch = renderToStaticMarkup(
+      createElement(Automation, {
+        basis,
+        institutions: INSTITUTION_PROFILES,
+        accounts: named,
+        categories: [],
+        canReviewBatch: true,
+      }),
+    )
+    expect(withBatch).toContain('Revisar en lote')
+
     expect(html).toContain('Compra Comercio Ficticio')
     expect(html).toContain('sin comprobar con un documento real')
   })
@@ -125,7 +137,7 @@ describe('Automatización', () => {
     const html = renderToStaticMarkup(createElement(Review, await reviewProps(context)))
     expect(html).toContain('Compra anotada a mano')
     expect(html).toContain('Registrado a mano')
-    expect(html).toContain('Es el mismo')
+    expect(html).toContain('Vincular con este movimiento')
   })
 
   it('pide la otra cuenta al registrarlo como transferencia', async () => {

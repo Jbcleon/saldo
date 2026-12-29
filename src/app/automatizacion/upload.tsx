@@ -86,7 +86,7 @@ export function Upload({
         <div className="space-y-4">
           <div>
             <p className="font-medium">
-              {shown.source} · {shown.institution}
+              {shown.source} de {shown.institution}
             </p>
             <p className="field-hint">{EVIDENCE_LABEL[shown.evidence as keyof typeof EVIDENCE_LABEL]}</p>
           </div>

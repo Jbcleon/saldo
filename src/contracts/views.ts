@@ -167,6 +167,36 @@ const StatementTotalSchema = z.string().regex(/^(0|[1-9][0-9]{0,77})$/)
 export const StatementTotalsSchema = z.strictObject({ income: StatementTotalSchema, expense: StatementTotalSchema })
 export type StatementTotals = z.infer<typeof StatementTotalsSchema>
 
+export const ExpenseReportQuerySchema = StatementPeriodSchema.extend({
+  category: z.union([CategoryIdSchema, z.literal('sin-categoria')]).nullable(),
+  unit: z.enum(UNIT_CODES).nullable(),
+  page: z.number().int().min(1).max(10000),
+})
+export type ExpenseReportQuery = z.infer<typeof ExpenseReportQuerySchema>
+
+export const ExpenseReportSchema = z.strictObject({
+  groups: z.array(
+    z.strictObject({
+      categoryId: CategoryIdSchema.nullable(),
+      amount: AggregateMoneySchema,
+      historical: AggregateMoneySchema,
+      count: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    }),
+  ),
+  items: z
+    .array(
+      z.strictObject({
+        id: z.uuid(),
+        date: CalendarDateSchema,
+        description: LabelSchema,
+        source: z.enum(['ledger', 'statement']),
+        amount: MoneySchema,
+      }),
+    )
+    .max(15),
+})
+export type ExpenseReport = z.infer<typeof ExpenseReportSchema>
+
 export const StatementExpenseQuerySchema = z.strictObject({ statementId: z.uuid() })
 export const StatementExpenseSchema = z.strictObject({
   id: z.uuid(),

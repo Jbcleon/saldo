@@ -52,7 +52,10 @@ export function AccountRow({
 }) {
   const width = barWidth(account, largest)
   const detail = [
-    groupedBy === 'producto' ? null : PRODUCT_LABEL[account.productKind],
+    groupedBy === 'producto' ||
+    PRODUCT_LABEL[account.productKind].toLocaleLowerCase('es-CL') === account.name.trim().toLocaleLowerCase('es-CL')
+      ? null
+      : PRODUCT_LABEL[account.productKind],
     groupedBy === 'institucion' ? null : account.institution,
   ]
     .filter(Boolean)

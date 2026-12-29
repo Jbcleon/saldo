@@ -17,6 +17,8 @@ import type {
   DeleteUnusedAccountRequest,
   EndRecurrenceRequest,
   EntryDetail,
+  ExpenseReport,
+  ExpenseReportQuery,
   FinishedSync,
   FinishSyncRequest,
   ImportBasis,
@@ -120,6 +122,7 @@ export interface LedgerReader {
   recorded(query: RecordedQuery): Promise<Result<PostedEntry | null>>
   movements(query: MovementQuery): Promise<Result<MovementPage>>
   statementHistory?(query: MovementQuery): Promise<Result<StatementHistoryPage>>
+  expenseReport?(query: ExpenseReportQuery): Promise<Result<ExpenseReport>>
   statementExpense?(statementId: string): Promise<Result<StatementExpense | null>>
   statementExpensesByCategory?(period: StatementPeriod): Promise<Result<StatementExpenseGroups>>
   statementTotals?(period: StatementPeriod): Promise<Result<StatementTotals>>

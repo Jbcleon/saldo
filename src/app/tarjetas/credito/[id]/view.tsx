@@ -143,7 +143,7 @@ function Pay({
                 <Select label="Pago registrado" name="entryId" required>
                   {payments.map((payment) => (
                     <option key={payment.id} value={payment.entryId ?? ''}>
-                      {formatDay(payment.occurredOn)} · {payment.description}
+                      {formatDay(payment.occurredOn)}, {payment.description}
                     </option>
                   ))}
                 </Select>
@@ -156,7 +156,15 @@ function Pay({
   return (
     <DetailDialog title={`Cuota ${item.number}`} trigger="Pagar o vincular" className="detail-summary">
       {choices.length ? (
-        <ActionChoices choices={choices} />
+        <>
+          {payments.length ? (
+            <p className="mb-3 text-sm">
+              {payments.length} {payments.length === 1 ? 'pago reciente para evaluar' : 'pagos recientes para evaluar'}{' '}
+              antes de registrar otro.
+            </p>
+          ) : null}
+          <ActionChoices choices={choices} />
+        </>
       ) : (
         <p>Falta el desglose de la cuota, una cuenta de origen o un pago ya registrado para vincular.</p>
       )}
@@ -173,7 +181,7 @@ function Installment(props: { item: LoanInstallment } & Omit<LoanProps, 'schedul
           <p className="font-medium">Cuota {item.number}</p>
           <p className={item.dueOn < today ? 'text-negative text-sm' : 'text-ink-soft text-sm'}>
             {formatFullDay(item.dueOn)}
-            {item.dueOn < today ? ' · Pendiente de confirmar' : ''}
+            {item.dueOn < today ? '. Pendiente de confirmar' : ''}
           </p>
         </div>
         <Amount value={item.total} className="shrink-0 font-medium" />

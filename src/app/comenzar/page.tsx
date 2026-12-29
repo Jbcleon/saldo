@@ -86,7 +86,10 @@ export default async function StartPage() {
   if (level.currentLevel !== 'aal2')
     return (
       <>
-        <PageHeader title="Protege tu acceso" lead="Configura tu autenticador antes de crear el espacio vacío." />
+        <PageHeader
+          title="Protege tu acceso"
+          lead="El siguiente paso es configurar tu autenticador. Después podrás crear tu espacio."
+        />
         <ol className="mb-8 max-w-xl list-decimal space-y-3 pl-5 text-ink-soft">
           <li>Abre una aplicación autenticadora que controles en tu teléfono.</li>
           <li>

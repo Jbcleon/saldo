@@ -36,7 +36,7 @@ function Pending({ record, account }: { record: ImportedRecord; account: string 
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{title}</span>
           <span className="block text-ink-soft text-sm">
-            {[when, account ?? 'Sin cuenta'].filter(Boolean).join(' · ')}
+            {[when, account ?? 'Falta asignar cuenta'].filter(Boolean).join(', ')}
           </span>
         </span>
         <Amount
@@ -85,7 +85,7 @@ function SourceAccountLinks({
           return (
             <li key={JSON.stringify([institutionId, ref, unit])} className="space-y-2 py-4">
               <h3 className="font-medium">
-                {institution} · {ref} · {unit}
+                {institution}, {ref} ({unit})
               </h3>
               <p className="text-ink-soft text-sm">Cuenta actual: {names.get(accountId) ?? 'Sin nombre disponible'}</p>
               {alternatives.length ? (
@@ -113,16 +113,45 @@ function SourceAccountLinks({
   )
 }
 
+export function SampleMailbox({ basis }: { basis: ImportBasis }) {
+  const email = basis.connections.find(({ channel }) => channel === 'email')
+  return (
+    <div className="space-y-4">
+      <p className="text-ink-soft text-sm">Buzón ficticio con avisos de prueba.</p>
+      {email?.lastSyncedAt ? (
+        <p className="text-sm">Última revisión: {formatFullDay(email.lastSyncedAt.slice(0, 10))}.</p>
+      ) : null}
+      {email?.attempt && email.attempt.state !== 'running' ? (
+        <p className="text-negative text-sm">El último intento falló. Lo ya recibido se conserva.</p>
+      ) : null}
+      {email?.skipped?.unreadable ? (
+        <p className="text-negative text-sm">
+          {email.skipped.unreadable === 1
+            ? 'Un aviso no se pudo leer'
+            : `${email.skipped.unreadable} avisos no se pudieron leer`}
+          : puede faltar un movimiento.
+        </p>
+      ) : null}
+      {email?.gaps.map((gap) => (
+        <p key={gap.from} className="text-negative text-sm">
+          No se pudo leer del {formatFullDay(gap.from)} al {formatFullDay(gap.to)}.
+        </p>
+      ))}
+      <ActionForm action={actions.syncMailbox} submitLabel="Revisar el buzón" variant="secondary" />
+    </div>
+  )
+}
+
 export function Automation({
   basis,
   institutions,
   accounts,
   categories,
   samples = true,
+  canReviewBatch = false,
   showDocumentSample = false,
-}: Props & { samples?: boolean; showDocumentSample?: boolean }) {
+}: Props & { samples?: boolean; showDocumentSample?: boolean; canReviewBatch?: boolean }) {
   const names = new Map(accounts.map(({ id, name }) => [id, name]))
-  const email = basis.connections.find(({ channel }) => channel === 'email')
   return (
     <div
       id="por-confirmar"
@@ -131,7 +160,7 @@ export function Automation({
       <Section
         title={basis.pendingCount ? `Por confirmar (${basis.pendingCount})` : 'Por confirmar'}
         action={
-          basis.pending.length ? (
+          canReviewBatch ? (
             <Link href="/automatizacion/confirmar-lote" className={buttonStyles({ variant: 'secondary' })}>
               Revisar en lote
             </Link>
@@ -163,33 +192,7 @@ export function Automation({
 
       {samples ? (
         <Section title="Correo">
-          <p className="text-ink-soft text-sm">
-            {samples
-              ? 'Un buzón ficticio para probar. Saldo no lee tu correo ni tus cuentas reales.'
-              : 'No hay una fuente de correo conectada.'}
-          </p>
-          {email?.lastSyncedAt ? (
-            <p className="text-sm">Última revisión: {formatFullDay(email.lastSyncedAt.slice(0, 10))}.</p>
-          ) : null}
-          {email?.attempt && email.attempt.state !== 'running' ? (
-            <p className="text-negative text-sm">El último intento falló. Lo ya recibido se conserva.</p>
-          ) : null}
-          {email?.skipped?.unreadable ? (
-            <p className="text-negative text-sm">
-              {email.skipped.unreadable === 1
-                ? 'Un aviso no se pudo leer'
-                : `${email.skipped.unreadable} avisos no se pudieron leer`}
-              : puede faltar un movimiento.
-            </p>
-          ) : null}
-          {email?.gaps.map((gap) => (
-            <p key={gap.from} className="text-negative text-sm">
-              No se pudo leer del {formatFullDay(gap.from)} al {formatFullDay(gap.to)}.
-            </p>
-          ))}
-          {samples ? (
-            <ActionForm action={actions.syncMailbox} submitLabel="Revisar el buzón" variant="secondary" />
-          ) : null}
+          <SampleMailbox basis={basis} />
         </Section>
       ) : null}
 

@@ -23,12 +23,13 @@ export default async function NewAccountPage({ searchParams }: { searchParams: S
   const card = await addingCard(searchParams)
   return (
     <>
-      {card ? (
-        <Link href="/tarjetas" className={buttonStyles({ variant: 'quiet', className: '-ml-4 mb-2' })}>
-          <ArrowLeft aria-hidden="true" className="size-4" />
-          Volver a Tarjetas
-        </Link>
-      ) : null}
+      <Link
+        href={card ? '/tarjetas' : '/cuentas'}
+        className={buttonStyles({ variant: 'quiet', className: '-ml-4 mb-2' })}
+      >
+        <ArrowLeft aria-hidden="true" className="size-4" />
+        {card ? 'Volver a Tarjetas' : 'Volver a Cuentas'}
+      </Link>
       <PageHeader title={card ? 'Agregar tarjeta' : 'Agregar cuenta'} />
       <NewAccountForm
         key={card ? 'tarjeta' : 'cuenta'}

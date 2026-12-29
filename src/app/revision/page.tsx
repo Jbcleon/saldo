@@ -58,20 +58,35 @@ export default async function ReviewPage({ searchParams }: { searchParams: Searc
   if (!session) notFound()
   const cursor = ReviewQuerySchema.shape.cursor.safeParse(first((await searchParams).cursor) || null)
   const page = await session.reviews.list({ cursor: cursor.success ? cursor.data : null, limit: 20 })
+  const grouped = new Map<ReturnType<typeof reviewReasonOf>, ReviewItem[]>()
+  for (const item of page.ok ? page.value.items : []) {
+    const reason = reviewReasonOf(item.reason)
+    const group = grouped.get(reason)
+    if (group) group.push(item)
+    else grouped.set(reason, [item])
+  }
   return (
     <>
-      <PageHeader title="Por revisar" lead="Todavía no cuentan en tus saldos." />
+      <PageHeader
+        title="Por revisar"
+        lead="Estas operaciones esperan información para incorporarse a tus saldos. Los avisos de fuentes se revisan en Automatización."
+      />
       {!page.ok ? (
         <LoadError />
       ) : page.value.items.length === 0 ? (
         <Notice title="No hay nada por revisar">Lo que no se pueda confirmar por falta de datos aparecerá aquí.</Notice>
       ) : (
         <>
-          <ul className="divide-y divide-rule border-rule border-y">
-            {page.value.items.map((item) => (
-              <Item key={item.id} item={item} />
-            ))}
-          </ul>
+          {[...grouped].map(([reason, items]) => (
+            <section key={reason} className="mb-6">
+              <h2 className="font-medium">{REVIEW_LABEL[reason]}</h2>
+              <ul className="mt-2 divide-y divide-rule border-rule border-y">
+                {items.map((item) => (
+                  <Item key={item.id} item={item} />
+                ))}
+              </ul>
+            </section>
+          ))}
           {page.value.nextCursor ? (
             <Link
               href={`/revision?cursor=${encodeURIComponent(page.value.nextCursor)}`}

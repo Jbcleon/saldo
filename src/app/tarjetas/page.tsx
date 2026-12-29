@@ -126,7 +126,7 @@ async function LocalCards({ session }: { session: SaldoSession }) {
                               <Amount value={period.total} />
                             </div>
                             <p className="text-ink-soft text-sm">
-                              Cierre {formatDay(period.closingOn)} · {period.installments.length} cuotas
+                              Cierre {formatDay(period.closingOn)}, {period.installments.length} cuotas
                             </p>
                           </li>
                         ))}
