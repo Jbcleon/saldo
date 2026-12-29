@@ -51,7 +51,6 @@ export default async function AutomationPage({ searchParams }: { searchParams: P
             <OutlookFlow
               sourceStatus="Buzón de prueba"
               sourceWarning={false}
-              recognized={null}
               recognitionStatus="Al revisar el buzón"
               pending={pending}
             />

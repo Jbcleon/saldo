@@ -18,6 +18,7 @@ import { verifiedMailSession } from '@/infrastructure/ingestion/mail/session'
 import { parseNoticeTime } from '@/infrastructure/ingestion/values'
 import { signedActionClient } from '../../_auth/action-client'
 import { getSession } from '../../_data/reader'
+import { readOutlookStatus } from './status'
 
 export async function connectOutlook(_previous: FormState): Promise<FormState> {
   const client = await signedActionClient()
@@ -109,16 +110,30 @@ export async function configureOutlookHistory(_previous: FormState, form: FormDa
   return { status: 'done', message: 'Histórico programado. Los movimientos detectados requerirán revisión.' }
 }
 
-export async function syncOutlookNow(_previous: FormState): Promise<FormState> {
+export async function syncOutlookNow(): Promise<
+  { status: 'scheduled'; lastSyncedAt: string | null } | { status: 'error'; message: string }
+> {
   try {
-    await withSource(async (sources) => {
+    const lastSyncedAt = await withSource(async (sources) => {
+      const { job } = await sources.status()
+      if (!job || job.error === 'unauthorized') throw new Error()
       await sources.sync()
+      return job.lastSyncedAt
     })
+    return { status: 'scheduled', lastSyncedAt }
   } catch {
     return { status: 'error', message: 'No se pudo programar la revisión. Comprueba tu conexión con Outlook.' }
   }
-  revalidatePath('/automatizacion')
-  return { status: 'done', message: 'La revisión seguirá aunque cierres esta página.' }
+}
+
+export async function outlookSyncRevision(): Promise<string | null> {
+  try {
+    const client = await signedActionClient()
+    const { source } = await readOutlookStatus(client)
+    return source?.job?.lastSyncedAt ?? null
+  } catch {
+    return null
+  }
 }
 
 const OpeningRows = z.array(
@@ -204,7 +219,7 @@ export async function prepareSameDayOutlook(_previous: FormState, form: FormData
   redirect('/automatizacion#por-confirmar')
 }
 
-export async function reviewOutlookDetections(_previous: FormState): Promise<FormState> {
+export async function reviewOutlookDetections(scanCompleted: boolean): Promise<FormState> {
   try {
     if (process.env.SALDO_MAIL_JOBS_ENABLED !== 'approved') throw new Error()
     const client = await signedActionClient()
@@ -221,18 +236,22 @@ export async function reviewOutlookDetections(_previous: FormState): Promise<For
     )
     if (!result.ok) throw new Error()
     revalidatePath('/automatizacion')
+    const { received, hasMore } = result.value
+    const message =
+      received === 1
+        ? 'Hay un movimiento nuevo por confirmar.'
+        : received > 1
+          ? `Hay ${received.toLocaleString('es-CL')} movimientos nuevos por confirmar.`
+          : ''
+    const followUp = !scanCompleted
+      ? 'Outlook sigue revisando el buzón. Puedes volver a sincronizar más tarde.'
+      : hasMore
+        ? 'Quedan avisos por revisar. Vuelve a sincronizar para continuar.'
+        : ''
     return {
       status: 'done',
-      message: [
-        result.value.received === 0
-          ? 'No hay movimientos nuevos por confirmar.'
-          : result.value.received === 1
-            ? 'Hay un movimiento listo en Por confirmar.'
-            : `Hay ${result.value.received} movimientos listos en Por confirmar.`,
-        result.value.hasMore ? 'Vuelve a buscar para seguir revisando los avisos.' : '',
-      ]
-        .filter(Boolean)
-        .join(' '),
+      message: [message, followUp].filter(Boolean).join(' ') || 'No hay movimientos nuevos por confirmar.',
+      ...(received > 0 ? { href: '#por-confirmar', linkLabel: 'Ir a Por confirmar' } : {}),
     }
   } catch {
     return { status: 'error', message: 'No se pudieron preparar las detecciones. Lo ya recibido se conserva.' }

@@ -13,23 +13,19 @@ type Stage = {
 export function OutlookFlow({
   sourceStatus,
   sourceWarning,
-  recognized,
   recognitionStatus,
   pending,
 }: {
   sourceStatus: string
   sourceWarning: boolean
-  recognized: number | null
-  recognitionStatus?: string
+  recognitionStatus: string
   pending: number | null
 }) {
   const stages: Stage[] = [
     { title: 'Revisar Outlook', status: sourceStatus, icon: Mail, warning: sourceWarning },
     {
       title: 'Reconocer avisos',
-      status:
-        recognitionStatus ??
-        (recognized === null ? 'Sin recuento disponible' : `${recognized.toLocaleString('es-CL')} avisos por preparar`),
+      status: recognitionStatus,
       icon: ListFilter,
     },
     {
