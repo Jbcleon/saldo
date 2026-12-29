@@ -5,15 +5,14 @@ import { ActionForm } from '@/components/forms/action-form'
 import { buttonStyles } from '@/components/ui/button'
 import { DetailDialog } from '@/components/ui/detail-dialog'
 import { Notice } from '@/components/ui/states'
-import type { DetectionPage } from '@/contracts'
-import { createDetectionStore } from '@/infrastructure/db/detections'
 import { outlookEnabled } from '@/infrastructure/ingestion/mail/runtime'
 import { authenticatedClient } from '../../_auth/server'
-import { connectOutlook, disconnectOutlook, reviewOutlookDetections, syncOutlookNow } from './actions'
+import { connectOutlook, disconnectOutlook } from './actions'
 import { OutlookFlow } from './flow'
 import { OutlookHistoryForm } from './history-form'
 import { OutlookPanel } from './panel'
 import { formatOutlookRevision, readOutlookStatus } from './status'
+import { OutlookSync } from './sync'
 
 /** No muestra controles de una integración que el despliegue aún no ha habilitado. */
 export async function OutlookConnection({ result, pending }: { result?: string | undefined; pending: number | null }) {
@@ -21,19 +20,19 @@ export async function OutlookConnection({ result, pending }: { result?: string |
   const client = await authenticatedClient()
   let connected: boolean
   let source: Awaited<ReturnType<typeof readOutlookStatus>>['source']
-  let detections: DetectionPage | null = null
   try {
     const connection = await readOutlookStatus(client)
     connected = connection.connected
     source = connection.source
-    if (source?.enabled) {
-      const page = await createDetectionStore(client).read({ after: null, kind: 'all' })
-      if (page.ok) detections = page.value
-    }
   } catch {
     return (
       <>
-        <OutlookFlow sourceStatus="Conexión no disponible" sourceWarning recognized={null} pending={pending} />
+        <OutlookFlow
+          sourceStatus="Conexión no disponible"
+          sourceWarning
+          recognitionStatus="En espera"
+          pending={pending}
+        />
         <div className="automation-source">
           <Notice title="Outlook no está disponible">
             No fue posible consultar la conexión. Inténtalo nuevamente.
@@ -67,7 +66,7 @@ export async function OutlookConnection({ result, pending }: { result?: string |
       <OutlookFlow
         sourceStatus={sourceStatus}
         sourceWarning={!!job?.error}
-        recognized={detections?.counts.ready ?? null}
+        recognitionStatus={job && !needsReconnect ? 'Avisos nuevos del buzón' : 'En espera'}
         pending={pending}
       />
       <OutlookPanel
@@ -90,6 +89,11 @@ export async function OutlookConnection({ result, pending }: { result?: string |
                       <OutlookHistoryForm today={civilDate(new Date())} />
                     </div>
                   </details>
+                ) : null}
+                {job ? (
+                  <Link href="/movimientos/historial-outlook" className={buttonStyles({ variant: 'quiet' })}>
+                    Ver historial de Outlook <ChevronRight aria-hidden="true" className="size-4" />
+                  </Link>
                 ) : null}
                 <ActionForm action={disconnectOutlook} submitLabel="Desconectar Outlook" variant="secondary">
                   <p className="text-ink-soft text-sm">
@@ -130,9 +134,7 @@ export async function OutlookConnection({ result, pending }: { result?: string |
                   {job.error ? (
                     <p className="text-sm">La última revisión falló. Saldo reintentará automáticamente.</p>
                   ) : null}
-                  <ActionForm action={syncOutlookNow} submitLabel="Sincronizar ahora" successDurationMs={6000}>
-                    <p className="text-ink-soft text-sm">La revisión del correo es automática.</p>
-                  </ActionForm>
+                  <OutlookSync />
                 </>
               ) : (
                 <div className="space-y-3">
@@ -145,41 +147,6 @@ export async function OutlookConnection({ result, pending }: { result?: string |
             ) : (
               <p className="field-hint">La importación aún no está disponible.</p>
             )}
-            {detections && !needsReconnect ? (
-              <div className="space-y-4">
-                <h3 className="font-medium">Correos detectados</h3>
-                <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  {(
-                    [
-                      ['Por preparar', detections.counts.ready],
-                      ['Cartolas', detections.counts.document],
-                      ['Sin reconocer', detections.counts.unrecognized],
-                      ['Sin verificar', detections.counts.untrusted],
-                    ] as const
-                  ).map(([label, count]) => (
-                    <div key={label} className="min-w-0 rounded-lg bg-paper p-3">
-                      <dt className="break-words text-ink-soft text-xs">{label}</dt>
-                      <dd className="mt-1 font-medium text-xl tabular-nums">{count.toLocaleString('es-CL')}</dd>
-                    </div>
-                  ))}
-                </dl>
-                {detections.counts.ready > 0 ? (
-                  <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-                    <ActionForm
-                      action={reviewOutlookDetections}
-                      submitLabel="Preparar avisos recientes"
-                      variant="secondary"
-                      successDurationMs={7000}
-                    />
-                    <Link href="/movimientos/historial-outlook" className={buttonStyles({ variant: 'quiet' })}>
-                      Ver historial <ChevronRight aria-hidden="true" className="size-4" />
-                    </Link>
-                  </div>
-                ) : null}
-              </div>
-            ) : source?.enabled && job && !needsReconnect ? (
-              <p className="field-hint">El recuento de correos no está disponible en este momento.</p>
-            ) : null}
           </>
         ) : (
           <ActionForm action={connectOutlook} submitLabel="Conectar Outlook">
