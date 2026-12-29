@@ -16,9 +16,9 @@ import { graphMessage } from '@/infrastructure/ingestion/mail/outlook'
 import { withOutlookStore } from '@/infrastructure/ingestion/mail/runtime'
 import { verifiedMailSession } from '@/infrastructure/ingestion/mail/session'
 import { parseNoticeTime } from '@/infrastructure/ingestion/values'
-import { signedActionClient } from '../../_auth/action-client'
+import { authActionClient, signedActionClient } from '../../_auth/action-client'
 import { getSession } from '../../_data/reader'
-import { readOutlookStatus } from './status'
+import type { OutlookProgress, ReceiptResult } from './sync-progress'
 
 export async function connectOutlook(_previous: FormState): Promise<FormState> {
   const client = await signedActionClient()
@@ -110,27 +110,37 @@ export async function configureOutlookHistory(_previous: FormState, form: FormDa
   return { status: 'done', message: 'Histórico programado. Los movimientos detectados requerirán revisión.' }
 }
 
+async function withSyncSource<T>(run: (sources: PostgresMailSources) => Promise<T>): Promise<T> {
+  if (process.env.SALDO_MAIL_JOBS_ENABLED !== 'approved') throw new Error()
+  const proof = await verifiedMailSession(await authActionClient())
+  return withOutlookStore(process.env, proof, (_store, _config, db) => run(new PostgresMailSources(db, proof)))
+}
+
+function outlookProgress({ enabled, job }: Awaited<ReturnType<PostgresMailSources['status']>>): OutlookProgress | null {
+  if (!enabled || !job) return null
+  const { detected, lastSyncedAt, running, error } = job
+  return { detected, lastSyncedAt, running, error }
+}
+
 export async function syncOutlookNow(): Promise<
-  { status: 'scheduled'; lastSyncedAt: string | null } | { status: 'error'; message: string }
+  { status: 'scheduled'; progress: OutlookProgress } | { status: 'error'; message: string }
 > {
   try {
-    const lastSyncedAt = await withSource(async (sources) => {
-      const { job } = await sources.status()
-      if (!job || job.error === 'unauthorized') throw new Error()
-      await sources.sync()
-      return job.lastSyncedAt
+    const progress = await withSyncSource(async (sources) => {
+      const current = outlookProgress(await sources.status())
+      if (!current || current.error === 'unauthorized') throw new Error()
+      return outlookProgress(await sources.sync())
     })
-    return { status: 'scheduled', lastSyncedAt }
+    if (!progress) throw new Error()
+    return { status: 'scheduled', progress }
   } catch {
     return { status: 'error', message: 'No se pudo programar la revisión. Comprueba tu conexión con Outlook.' }
   }
 }
 
-export async function outlookSyncRevision(): Promise<string | null> {
+export async function outlookSyncProgress(): Promise<OutlookProgress | null> {
   try {
-    const client = await signedActionClient()
-    const { source } = await readOutlookStatus(client)
-    return source?.job?.lastSyncedAt ?? null
+    return await withSyncSource(async (sources) => outlookProgress(await sources.status()))
   } catch {
     return null
   }
@@ -219,10 +229,10 @@ export async function prepareSameDayOutlook(_previous: FormState, form: FormData
   redirect('/automatizacion#por-confirmar')
 }
 
-export async function reviewOutlookDetections(scanCompleted: boolean): Promise<FormState> {
+export async function reviewOutlookDetections(): Promise<ReceiptResult> {
   try {
     if (process.env.SALDO_MAIL_JOBS_ENABLED !== 'approved') throw new Error()
-    const client = await signedActionClient()
+    const client = await authActionClient()
     await verifiedMailSession(client)
     const session = getSession()
     if (!session) throw new Error()
@@ -235,24 +245,9 @@ export async function reviewOutlookDetections(scanCompleted: boolean): Promise<F
       checkOpeningTime(client),
     )
     if (!result.ok) throw new Error()
-    revalidatePath('/automatizacion')
     const { received, hasMore } = result.value
-    const message =
-      received === 1
-        ? 'Hay un movimiento nuevo por confirmar.'
-        : received > 1
-          ? `Hay ${received.toLocaleString('es-CL')} movimientos nuevos por confirmar.`
-          : ''
-    const followUp = !scanCompleted
-      ? 'Outlook sigue revisando el buzón. Puedes volver a sincronizar más tarde.'
-      : hasMore
-        ? 'Quedan avisos por revisar. Vuelve a sincronizar para continuar.'
-        : ''
-    return {
-      status: 'done',
-      message: [message, followUp].filter(Boolean).join(' ') || 'No hay movimientos nuevos por confirmar.',
-      ...(received > 0 ? { href: '#por-confirmar', linkLabel: 'Ir a Por confirmar' } : {}),
-    }
+    if (received > 0) revalidatePath('/automatizacion')
+    return { status: 'prepared', received, hasMore }
   } catch {
     return { status: 'error', message: 'No se pudieron preparar las detecciones. Lo ya recibido se conserva.' }
   }

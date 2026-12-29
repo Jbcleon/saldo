@@ -2,16 +2,16 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useActionState, useEffect, useRef } from 'react'
+import { useActionState, useEffect, useRef, useState } from 'react'
 import { type FormState, IDLE } from '@/components/forms/state'
 import { buttonStyles } from '@/components/ui/button'
-import { outlookSyncRevision, reviewOutlookDetections, syncOutlookNow } from './actions'
+import { outlookSyncProgress, reviewOutlookDetections, syncOutlookNow } from './actions'
 
-const CHECK_INTERVAL_MS = 12_000
-const MAX_CHECKS = 8
+import { outlookResult, waitForOutlook } from './sync-progress'
 
 export function OutlookSync() {
   const router = useRouter()
+  const [ready, setReady] = useState(0)
   const lifetime = useRef<AbortController | null>(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -21,26 +21,45 @@ export function OutlookSync() {
 
   const [state, sync, pending] = useActionState(async (): Promise<FormState> => {
     const signal = lifetime.current?.signal
+    setReady(0)
     try {
       const request = await syncOutlookNow()
       if (request.status === 'error') return request
-
-      // El trabajo vive en el servidor. Solo consultamos su revisión mientras esta pantalla está abierta.
-      let completed = false
-      for (let check = 0; check < MAX_CHECKS; check++) {
-        await new Promise((resolve) => setTimeout(resolve, CHECK_INTERVAL_MS))
-        if (signal?.aborted) return IDLE
-        const revision = await outlookSyncRevision()
-        if (revision && (!request.lastSyncedAt || revision > request.lastSyncedAt)) {
-          completed = true
-          break
-        }
-      }
-
       if (signal?.aborted) return IDLE
-      const result = await reviewOutlookDetections(completed)
+
+      const scheduledAt = Date.now()
+      const first = await reviewOutlookDetections()
+      if (signal?.aborted) return IDLE
+      if (first.status === 'error') {
+        router.refresh()
+        return first
+      }
+      setReady(first.received)
+
+      const scan = await waitForOutlook(request.progress, outlookSyncProgress, signal, scheduledAt)
+      if (signal?.aborted) return IDLE
+
+      let received = first.received
+      let hasMore = first.hasMore
+      if (scan.detected !== request.progress.detected) {
+        const second = await reviewOutlookDetections()
+        if (second.status === 'error') {
+          router.refresh()
+          return received > 0 ? outlookResult(received, second.message) : second
+        }
+        received += second.received
+        hasMore = second.hasMore
+      }
       router.refresh()
-      return result
+      const following =
+        scan.state === 'failed'
+          ? 'Outlook encontró un problema al revisar el buzón. Puedes reintentar.'
+          : scan.state === 'waiting'
+            ? 'La revisión de Outlook sigue en curso.'
+            : hasMore
+              ? 'Quedan avisos por revisar. Puedes volver a sincronizar.'
+              : ''
+      return outlookResult(received, following)
     } catch {
       return { status: 'error', message: 'No se pudo consultar la revisión. Intenta sincronizar nuevamente.' }
     }
@@ -56,7 +75,18 @@ export function OutlookSync() {
       </div>
       <div role="status" className="form-result">
         {pending ? (
-          <p className="field-hint">Revisando Outlook. El resultado aparecerá aquí.</p>
+          <p className="field-hint">
+            {ready > 0 ? (
+              <>
+                <Link href="#por-confirmar" className="text-brand underline underline-offset-4">
+                  Ya hay movimientos por confirmar.
+                </Link>{' '}
+                Outlook sigue revisando el buzón.
+              </>
+            ) : (
+              'Sincronización solicitada. El resultado aparecerá aquí.'
+            )}
+          </p>
         ) : state.status !== 'idle' ? (
           <p className={state.status === 'done' ? 'notice' : 'notice notice-warning'}>
             <span>
