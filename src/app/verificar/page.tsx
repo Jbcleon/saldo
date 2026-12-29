@@ -21,7 +21,10 @@ export default async function VerifyPage({ searchParams }: { searchParams: Promi
   if (!data.totp.length) redirect(continueToPassword ? '/seguridad?continuar=clave' : '/seguridad')
   return (
     <>
-      <PageHeader title="Verificar acceso" lead="Ingresa el código de tu aplicación autenticadora." />
+      <PageHeader
+        title="Verificar acceso"
+        lead="Usa el código vigente de tu autenticador. Si configuraste más de uno, puedes elegir el que tengas a mano."
+      />
       <ActionForm action={verifyFactor} submitLabel="Verificar acceso" className="auth-form">
         {continueToPassword ? <input type="hidden" name="continueTo" value="password" /> : null}
         {data.totp.length === 1 ? (

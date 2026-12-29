@@ -5,14 +5,13 @@ import { BATCH_SIZE, readyPurchases } from '@/application/ingestion/batch-review
 import { readImports } from '@/application/ingestion/review'
 import { ActionForm } from '@/components/forms/action-form'
 import { buttonStyles } from '@/components/ui/button'
-import { formatFullDay } from '@/components/ui/format'
-import { Amount } from '@/components/ui/money'
 import { PageHeader } from '@/components/ui/page-header'
 import { LoadError, Notice } from '@/components/ui/states'
 import type { ImportBasis, ImportProposal } from '@/contracts'
 import { getSession } from '../../_data/reader'
 import { confirmBatch } from './actions'
 import { reviewKey } from './review-key'
+import { BatchSelection } from './selection'
 
 export const metadata: Metadata = { title: 'Confirmar en lote' }
 
@@ -65,32 +64,22 @@ function BatchReview({
   const categoryNames = new Map(categories.map(({ id, name }) => [id, name]))
   return (
     <ActionForm action={confirmBatch} submitLabel="Confirmar compras seleccionadas">
-      <fieldset className="field-wide divide-y divide-rule">
-        <legend className="mb-2 text-ink-soft text-sm">Selecciona las compras que quieres registrar.</legend>
-        {purchases.map((purchase) => {
+      <BatchSelection
+        key={purchases.map(reviewKey).join(':')}
+        purchases={purchases.map((purchase) => {
           const { accountId, occurredOn, description, amount } = purchase.operation
           const categoryId = purchase.splits[0]?.categoryId
-          const category = categoryId ? categoryNames.get(categoryId) : 'Sin categoría'
-          return (
-            <label className="check-row flex-wrap justify-between gap-x-4 gap-y-2 py-3" key={purchase.recordId}>
-              <span className="flex items-start gap-3">
-                <input type="checkbox" name="selection" value={reviewKey(purchase)} defaultChecked />
-                <span className="min-w-0">
-                  <span className="block break-words font-medium">{description}</span>
-                  <span className="text-ink-soft text-sm">
-                    {[formatFullDay(occurredOn), accountNames.get(accountId), category].filter(Boolean).join(' · ')}
-                  </span>
-                </span>
-              </span>
-              <Amount value={{ ...amount, minor: `-${amount.minor}` }} />
-            </label>
-          )
+          return {
+            key: reviewKey(purchase),
+            description,
+            occurredOn,
+            accountId,
+            account: accountNames.get(accountId) ?? 'Cuenta',
+            category: (categoryId && categoryNames.get(categoryId)) || 'Sin categoría',
+            amount,
+          }
         })}
-      </fieldset>
-      <label className="check-row field-wide">
-        <input type="checkbox" name="confirm" value="yes" required />
-        Revisé las compras seleccionadas y quiero registrarlas en las cuentas indicadas.
-      </label>
+      />
     </ActionForm>
   )
 }

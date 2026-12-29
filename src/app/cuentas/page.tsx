@@ -26,6 +26,11 @@ function Side({ title, accounts, grouping, detailed, icon: Icon }: SideProps & {
         <h2 className="font-medium text-lg">{title}</h2>
       </div>
       <div className="space-y-5 p-4 sm:p-5">
+        {largest > 0n ? (
+          <p className="text-ink-soft text-sm">
+            Las barras comparan cada saldo con el mayor de esta sección, en moneda principal.
+          </p>
+        ) : null}
         {groupAccounts(accounts, grouping).map(([name, group]) => (
           <div key={name}>
             <h3 className="text-ink-soft text-sm">{name}</h3>

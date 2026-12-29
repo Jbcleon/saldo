@@ -34,6 +34,7 @@ export default async function PasswordPage() {
           name="password"
           type="password"
           autoComplete="new-password"
+          hint="Usa entre 15 y 128 caracteres. Al guardar se cerrarán las sesiones."
           minLength={15}
           maxLength={128}
           required

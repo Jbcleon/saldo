@@ -47,7 +47,12 @@ function Dismiss({ recordId }: { recordId: string }) {
   )
 }
 
-function Matches({ record, proposal, basis }: Pick<ReviewProps, 'record' | 'basis'> & { proposal: ImportProposal }) {
+function Matches({
+  record,
+  proposal,
+  basis,
+  accounts,
+}: Pick<ReviewProps, 'record' | 'basis' | 'accounts'> & { proposal: ImportProposal }) {
   if (proposal.matches.length === 0) return null
   return (
     <SectionPanel title="¿Ya está registrado?" icon={ClipboardCheck}>
@@ -55,6 +60,8 @@ function Matches({ record, proposal, basis }: Pick<ReviewProps, 'record' | 'basi
         {proposal.matches.map((match) => {
           const entry = basis.entries.find(({ entryId }) => entryId === match.entryId)
           if (!entry) return null
+          const movement = record.content.type === 'movement' ? record.content.movement : null
+          const matchedLeg = entry.legs.find(({ accountId }) => accountId === record.accountId)
           return (
             <li key={match.entryId} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <div className="min-w-0">
@@ -62,14 +69,34 @@ function Matches({ record, proposal, basis }: Pick<ReviewProps, 'record' | 'basi
                   {entry.description}
                 </Link>
                 <p className="text-ink-soft text-sm">
-                  {formatFullDay(entry.occurredOn)} · {entry.evidence.length ? 'Con respaldo' : 'Registrado a mano'}
+                  {formatFullDay(entry.occurredOn)}, {entry.evidence.length ? 'Con respaldo' : 'Registrado a mano'}
                 </p>
                 <p className="text-ink-soft text-sm">
                   {match.strength === 'strong' ? 'Muy probable' : 'Posible'}: coinciden el importe, la cuenta
                   {match.signals.map((signal) => `, ${SIGNAL_LABEL[signal]}`).join('')}
                 </p>
+                {movement && matchedLeg ? (
+                  <dl className="mt-2 grid gap-2 rounded-md bg-paper p-3 text-sm sm:grid-cols-2">
+                    <div>
+                      <dt className="font-medium">Aviso</dt>
+                      <dd>
+                        {formatFullDay(movement.occurredOn)} <Amount value={signed(movement)} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-medium">Registrado</dt>
+                      <dd>
+                        {formatFullDay(entry.occurredOn)} <Amount value={matchedLeg.amount} />
+                      </dd>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <dt className="sr-only">Cuenta</dt>
+                      <dd>{accounts.find(({ id }) => id === matchedLeg.accountId)?.name ?? 'Cuenta vinculada'}</dd>
+                    </div>
+                  </dl>
+                ) : null}
               </div>
-              <ActionForm action={actions.linkImport} submitLabel="Es el mismo" variant="secondary">
+              <ActionForm action={actions.linkImport} submitLabel="Vincular con este movimiento" variant="secondary">
                 {hidden(record.id)}
                 <input type="hidden" name="entryId" value={entry.entryId} />
               </ActionForm>
@@ -281,7 +308,7 @@ export function Review(props: ReviewProps) {
         <p className="text-ink-soft text-sm">
           {STATE_LABEL[state]}
           {content.type === 'movement'
-            ? ` · ${NATURE_LABEL[content.movement.nature]} · ${formatFullDay(content.movement.occurredOn)}`
+            ? `: ${NATURE_LABEL[content.movement.nature]} del ${formatFullDay(content.movement.occurredOn)}`
             : ''}
         </p>
         <p className="break-words font-medium">
@@ -416,7 +443,7 @@ export function Review(props: ReviewProps) {
           Confirma uno y descarta o vincula el otro.
         </p>
       ) : null}
-      <Matches record={record} proposal={proposal} basis={basis} />
+      <Matches record={record} proposal={proposal} basis={basis} accounts={accounts} />
       {blocked ? null : (
         <SectionPanel title={proposal.matches.length ? 'O regístralo como nuevo' : 'Registrar'} icon={ClipboardCheck}>
           {kinds.length > 1 ? (

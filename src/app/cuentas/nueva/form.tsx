@@ -17,6 +17,7 @@ export function NewAccountForm({
   initialProduct: ProductKind
 }) {
   const [product, setProduct] = useState<string>(initialProduct)
+  const [openedOn, setOpenedOn] = useState(today)
   const card = product === 'credit_card'
   const [currency, setCurrency] = useState('CLP')
   const [knowsBalance, setKnowsBalance] = useState(true)
@@ -25,6 +26,7 @@ export function NewAccountForm({
     setProduct(initialProduct)
     setCurrency('CLP')
     setKnowsBalance(true)
+    setOpenedOn(today)
   }
 
   return (
@@ -84,7 +86,8 @@ export function NewAccountForm({
         label="Fecha de apertura"
         name="openedOn"
         type="date"
-        defaultValue={today}
+        value={openedOn}
+        onChange={(event) => setOpenedOn(event.currentTarget.value)}
         max={today}
         {...(knowsBalance ? { hint: 'Fecha a la que corresponde el saldo inicial.' } : {})}
         required
@@ -99,6 +102,11 @@ export function NewAccountForm({
           hint="Opcional. Cuánto vale en pesos una unidad de esta moneda en esa fecha."
         />
       )}
+      <p className="field-wide rounded-lg bg-paper p-3 text-sm">
+        Apertura {openedOn || 'sin fecha'} en {currency === 'CLF' ? 'UF' : currency}.{' '}
+        {card ? 'Deuda inicial' : 'Saldo inicial'}{' '}
+        {knowsBalance ? 'según el importe indicado' : 'pendiente de registrar'}.
+      </p>
     </ActionForm>
   )
 }

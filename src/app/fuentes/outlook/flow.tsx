@@ -14,11 +14,13 @@ export function OutlookFlow({
   sourceStatus,
   sourceWarning,
   recognized,
+  recognitionStatus,
   pending,
 }: {
   sourceStatus: string
   sourceWarning: boolean
   recognized: number | null
+  recognitionStatus?: string
   pending: number | null
 }) {
   const stages: Stage[] = [
@@ -26,7 +28,8 @@ export function OutlookFlow({
     {
       title: 'Reconocer avisos',
       status:
-        recognized === null ? 'Sin recuento disponible' : `${recognized.toLocaleString('es-CL')} avisos por preparar`,
+        recognitionStatus ??
+        (recognized === null ? 'Sin recuento disponible' : `${recognized.toLocaleString('es-CL')} avisos por preparar`),
       icon: ListFilter,
     },
     {

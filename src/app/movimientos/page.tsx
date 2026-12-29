@@ -71,6 +71,11 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
                 Historial de Outlook
               </Link>
             ) : null}
+            {flow === 'all' ? (
+              <Link href="/planificacion#gastos" className={buttonStyles({ variant: 'quiet' })}>
+                Gastos por categoría
+              </Link>
+            ) : null}
             <Link href="/registrar" className={buttonStyles({ variant: 'primary' })}>
               Agregar movimiento
             </Link>
@@ -84,6 +89,12 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
         accounts={accounts.value}
         filtered={filtered}
       />
+
+      {flow !== 'all' ? (
+        <p className="mb-4 text-ink-soft text-sm">
+          El signo refleja el efecto en la cuenta. Incluye transferencias propias y pagos de deuda.
+        </p>
+      ) : null}
 
       {query.status === 'needs_review' && page.value.items.length > 0 ? (
         <div className="pb-6">
@@ -124,7 +135,12 @@ export default async function MovementsPage({ searchParams }: { searchParams: Se
             </p>
           </div>
           <div className="p-4 sm:p-5">
-            <MovementList items={page.value.items} compact linked={local} />
+            <MovementList
+              items={page.value.items}
+              compact
+              linked={local}
+              returnTo={pageHref(number, query.cursor ?? undefined)}
+            />
           </div>
         </div>
       )}

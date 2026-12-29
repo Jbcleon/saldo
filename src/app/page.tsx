@@ -3,11 +3,9 @@ import Link from 'next/link'
 import { readPlanning } from '@/application/planning'
 import { MovementList } from '@/components/movements/movement-list'
 import { Available } from '@/components/overview/available'
-import { MonthFlow } from '@/components/overview/month-flow'
 import { Upcoming } from '@/components/planning/upcoming'
 import { buttonStyles } from '@/components/ui/button'
 import { Detail } from '@/components/ui/detail'
-import { formatMonth } from '@/components/ui/format'
 import { isKnownZero, Measured } from '@/components/ui/money'
 import { PageHeader } from '@/components/ui/page-header'
 import { SectionPanel } from '@/components/ui/section-panel'
@@ -100,70 +98,71 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
         >
           <MovementList items={recent.value.items} headingLevel={3} linked={local} />
         </SectionPanel>
-        <SectionPanel title={`En ${formatMonth(data.month.from)}`} icon={CalendarRange}>
-          <MonthFlow month={data.month} />
-        </SectionPanel>
-      </div>
-      <div className="mt-8 grid gap-8 lg:grid-cols-2">
-        <SectionPanel
-          title="Patrimonio"
-          icon={Landmark}
-          action={
-            <Link href="/cuentas" aria-label="Ver cuentas y patrimonio" className={buttonStyles({ variant: 'quiet' })}>
-              <ArrowUpRight aria-hidden="true" className="size-4" />
-            </Link>
-          }
-        >
-          <Measured value={data.netWorth} className="font-medium text-3xl tracking-tight" />
-          <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-3 text-sm">
-            <div>
-              <dt className="text-ink-soft">Lo que tienes</dt>
-              <dd className="mt-1">
-                <Measured value={data.assets} />
-              </dd>
-            </div>
-            <div>
-              <dt className="text-ink-soft">Lo que debes</dt>
-              <dd className="mt-1">
-                <Measured value={data.liabilities} />
-              </dd>
-            </div>
-          </dl>
-          <Detail label="Ver detalle">
-            <p>El patrimonio es lo que tienes menos lo que debes.</p>
-            <dl className="mt-3">
-              <dt className="text-ink-soft">Diferencia de cambio sin realizar</dt>
-              <dd className="mt-1">
-                <Measured value={data.fxUnrealized} />
-              </dd>
-              {isKnownZero(data.ufUnrealized) ? null : (
-                <>
-                  <dt className="mt-3 text-ink-soft">Reajuste UF sin realizar</dt>
-                  <dd className="mt-1">
-                    <Measured value={data.ufUnrealized} />
-                  </dd>
-                </>
-              )}
-            </dl>
-          </Detail>
-        </SectionPanel>
-        {commitments ? (
+        <div className="grid min-w-0 content-start gap-6">
           <SectionPanel
-            title="Lo que viene"
-            icon={CalendarRange}
+            title="Patrimonio"
+            icon={Landmark}
             action={
               <Link
-                href="/planificacion"
-                aria-label="Ver la planificación"
+                href="/cuentas"
+                aria-label="Ver cuentas y patrimonio"
                 className={buttonStyles({ variant: 'quiet' })}
               >
                 <ArrowUpRight aria-hidden="true" className="size-4" />
               </Link>
             }
           >
-            {commitments.ok ? <Upcoming commitments={commitments.value} /> : <LoadError />}
+            <Measured value={data.netWorth} className="font-medium text-3xl tracking-tight" />
+            <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-3 text-sm">
+              <div>
+                <dt className="text-ink-soft">Lo que tienes</dt>
+                <dd className="mt-1">
+                  <Measured value={data.assets} />
+                </dd>
+              </div>
+              <div>
+                <dt className="text-ink-soft">Lo que debes</dt>
+                <dd className="mt-1">
+                  <Measured value={data.liabilities} />
+                </dd>
+              </div>
+            </dl>
+            <Detail label="Ver detalle">
+              <p>El patrimonio es lo que tienes menos lo que debes.</p>
+              <dl className="mt-3">
+                <dt className="text-ink-soft">Diferencia de cambio sin realizar</dt>
+                <dd className="mt-1">
+                  <Measured value={data.fxUnrealized} />
+                </dd>
+                {isKnownZero(data.ufUnrealized) ? null : (
+                  <>
+                    <dt className="mt-3 text-ink-soft">Reajuste UF sin realizar</dt>
+                    <dd className="mt-1">
+                      <Measured value={data.ufUnrealized} />
+                    </dd>
+                  </>
+                )}
+              </dl>
+            </Detail>
           </SectionPanel>
-        ) : null}
+          {commitments ? (
+            <SectionPanel
+              title="Lo que viene"
+              icon={CalendarRange}
+              action={
+                <Link
+                  href="/planificacion"
+                  aria-label="Ver la planificación"
+                  className={buttonStyles({ variant: 'quiet' })}
+                >
+                  <ArrowUpRight aria-hidden="true" className="size-4" />
+                </Link>
+              }
+            >
+              {commitments.ok ? <Upcoming commitments={commitments.value} /> : <LoadError />}
+            </SectionPanel>
+          ) : null}
+        </div>
       </div>
     </>
   )

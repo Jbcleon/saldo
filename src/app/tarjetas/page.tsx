@@ -87,7 +87,7 @@ async function LocalCards({ session }: { session: SaldoSession }) {
                     <CreditCard aria-hidden="true" className="size-5" />
                   </span>
                 </header>
-                <CardFigures card={card} />
+                <CardFigures card={card} showStatementStatus />
                 <div className="credit-actions bg-paper">
                   {card.status === 'open' ? (
                     <Link href={`/registrar?tipo=pago&deuda=${card.accountId}`} className={buttonStyles()}>
@@ -126,7 +126,7 @@ async function LocalCards({ session }: { session: SaldoSession }) {
                               <Amount value={period.total} />
                             </div>
                             <p className="text-ink-soft text-sm">
-                              Cierre {formatDay(period.closingOn)} · {period.installments.length} cuotas
+                              Cierre {formatDay(period.closingOn)}, {period.installments.length} cuotas
                             </p>
                           </li>
                         ))}

@@ -20,8 +20,7 @@ export default function CreateAccountPage() {
     <>
       <PageHeader title="Crea tu cuenta" lead="Saldo está disponible mediante invitación." />
       <p className="mb-6 max-w-xl">
-        Si recibiste una invitación, verifica tu correo para configurar tu contraseña y autenticador. El registro
-        abierto todavía no está habilitado.
+        Ten a mano el código de invitación y tu aplicación autenticadora. Luego podrás configurar tu contraseña.
       </p>
       <Link href="/confirmar-correo" className={buttonStyles({ variant: 'primary' })}>
         Tengo una invitación

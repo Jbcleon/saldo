@@ -57,7 +57,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <p className="demo-banner">
                 <FlaskConical aria-hidden="true" className="size-4 shrink-0" />
                 {mode === 'private'
-                  ? 'Prueba privada · Solo datos sintéticos'
+                  ? 'Prueba privada con datos sintéticos'
                   : local
                     ? 'Modo local con datos sintéticos'
                     : 'Demostración con datos sintéticos'}

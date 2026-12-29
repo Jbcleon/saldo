@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { BACKUP_SCHEMA_VERSION } from '@/infrastructure/db/backup'
 import { BACKUP_JOB_GUARD } from '@/infrastructure/db/hosted-operations'
@@ -60,4 +61,35 @@ it('operador sin lectura o escritura de la guardia; API y otras identidades sin 
 
 it('el snapshot publicado corresponde a la última migración versionada', () => {
   expect(BACKUP_SCHEMA_VERSION).toBe(schemaVersion())
+})
+
+it('actualiza la versión del snapshot sin cambiar el formato ni conceder nuevos accesos', async () => {
+  const versionSql = readFileSync(new URL(`../../../db/migrations/${BACKUP_SCHEMA_VERSION}`, import.meta.url), 'utf8')
+  await db.admin.query('begin')
+  try {
+    await db.admin.query(`
+      create function ${ns}.snapshot() returns jsonb language sql stable set search_path = ''
+      as $$ select jsonb_build_object('schema', '20261228030000_statement_corrections.sql', 'tables', '[]'::jsonb) $$;
+      grant ${reader}, ${operator} to current_user with inherit false, set true;
+      grant usage, create on schema ${ns} to ${reader};
+      revoke all on function ${ns}.snapshot() from public;
+      grant execute on function ${ns}.snapshot() to ${operator};
+      alter function ${ns}.snapshot() owner to ${reader};
+      revoke create on schema ${ns} from ${reader};
+    `)
+    await db.admin.query(adapt(versionSql))
+    await db.admin.query(`set local role ${operator}`)
+    const { rows } = await db.admin.query(`select ${ns}.snapshot() as snapshot,
+      has_function_privilege('authenticated', '${ns}.snapshot()', 'execute') as authenticated,
+      has_function_privilege('${operator}', '${ns}.snapshot()', 'execute') as operator,
+      has_schema_privilege('${reader}', '${ns}', 'create') as can_create`)
+    expect(rows[0]).toEqual({
+      snapshot: { schema: BACKUP_SCHEMA_VERSION, tables: [] },
+      authenticated: false,
+      operator: true,
+      can_create: false,
+    })
+  } finally {
+    await db.admin.query('rollback')
+  }
 })

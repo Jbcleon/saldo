@@ -45,7 +45,7 @@ export default function SignInPage() {
       {deployment.accountLifecycle ? (
         <nav aria-label="Acceso a la cuenta" className="mt-6 flex flex-wrap gap-6">
           <Link href="/crear-cuenta" className="text-brand underline underline-offset-4">
-            Crear cuenta
+            {deployment.publicRegistration ? 'Crear cuenta' : 'Tengo una invitación'}
           </Link>
           <Link href="/recuperar" className="text-brand underline underline-offset-4">
             Olvidé mi contraseña

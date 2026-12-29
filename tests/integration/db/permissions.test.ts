@@ -192,6 +192,7 @@ describe('matriz de permisos', () => {
 
   const QUERIES = [
     'card_basis',
+    'expense_report',
     'get_account',
     'get_entry',
     'get_entry_detail',

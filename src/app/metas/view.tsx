@@ -126,6 +126,12 @@ function GoalCard({
       <div className="mt-2">
         <Bar width={width === null ? null : Math.min(width, 100)} />
       </div>
+      {goal.targetOn && progress?.monthly && progress.monthly.state !== 'unknown' ? (
+        <p className="mt-2 flex flex-wrap items-baseline gap-2 text-ink-soft text-sm">
+          Aporte mensual para llegar al {formatFullDay(goal.targetOn)}
+          <Measured plain value={progress.monthly} className="font-medium text-ink" />
+        </p>
+      ) : null}
       <div className="goal-actions mt-2 flex flex-wrap items-center gap-x-6 gap-y-2">
         <Detail label="Ver detalle">
           <dl className="space-y-2">

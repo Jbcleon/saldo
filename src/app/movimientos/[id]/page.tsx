@@ -8,6 +8,7 @@ import { entryOptions } from '@/application/entries'
 import { ActionForm } from '@/components/forms/action-form'
 import { AmountField, Field, Select } from '@/components/forms/fields'
 import { AccountOptions, categoryLabel } from '@/components/forms/operation-form'
+import { buttonStyles } from '@/components/ui/button'
 import { DetailDialog } from '@/components/ui/detail-dialog'
 import { formatFullDay } from '@/components/ui/format'
 import { Amount } from '@/components/ui/money'
@@ -25,6 +26,7 @@ import {
 import { INSTITUTION_PROFILES } from '@/infrastructure/ingestion/catalog'
 import { getSession } from '../../_data/reader'
 import * as actions from '../../_forms/actions'
+import { movementReturn } from '../return-to'
 
 export const metadata: Metadata = { title: 'Movimiento' }
 
@@ -184,7 +186,14 @@ function Origin({ evidence }: { evidence: EntryDetail['evidence'] }) {
   )
 }
 
-export default async function EntryPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EntryPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>
+  searchParams: Promise<{ volver?: string }>
+}) {
+  const back = movementReturn((await searchParams).volver)
   const session = getSession()
   const id = EntryIdSchema.safeParse((await params).id)
   if (!session || !id.success) notFound()
@@ -211,7 +220,27 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
   )
   return (
     <>
-      <PageHeader title={entry.description} lead={`${KIND_LABEL[entry.kind]} del ${formatFullDay(entry.occurredOn)}`} />
+      <PageHeader title={entry.description} lead={`${KIND_LABEL[entry.kind]} del ${formatFullDay(entry.occurredOn)}`}>
+        <Link href={back.href} className={buttonStyles()}>
+          {back.label}
+        </Link>
+      </PageHeader>
+      {classifiable && entry.reversedBy === null ? (
+        <p className="mb-4 text-ink-soft text-sm">
+          {detail.value.splits.length
+            ? detail.value.splits.map((split, i) => {
+                const category = categories.value.find(({ id }) => id === split.categoryId)
+                return (
+                  <span key={split.categoryId}>
+                    {i ? ', ' : ''}
+                    {category ? categoryLabel(category, categories.value) : 'Categoría no disponible'}{' '}
+                    <Amount value={split.amount} />
+                  </span>
+                )
+              })
+            : 'Sin categoría'}
+        </p>
+      ) : null}
       <div className="stack">
         <SectionPanel title="Detalle" icon={Activity}>
           <dl className="facts">
@@ -253,6 +282,12 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
             ) : null}
             {classifiable && entry.reversedBy === null ? (
               <DetailDialog title="Categoría" trigger="Editar categoría" className="disclosure-trigger">
+                <Link
+                  href={`/configuracion/categorias?${new URLSearchParams({ desde: entry.id, volver: back.href })}`}
+                  className={buttonStyles({ variant: 'quiet' })}
+                >
+                  Administrar categorías
+                </Link>
                 <Classification detail={detail.value} categories={categories.value} amount={classifiable} />
               </DetailDialog>
             ) : null}

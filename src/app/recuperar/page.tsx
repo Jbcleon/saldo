@@ -10,7 +10,10 @@ export default function RecoverPage() {
   requireAccountLifecycle()
   return (
     <>
-      <PageHeader title="Recupera tu contraseña" lead="Te enviaremos instrucciones al correo de tu cuenta." />
+      <PageHeader
+        title="Recupera tu contraseña"
+        lead="Solicita las instrucciones por correo. Después necesitarás tu autenticador para recuperar el acceso."
+      />
       <ActionForm action={requestRecovery} submitLabel="Enviar instrucciones" className="auth-form">
         <Field label="Correo electrónico" name="email" type="email" autoComplete="username" maxLength={254} required />
       </ActionForm>

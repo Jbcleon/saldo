@@ -9,6 +9,7 @@ import { LoadError, Notice } from '@/components/ui/states'
 import { Unavailable } from '@/components/ui/unavailable'
 import { first, getSession, type SearchParams } from '../_data/reader'
 import * as actions from '../_forms/actions'
+import { TypeNav } from './type-nav'
 
 export const metadata: Metadata = { title: 'Registrar' }
 
@@ -47,18 +48,7 @@ export default async function RegisterPage({ searchParams }: { searchParams: Sea
         </Notice>
       ) : (
         <>
-          <nav aria-label="Tipo de movimiento" className="choice-row">
-            {Object.entries(OPERATION_TYPES).map(([value, { label }]) => (
-              <Link
-                key={value}
-                href={`/registrar?tipo=${value}`}
-                aria-current={kind === value ? 'true' : undefined}
-                className={cn(buttonStyles(), kind === value && 'border-brand bg-tint text-brand')}
-              >
-                {label}
-              </Link>
-            ))}
-          </nav>
+          <TypeNav current={kind} choices={Object.entries(OPERATION_TYPES)} />
           <OperationForm
             kind={kind}
             debtId={open.find((account) => account.id === first(params.deuda))?.id}

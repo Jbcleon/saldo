@@ -43,8 +43,11 @@ export function MonthFlow({ month }: { month: Overview['month'] }) {
           <Measured value={month.result} className="font-semibold text-lg tracking-tight" />
         </dd>
       </dl>
-      <Detail label="Ver detalle">
-        <p>Importes registrados en el período. Excluye movimientos por revisar y provisionales.</p>
+      <Detail label="Qué incluye">
+        <p>
+          Importes del ledger registrados en el período. Esta cifra excluye cartolas históricas, movimientos por revisar
+          y provisionales.
+        </p>
         <dl className="mt-3">
           <dt className="text-ink-soft">Diferencia de cambio realizada</dt>
           <dd className="mt-1">

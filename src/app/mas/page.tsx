@@ -4,9 +4,13 @@ import Link from 'next/link'
 import { MORE_HREFS, SIDEBAR_ITEMS } from '@/components/shell/nav-items'
 import { PageHeader } from '@/components/ui/page-header'
 
+import { getSession } from '../_data/reader'
+
 export const metadata: Metadata = { title: 'Más' }
 
-export default function MorePage() {
+export default async function MorePage() {
+  const basis = await getSession()?.imports.basis()
+  const pending = basis?.ok ? basis.value.pendingCount : 0
   return (
     <>
       <PageHeader title="Más" />
@@ -22,6 +26,11 @@ export default function MorePage() {
               </span>
               <span className="min-w-0 flex-1 break-words font-medium">
                 {href === '/cuentas' ? 'Cuentas y patrimonio' : label}
+                {href === '/automatizacion' ? (
+                  <span className="block font-normal text-ink-soft text-sm">
+                    {pending > 0 ? `${pending} por confirmar` : 'Fuentes y avisos'}
+                  </span>
+                ) : null}
               </span>
               <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-brand" />
             </Link>

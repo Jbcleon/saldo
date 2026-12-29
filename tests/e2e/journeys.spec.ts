@@ -467,7 +467,7 @@ test('importar una cartola: revisar, confirmar y conciliar con lo anotado a mano
 
   await page.goto(`${base}/automatizacion`)
   await page.getByRole('link', { name: /Anotado recorrido/ }).click()
-  await page.getByRole('button', { name: 'Es el mismo' }).click()
+  await page.getByRole('button', { name: 'Vincular con este movimiento' }).click()
   await expect(page.getByRole('button', { name: 'Volver a revisar' })).toBeVisible()
   await openMovement(page, 'Anotado recorrido')
   await page.getByRole('button', { name: 'Ver origen', exact: true }).click()

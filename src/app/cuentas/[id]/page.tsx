@@ -115,7 +115,8 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
         <SectionPanel title="Administrar cuenta" icon={Settings2}>
           {open ? (
             <p className="mb-3 text-ink-soft text-sm">
-              Cerrar conserva el historial. Eliminar borra los movimientos propios de esta cuenta.
+              Ajustar saldo registra un corte. Cerrar conserva el historial. Eliminar borra la cuenta y su actividad
+              aislada.
             </p>
           ) : null}
           <div className="flex flex-wrap gap-2">

@@ -151,7 +151,7 @@ function Resolve({ item }: { item: AgendaItem & { kind: 'recurrence' } }) {
                 <Select label="Movimiento registrado" name="entryId" required>
                   {item.candidates.map((movement) => (
                     <option key={movement.entryId} value={movement.entryId}>
-                      {formatDay(movement.occurredOn)} · {movement.description}
+                      {formatDay(movement.occurredOn)}, {movement.description}
                     </option>
                   ))}
                 </Select>
@@ -234,7 +234,7 @@ function Rows({ items }: { items: readonly AgendaItem[] }) {
                 )}
               </p>
               <p className={item.status === 'review' ? 'text-negative text-sm' : 'text-ink-soft text-sm'}>
-                {formatDay(item.on)} · {statusOf(item)}
+                {formatDay(item.on)}, {statusOf(item)}
               </p>
               {item.possiblyPaid ? (
                 <p className="text-negative text-sm">Hay un movimiento por el mismo importe: vincúlalo.</p>

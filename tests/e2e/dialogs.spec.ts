@@ -6,6 +6,8 @@ test('los desgloses abren un diálogo sin mover la página y devuelven el foco',
   await expect(page.getByRole('heading', { level: 1, name: 'Inicio' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Últimos movimientos' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Ingresos y gastos por mes' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /^En diciembre$/i })).toHaveCount(0)
+  await expect(page.getByText(/^Gastos registrados/)).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Patrimonio' })).toBeVisible()
 
   const trigger = page.locator('button.figure-summary').filter({ hasText: 'Tu dinero líquido' })

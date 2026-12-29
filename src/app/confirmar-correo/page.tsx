@@ -28,7 +28,9 @@ export default async function ConfirmEmailPage({ searchParams }: { searchParams:
         />
       </ActionForm>
       <p className="mt-6 text-ink-soft">
-        Después verificarás tu autenticador o configurarás uno antes de crear el espacio.
+        {purpose === 'recovery'
+          ? 'Después verifica tu autenticador para recuperar el acceso.'
+          : 'Después configura o verifica tu autenticador para preparar tu espacio.'}
       </p>
     </>
   )

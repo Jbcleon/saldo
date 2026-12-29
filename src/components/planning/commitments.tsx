@@ -25,8 +25,8 @@ export function CommitmentList({ items }: { items: readonly Commitment[] }) {
             </Link>
             <p className="text-ink-soft">
               {COMMITMENT_LABEL[item.kind]}
-              {item.dueOn ? ` · vence el ${formatFullDay(item.dueOn)}` : ''}
-              {item.overdue ? <span className="font-medium text-negative"> · Vencido</span> : null}
+              {item.dueOn ? `, vence el ${formatFullDay(item.dueOn)}` : ''}
+              {item.overdue ? <span className="font-medium text-negative">. Vencido</span> : null}
             </p>
           </div>
           <Measured value={item.amount} className="shrink-0 text-right font-medium" />
